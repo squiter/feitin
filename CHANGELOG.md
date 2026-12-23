@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-23
+
+### Added
+
+- Todoist CSV/ZIP importer now parses `TYPE=reminder` rows (`relative` offset minutes and `absolute` dates) and schedules them as Feitin Web Push reminders after sync.
+- Import preview warning when Todoist CSV exports annual tasks as bare `every year` without an anchor day/month.
+
+### Fixed
+
+- Stripped modern alphanumeric Todoist backup project ID suffixes (e.g. `[6G3cPjRqVrWHMf5G]`) in addition to legacy numeric IDs.
+- Fixed Quick Add / Todoist importer parsing for bare monthly days (`every 9`, `every 20`), ordinal day intervals (`every 3rd day`, `every 3th day`), end-of-month recurrence (`every last day`), and ordinal day-month dates (`every 8th Oct`, `8th of October`).
+- Bumped Service Worker shell cache to `feitin-shell-v9`.
+
 ## [0.2.1] - 2026-12-23
 
 ### Added

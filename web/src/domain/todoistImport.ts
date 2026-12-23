@@ -10,6 +10,8 @@ export interface ImportedTodoistTask {
   dueDate?: string;
   dueTime?: string;
   recurrence?: RecurrenceRule;
+  reminders?: string[]; // RFC3339 timestamps computed from Todoist TYPE=reminder rows
+  missingAnchorDate?: boolean; // true when Todoist CSV omits the anchor day/month (e.g. "every year at 18:00")
 }
 
 export interface ImportedTodoistProject {
@@ -24,13 +26,24 @@ export interface ImportedTodoistProject {
 
 /**
  * Normalizes a Todoist export filename into a clean project name:
- * strips folder paths, `.csv` extension, and Todoist backup numeric ID suffixes like " [2314567890]".
+ * strips folder paths, `.csv` extension, and Todoist backup ID suffixes
+ * (both legacy numeric "[2314567890]" and modern alphanumeric "[6G3cPjRqVrWHMf5G]").
  */
 export function cleanTodoistProjectName(filename: string): string {
   const base = filename.split('/').pop() ?? filename;
   const noExt = base.replace(/\.csv$/i, '');
-  const noID = noExt.replace(/\s*\[\d+\]\s*$/, '');
+  const noID = noExt.replace(/\s*\[(?:\d+|[A-Za-z0-9_-]{6,})\]\s*$/, '');
   return noID.trim() || 'Importado do Todoist';
+}
+
+function computeRelativeReminderISO(dueDate: string, dueTime: string, offsetMinutes: number): string | undefined {
+  const [y, m, d] = dueDate.split('-').map(Number);
+  const [hh, mm] = dueTime.split(':').map(Number);
+  if (!y || !m || !d || Number.isNaN(hh) || Number.isNaN(mm)) return undefined;
+  const dt = new Date(y, m - 1, d, hh, mm, 0, 0);
+  if (Number.isNaN(dt.getTime())) return undefined;
+  dt.setMinutes(dt.getMinutes() - offsetMinutes);
+  return dt.toISOString();
 }
 
 function isTodoistInboxName(name: string): boolean {
@@ -113,6 +126,9 @@ export function parseTodoistCSV(
   const contentIdx = header.indexOf('CONTENT');
   const priorityIdx = header.indexOf('PRIORITY');
   const dateIdx = header.indexOf('DATE');
+  const remTypeIdx = header.indexOf('REMINDER_TYPE');
+  const remOffsetIdx = header.indexOf('REMINDER_OFFSET');
+  const remDateIdx = header.indexOf('REMINDER_DATE');
 
   if (typeIdx === -1 || contentIdx === -1) {
     return { key: filename, name, isInbox: inbox, selected: true, visibility: 'personal', sections: [], tasks: [] };
@@ -127,6 +143,31 @@ export function parseTodoistCSV(
     const r = rows[i];
     const rowType = (r[typeIdx] ?? '').trim().toLowerCase();
     const content = (r[contentIdx] ?? '').trim();
+
+    if (rowType === 'reminder' && tasks.length > 0) {
+      const parentTask = tasks[tasks.length - 1];
+      const remType = remTypeIdx !== -1 ? (r[remTypeIdx] ?? '').trim().toLowerCase() : '';
+      let remindAt: string | undefined;
+      if (remType === 'relative' && parentTask.dueDate && parentTask.dueTime) {
+        const offsetMin = remOffsetIdx !== -1 ? Number((r[remOffsetIdx] ?? '0').trim()) : 0;
+        if (!Number.isNaN(offsetMin) && offsetMin >= 0 && offsetMin <= 60 * 24 * 30) {
+          remindAt = computeRelativeReminderISO(parentTask.dueDate, parentTask.dueTime, offsetMin);
+        }
+      } else if (remType === 'absolute' && remDateIdx !== -1) {
+        const rawRem = (r[remDateIdx] ?? '').trim();
+        if (rawRem) {
+          const parsedRem = parseQuickAdd(`placeholder ${rawRem}`, [], now, []);
+          if (parsedRem.dueDate) {
+            remindAt = computeRelativeReminderISO(parsedRem.dueDate, parsedRem.dueTime ?? '09:00', 0);
+          }
+        }
+      }
+      if (remindAt) {
+        parentTask.reminders = [...(parentTask.reminders ?? []), remindAt];
+      }
+      continue;
+    }
+
     if (!content) continue;
 
     if (rowType === 'section') {
@@ -163,6 +204,7 @@ export function parseTodoistCSV(
       let dueDate: string | undefined;
       let dueTime: string | undefined;
       let recurrence: RecurrenceRule | undefined;
+      let missingAnchorDate: boolean | undefined;
 
       if (rawDate) {
         const isoMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?/);
@@ -174,6 +216,13 @@ export function parseTodoistCSV(
           dueDate = parsed.dueDate;
           dueTime = parsed.dueTime;
           recurrence = parsed.recurrence;
+          // Todoist CSV exports only `due.string` (e.g. "every year at 18:00"), dropping the anchor day/month.
+          if (
+            recurrence?.unit === 'year' &&
+            /^(?:every!?|ev!?|todo!?)\s+year|^(?:todo!?\s+ano|anualmente|yearly|annually)/i.test(rawDate)
+          ) {
+            missingAnchorDate = true;
+          }
         }
       }
 
@@ -185,6 +234,7 @@ export function parseTodoistCSV(
         dueDate,
         dueTime,
         recurrence,
+        ...(missingAnchorDate ? { missingAnchorDate: true } : {}),
       });
     }
   }

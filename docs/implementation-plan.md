@@ -60,6 +60,7 @@ Explicitly deferred until v0 is in daily use.
 
 | Feature | Status | Notes |
 |---|---|---|
+| Per-list granular sharing (share different lists with different people) | `deferred` | Major architectural change: replace the binary `personal`/`shared` visibility model with a `project_members` membership/ACL table (`owner`/`editor` per list), per-member sync pull & revocation (`project_revocations`), targeted SSE fan-out, and list member management UI (builds on `Isolated guest invites`) |
 | Bulk editing (multi-select tasks to set due dates, move lists/sections, complete, or delete) | `deferred` | Batch actions across multiple selected tasks |
 | Task text descriptions (plain text notes on tasks) | `deferred` | Lightweight text body on tasks (can expand into v1 Markdown descriptions) |
 | Recurrence end dates (`até 31/12` / `until dec 31`) | `deferred` | Requires adding `recurrence_until` column and stopping rule in backend recurrence engine |

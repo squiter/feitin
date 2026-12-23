@@ -243,4 +243,22 @@ describe('parseQuickAdd (PT-BR & EN)', () => {
     expect(res.dueDate).toBe('2026-12-24');
     expect(res.title).toBe('Pagar IPVA enviar para foo@bar.com');
   });
+
+  it('parses bare monthly days, ordinal intervals, every last day, and ordinal day-month dates', () => {
+    const r1 = parseQuickAdd('Rent every 9', projects, fixedNow, []);
+    expect(r1.recurrence).toEqual({ mode: 'fixed', unit: 'month', interval: 1, day_of_month: 9 });
+    expect(r1.dueDate).toBe('2027-01-09');
+
+    const r2 = parseQuickAdd('Water plants every 3th day', projects, fixedNow, []);
+    expect(r2.recurrence).toEqual({ mode: 'fixed', unit: 'day', interval: 3 });
+
+    const r3 = parseQuickAdd('Close books every last day', projects, fixedNow, []);
+    expect(r3.recurrence).toEqual({ mode: 'fixed', unit: 'month', interval: 1, day_of_month: 31 });
+    expect(r3.dueDate).toBe('2026-12-31');
+
+    const r4 = parseQuickAdd('Birthday every 8th Oct at 6pm', projects, fixedNow, []);
+    expect(r4.recurrence).toEqual({ mode: 'fixed', unit: 'year', interval: 1 });
+    expect(r4.dueDate).toBe('2027-10-08');
+    expect(r4.dueTime).toBe('18:00');
+  });
 });

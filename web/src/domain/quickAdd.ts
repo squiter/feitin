@@ -273,8 +273,11 @@ function extractSingleDate(working: string, today: string, now: Date): { dueDate
     }
   }
 
-  // 2. Named month: "15 de janeiro [2027]", "15 jan"
-  const dayMonthRe = new RegExp(`(?:^|\\s)(\\d{1,2})(?:\\s+de)?\\s+(${MONTH_TOKEN})(?:\\s+(?:de\\s+)?(\\d{4}))?(?=$|[\\s,;.])`, 'i');
+  // 2. Named month: "15 de janeiro [2027]", "15 jan", "8th Oct", "8th of October"
+  const dayMonthRe = new RegExp(
+    `(?:^|\\s)(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+(?:de|of))?\\s+(${MONTH_TOKEN})(?:\\s+(?:de\\s+)?(\\d{4}))?(?=$|[\\s,;.])`,
+    'i',
+  );
   const dm = working.match(dayMonthRe);
   if (dm) {
     const day = Number(dm[1]);
@@ -512,7 +515,7 @@ export function parseQuickAdd(
 
     if (!recurrence) {
       const annualNamed1 = new RegExp(
-        `(?:^|\\s)(todo!?|every!?|ev!?)\\s+(?:dia\\s+)?(\\d{1,2})(?:\\s+de)?\\s+(${MONTH_TOKEN})(?=$|[\\s,;.])`,
+        `(?:^|\\s)(todo!?|every!?|ev!?)\\s+(?:dia\\s+)?(\\d{1,2})(?:st|nd|rd|th)?(?:\\s+(?:de|of))?\\s+(${MONTH_TOKEN})(?=$|[\\s,;.])`,
         'i',
       );
       const m1 = working.match(annualNamed1);
@@ -593,26 +596,23 @@ export function parseQuickAdd(
       }
     }
 
-    // 2e. Monthly day: "todo dia 10" / "todo! dia 10" / "every 10th" / "every! 10"
+    // 2e. Monthly last day: "every last day [of month]" / "todo último dia [do mês]"
     if (!recurrence) {
-      const recDayOfMonth = working.match(
-        /(?:^|\s)(todo!?|every!?|ev!?)\s+(?:dia\s+(\d{1,2})|(\d{1,2})(?:st|nd|rd|th))(?=$|[\s,;.])/i,
+      const recLastDay = working.match(
+        /(?:^|\s)(todo!?|every!?|ev!?)\s+(?:[uú]ltimo\s+dia(?:\s+do\s+m[eê]s)?|last\s+day(?:\s+of\s+(?:the\s+)?month)?)(?=$|[\s,;.])/i,
       );
-      if (recDayOfMonth) {
-        const day = Number(recDayOfMonth[2] ?? recDayOfMonth[3]);
-        if (day >= 1 && day <= 31) {
-          const mode: RecurrenceMode = recDayOfMonth[1].includes('!') ? 'after_completion' : 'fixed';
-          recurrence = { mode, unit: 'month', interval: 1, day_of_month: day };
-          dueDate = startingDate ?? nextDayOfMonthISO(today, day);
-          working = working.replace(recDayOfMonth[0], ' ');
-        }
+      if (recLastDay) {
+        const mode: RecurrenceMode = recLastDay[1].includes('!') ? 'after_completion' : 'fixed';
+        recurrence = { mode, unit: 'month', interval: 1, day_of_month: 31 };
+        dueDate = startingDate ?? endOfMonthISO(today);
+        working = working.replace(recLastDay[0], ' ');
       }
     }
 
-    // 2f. Interval: "todo! 2 semanas", "a cada 3 dias", "every 2 weeks", "ev! 3 days"
+    // 2f. Interval (checked before bare monthly day so "every 15 days" / "every 3rd day" / "every 3th day" match here)
     if (!recurrence) {
       const recInterval = working.match(
-        /(?:^|\s)(todo!?|a\s+cada!?|every!?|ev!?)\s+(\d{1,3})\s+(dias?|days?|semanas?|sem|weeks?|wks?|m[eê]s|meses|months?|mos?|anos?|years?|yrs?)(?=$|[\s,;.])/i,
+        /(?:^|\s)(todo!?|a\s+cada!?|every!?|ev!?)\s+(\d{1,3})(?:st|nd|rd|th)?\s+(dias?|days?|semanas?|sem|weeks?|wks?|m[eê]s|meses|months?|mos?|anos?|years?|yrs?)(?=$|[\s,;.])/i,
       );
       if (recInterval) {
         const interval = Number(recInterval[2]);
@@ -622,6 +622,22 @@ export function parseQuickAdd(
           recurrence = { mode, unit, interval };
           if (startingDate) dueDate = startingDate;
           working = working.replace(recInterval[0], ' ');
+        }
+      }
+    }
+
+    // 2f2. Monthly day: "todo dia 10" / "todo! dia 10" / "every 10th" / "every 9" / "every! 20"
+    if (!recurrence) {
+      const recDayOfMonth = working.match(
+        /(?:^|\s)(todo!?|every!?|ev!?)\s+(?:dia\s+(\d{1,2})|(?:the\s+)?(\d{1,2})(?:st|nd|rd|th)?)(?=$|[\s,;.])/i,
+      );
+      if (recDayOfMonth) {
+        const day = Number(recDayOfMonth[2] ?? recDayOfMonth[3]);
+        if (day >= 1 && day <= 31) {
+          const mode: RecurrenceMode = recDayOfMonth[1].includes('!') ? 'after_completion' : 'fixed';
+          recurrence = { mode, unit: 'month', interval: 1, day_of_month: day };
+          dueDate = startingDate ?? nextDayOfMonthISO(today, day);
+          working = working.replace(recDayOfMonth[0], ' ');
         }
       }
     }

@@ -1047,6 +1047,7 @@ export function App() {
     const newProjects: Project[] = [];
     const newSections: LocalState['sections'] = [];
     const newTasks: Task[] = [];
+    const pendingReminders: Array<{ taskId: string; remindAt: string }> = [];
     let taskOrder = nextSortOrder(stateRef.current.tasks);
     let createdIdx = 0;
 
@@ -1136,6 +1137,11 @@ export function App() {
           ...(t.recurrence ? { recurrence: t.recurrence } : {}),
           sort_order: order,
         });
+        if (t.reminders && t.reminders.length > 0) {
+          for (const remindAt of t.reminders) {
+            pendingReminders.push({ taskId, remindAt });
+          }
+        }
       }
     }
 
@@ -1148,9 +1154,19 @@ export function App() {
 
     setImportPreview([]);
     setImportModalOpen(false);
-    showToast(`Importadas ${newTasks.length} tarefas em ${selected.length} lista(s)`);
+    showToast(
+      `Importadas ${newTasks.length} tarefas${pendingReminders.length > 0 ? ` e ${pendingReminders.length} lembrete(s)` : ''} em ${selected.length} lista(s)`,
+    );
     if (newProjects[0]) {
       setActiveView({ kind: 'project', projectId: newProjects[0].id });
+    }
+    if (pendingReminders.length > 0) {
+      void (async () => {
+        await runSync();
+        await Promise.allSettled(
+          pendingReminders.map((r) => api.createTaskReminder(r.taskId, r.remindAt)),
+        );
+      })();
     }
   }
 
@@ -2452,6 +2468,15 @@ export function App() {
                 onChange={(e) => void handleSelectTodoistFiles(e.target.files)}
               />
             </div>
+            {importPreview.some((p) => p.selected && p.tasks.some((t) => t.missingAnchorDate)) && (
+              <p className="auth-sub" style={{ color: 'var(--orange)', marginBottom: 8 }}>
+                Aviso:{' '}
+                {importPreview
+                  .filter((p) => p.selected)
+                  .reduce((acc, p) => acc + p.tasks.filter((t) => t.missingAnchorDate).length, 0)}{' '}
+                tarefa(s) recorrente(s) anual(is) vieram só como &ldquo;every year&rdquo; no CSV do Todoist (o backup CSV do Todoist não exporta o dia/mês original) — ajuste a data delas após importar.
+              </p>
+            )}
             {importPreview.length > 0 && (
               <div className="import-preview-list">
                 {importPreview.map((p) => (

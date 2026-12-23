@@ -14,8 +14,9 @@ describe('Todoist CSV & Backup ZIP importer', () => {
     ]);
   });
 
-  it('strips Todoist backup numeric ID suffixes from project filenames', () => {
+  it('strips Todoist backup numeric and alphanumeric ID suffixes from project filenames', () => {
     expect(cleanTodoistProjectName('backup/Mercado [2314567890].csv')).toBe('Mercado');
+    expect(cleanTodoistProjectName('Personal [6G3cPjRqVrWHMf5G].csv')).toBe('Personal');
     expect(cleanTodoistProjectName('Inbox [10001].csv')).toBe('Inbox');
     expect(cleanTodoistProjectName('✅ Feitin.csv')).toBe('✅ Feitin');
   });
@@ -100,5 +101,24 @@ describe('Todoist CSV & Backup ZIP importer', () => {
     });
     expect(imported.tasks[1].priority).toBeUndefined();
     expect(imported.tasks[1].labels).toBeUndefined();
+  });
+
+  it('imports TYPE=reminder relative rows and flags every-year tasks missing an anchor date', () => {
+    const csv = [
+      'TYPE,CONTENT,DESCRIPTION,PRIORITY,DATE,REMINDER_TYPE,REMINDER_OFFSET,REMINDER_DATE',
+      'task,Annual call,,4,every year at 18:00,,,',
+      'reminder,relative,,4,,relative,30,',
+      'task,Monthly bill,,1,every 9,,,',
+      'task,Month end,,4,every last day,,,',
+    ].join('\n');
+    const imported = parseTodoistCSV(csv, 'Personal [6G3cPjRqVrWHMf5G].csv', fixedNow);
+    expect(imported.name).toBe('Personal');
+    expect(imported.tasks[0].missingAnchorDate).toBe(true);
+    expect(imported.tasks[0].dueTime).toBe('18:00');
+    expect(imported.tasks[0].reminders?.length).toBe(1);
+    expect(imported.tasks[1].recurrence).toEqual({ mode: 'fixed', unit: 'month', interval: 1, day_of_month: 9 });
+    expect(imported.tasks[1].dueDate).toBe('2027-01-09');
+    expect(imported.tasks[2].recurrence).toEqual({ mode: 'fixed', unit: 'month', interval: 1, day_of_month: 31 });
+    expect(imported.tasks[2].dueDate).toBe('2026-12-31');
   });
 });
