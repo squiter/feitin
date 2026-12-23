@@ -43,6 +43,7 @@ Explicitly deferred until v0 is in daily use.
 | Feitin MCP server | `deferred` | Expose safe read/write task & project tools to AI coding agents via PAT |
 | Todoist API Token one-click importer | `deferred` | Optional direct API import (full-backup `.zip` upload already shipped in Slice 7) |
 | Instant Search (`⌘K` / Search bar) | `deferred` | Offline-first client search across open & completed tasks, lists, and sections (accent-insensitive) |
+| Isolated guest invites (multi-household / non-shared accounts) | `deferred` | Invite external users to share the same Feitin server with their own isolated account that cannot see the host's `shared` projects (stepping stone to per-project/group sharing) |
 
 ---
 

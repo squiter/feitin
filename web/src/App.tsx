@@ -1444,7 +1444,7 @@ export function App() {
           </div>
         </header>
 
-        <div className="canvas-scroll">
+        <div className="canvas-quick-add">
           {syncWarning && (
             <div className="error-banner" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 0 }}>
               <span>{syncWarning}</span>
@@ -1576,7 +1576,9 @@ export function App() {
               </div>
             )}
           </form>
+        </div>
 
+        <div className="canvas-scroll">
           {activeView.kind === 'today' && (
             <>
               {todaySplit.overdue.length > 0 && (

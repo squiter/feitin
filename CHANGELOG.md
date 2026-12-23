@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-23
+
+### Changed
+
+- Pinned the Quick Add bar (`.canvas-quick-add`) above the scrollable task list (`.canvas-scroll`) so adding tasks stays immediately accessible on long lists without scrolling back to the top.
+
+### Fixed
+
+- Prevented iOS Safari automatic zoom on input focus (Quick Add, Edit List, TaskDrawer, New Section, Login) by enforcing `font-size: 16px` on form controls at mobile breakpoints and `touch-action: manipulation` on the root.
+
 ## [0.1.1] - 2026-12-23
 
 ### Fixed
