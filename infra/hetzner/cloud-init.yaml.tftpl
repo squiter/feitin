@@ -118,14 +118,14 @@ runcmd:
       VAPID_OUT="$(docker run --rm --entrypoint /usr/local/bin/feitin ${feitin_image} gen-vapid)"
       VAPID_PUB="$(printf '%s\n' "$VAPID_OUT" | grep '^FEITIN_VAPID_PUBLIC_KEY=' | cut -d= -f2-)"
       VAPID_PRIV="$(printf '%s\n' "$VAPID_OUT" | grep '^FEITIN_VAPID_PRIVATE_KEY=' | cut -d= -f2-)"
-      cat > /opt/feitin/.env <<ENVEOF
-      FEITIN_PUBLIC_URL=https://${feitin_domain}
-      FEITIN_REGISTRATION_MODE=${registration_mode}
-      FEITIN_AUTH_SECRET=$AUTH_SECRET
-      FEITIN_VAPID_SUBJECT=${vapid_subject}
-      FEITIN_VAPID_PUBLIC_KEY=$VAPID_PUB
-      FEITIN_VAPID_PRIVATE_KEY=$VAPID_PRIV
-      ENVEOF
+      printf '%s\n' \
+        "FEITIN_PUBLIC_URL=https://${feitin_domain}" \
+        "FEITIN_REGISTRATION_MODE=${registration_mode}" \
+        "FEITIN_AUTH_SECRET=$AUTH_SECRET" \
+        "FEITIN_VAPID_SUBJECT=${vapid_subject}" \
+        "FEITIN_VAPID_PUBLIC_KEY=$VAPID_PUB" \
+        "FEITIN_VAPID_PRIVATE_KEY=$VAPID_PRIV" \
+        > /opt/feitin/.env
       chmod 600 /opt/feitin/.env
     fi
   - cd /opt/feitin && docker compose pull && docker compose up -d
