@@ -90,6 +90,24 @@ func NormalizeEmail(raw string) (string, error) {
 	return trimmed, nil
 }
 
+const (
+	APITokenPrefix    = "ftn_"
+	MaxAPITokenName   = 80
+)
+
+// ValidateAPITokenName trims and validates a human-readable Personal Access Token label.
+func ValidateAPITokenName(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(trimmed)
+	if n == 0 {
+		return "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "token name is required")
+	}
+	if n > MaxAPITokenName {
+		return "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "token name must be at most 80 characters")
+	}
+	return trimmed, nil
+}
+
 // ValidateDisplayName trims and validates a user's display name.
 func ValidateDisplayName(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)

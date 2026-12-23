@@ -65,10 +65,11 @@ See [docs/implementation-plan.md](docs/implementation-plan.md) for the authorita
 
 ## Self-Hosting (Docker)
 
-**Latest release: [`v0.3.0`](https://github.com/squiter/feitin/releases/tag/v0.3.0)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.3.0`.
+**Latest release: [`v0.4.0`](https://github.com/squiter/feitin/releases/tag/v0.4.0)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.4.0`.
 
 - **Docker Compose & Portainer (Home Server / NAS):** [docs/self-hosting.md](docs/self-hosting.md)
 - **Hetzner Cloud VPS + Caddy (Public HTTPS + Automated Backups):** [docs/hetzner-deploy.md](docs/hetzner-deploy.md)
+- **Terminal CLI & MCP Server (OMP / Claude Code / Codex):** [docs/cli-mcp.md](docs/cli-mcp.md)
 
 Quick start (from source):
 
@@ -77,6 +78,26 @@ cp .env.example .env
 # Fill in FEITIN_PUBLIC_URL, FEITIN_AUTH_SECRET, and optional VAPID keys
 docker compose up -d --build
 ```
+
+## Terminal CLI & MCP Server
+
+Feitin ships a zero-dependency Go binary (`feitin-cli`) for terminal usage and AI coding agents (OMP, Claude Code, Codex, Cursor) via stdio MCP:
+
+1. Generate a Personal Access Token (`ftn_...`) in **Settings → Tokens de API (CLI / MCP)**.
+2. Install the CLI:
+   ```sh
+   make install-cli
+   # or: go install github.com/squiter/feitin/backend/cmd/feitin-cli@latest
+   ```
+3. Use from your terminal:
+   ```sh
+   export FEITIN_URL="https://feitin.example.com"
+   export FEITIN_TOKEN="ftn_..."
+
+   feitin-cli tasks --view today
+   feitin-cli add "Pay electricity bill" --due 2027-01-10 --priority 1 --label bills
+   ```
+4. Or connect it as a **stdio MCP server** (`feitin-cli mcp` — 8 tools: `list_projects`, `list_tasks`, `search_tasks`, `create_task`, `update_task`, `complete_task`, `reopen_task`, `delete_task`). See [docs/cli-mcp.md](docs/cli-mcp.md) for OMP, Claude Code, Cursor, and Codex setup snippets.
 
 ## Contributing & Engineering Harness
 

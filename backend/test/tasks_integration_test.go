@@ -3,6 +3,7 @@ package test_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -801,4 +802,77 @@ func TestAdminUsersListResetPasswordAndDelete(t *testing.T) {
 	if len(listedAfter) != 1 {
 		t.Fatalf("listed users after delete = %d, want 1", len(listedAfter))
 	}
+}
+
+func TestPersonalAccessTokenLifecycleAndBearerAuth(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	admin, _ := setupTwoUsers(t, app)
+
+	// Create PAT while logged in with session cookie.
+	createRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/auth/tokens", map[string]any{
+		"name": "MacBook CLI",
+	}, app.publicURL)
+	if createRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create PAT status = %d, want 201", createRes.StatusCode)
+	}
+	created := decodeBody[struct {
+		Token struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"token"`
+		RawToken string `json:"raw_token"`
+	}](t, createRes)
+	if created.Token.Name != "MacBook CLI" || !strings.HasPrefix(created.RawToken, "ftn_") {
+		t.Fatalf("unexpected created PAT: %+v", created)
+	}
+
+	// Non-browser client uses Bearer PAT with NO Origin header and NO cookies to create & list a task.
+	bearerClient := &http.Client{}
+	reqBody := strings.NewReader(`{"title":"Created via CLI PAT","priority":2,"labels":["cli"]}`)
+	postReq, err := http.NewRequest(http.MethodPost, app.server.URL+"/api/v1/tasks", reqBody)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	postReq.Header.Set("Content-Type", "application/json")
+	postReq.Header.Set("Authorization", "Bearer "+created.RawToken)
+	postRes, err := bearerClient.Do(postReq)
+	if err != nil {
+		t.Fatalf("bearer POST /api/v1/tasks: %v", err)
+	}
+	if postRes.StatusCode != http.StatusCreated {
+		t.Fatalf("bearer POST /api/v1/tasks status = %d, want 201", postRes.StatusCode)
+	}
+	_ = postRes.Body.Close()
+
+	// List tokens -> sees the active token with last_used_at populated.
+	listRes := app.doJSON(t, admin, http.MethodGet, "/api/v1/auth/tokens", nil, "")
+	listed := decodeBody[struct {
+		Tokens []struct {
+			ID         string  `json:"id"`
+			Name       string  `json:"name"`
+			LastUsedAt *string `json:"last_used_at"`
+		} `json:"tokens"`
+	}](t, listRes).Tokens
+	if len(listed) != 1 || listed[0].LastUsedAt == nil {
+		t.Fatalf("expected 1 active token with last_used_at, got %+v", listed)
+	}
+
+	// Revoke token -> subsequent Bearer call fails with 401.
+	revRes := app.doJSON(t, admin, http.MethodDelete, "/api/v1/auth/tokens/"+created.Token.ID, nil, app.publicURL)
+	if revRes.StatusCode != http.StatusNoContent {
+		t.Fatalf("revoke PAT status = %d, want 204", revRes.StatusCode)
+	}
+	_ = revRes.Body.Close()
+
+	meReq, _ := http.NewRequest(http.MethodGet, app.server.URL+"/api/v1/auth/me", nil)
+	meReq.Header.Set("Authorization", "Bearer "+created.RawToken)
+	meRes, err := bearerClient.Do(meReq)
+	if err != nil {
+		t.Fatalf("bearer GET /api/v1/auth/me after revoke: %v", err)
+	}
+	if meRes.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("revoked PAT status = %d, want 401", meRes.StatusCode)
+	}
+	_ = meRes.Body.Close()
 }

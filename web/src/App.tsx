@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import type {
   AccountScope,
   ActiveView,
+  APITokenInfo,
   AuthStatus,
   LocalState,
   Project,
@@ -126,6 +127,9 @@ export function App() {
   const [resetLinkModal, setResetLinkModal] = useState<{ email: string; token: string; expiresAt: string } | null>(null);
   const [adminUsers, setAdminUsers] = useState<User[]>([]);
   const [adminUsersBusy, setAdminUsersBusy] = useState(false);
+  const [apiTokens, setApiTokens] = useState<APITokenInfo[]>([]);
+  const [newTokenName, setNewTokenName] = useState('');
+  const [createdTokenModal, setCreatedTokenModal] = useState<{ name: string; rawToken: string } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pushVapidEnabled, setPushVapidEnabled] = useState(false);
   const [pushVapidKey, setPushVapidKey] = useState('');
@@ -978,9 +982,41 @@ export function App() {
     }
   }
 
+  async function handleCreateAPIToken(e: FormEvent) {
+    e.preventDefault();
+    const name = newTokenName.trim();
+    if (!name) return;
+    try {
+      const res = await api.createAPIToken(name);
+      setApiTokens((prev) => [res.token, ...prev]);
+      setNewTokenName('');
+      setSettingsOpen(false);
+      setCreatedTokenModal({ name: res.token.name, rawToken: res.raw_token });
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Falha ao criar token.');
+    }
+  }
+
+  async function handleRevokeAPIToken(tok: APITokenInfo) {
+    if (!window.confirm(`Revogar o token "${tok.name}"? Qualquer CLI ou MCP usando este token perderá acesso.`)) {
+      return;
+    }
+    try {
+      await api.revokeAPIToken(tok.id);
+      setApiTokens((prev) => prev.filter((t) => t.id !== tok.id));
+      showToast(`Token "${tok.name}" revogado`);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Falha ao revogar token.');
+    }
+  }
+
   async function openSettingsModal() {
     setPushFeedback(null);
     setSettingsOpen(true);
+    void api
+      .listAPITokens()
+      .then((res) => setApiTokens(res.tokens))
+      .catch(() => {});
     if (user?.role === 'admin') {
       setAdminUsersBusy(true);
       void api
@@ -2489,6 +2525,54 @@ export function App() {
               )}
 
               <div className="settings-section">
+                <div className="settings-heading">Tokens de API (CLI / MCP)</div>
+                <form
+                  onSubmit={(e) => void handleCreateAPIToken(e)}
+                  style={{ display: 'flex', gap: 6, marginBottom: apiTokens.length > 0 ? 8 : 0 }}
+                >
+                  <input
+                    type="text"
+                    placeholder="Ex: MacBook CLI, OMP MCP..."
+                    value={newTokenName}
+                    onChange={(e) => setNewTokenName(e.target.value)}
+                    style={{
+                      flex: 1,
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 8,
+                      padding: '7px 10px',
+                      color: 'var(--t1)',
+                      fontSize: 13,
+                    }}
+                  />
+                  <button type="submit" className="seg-btn active" disabled={!newTokenName.trim()}>
+                    Gerar
+                  </button>
+                </form>
+                {apiTokens.length > 0 && (
+                  <div className="admin-users-list">
+                    {apiTokens.map((tok) => (
+                      <div key={tok.id} className="admin-user-row">
+                        <div className="admin-user-info">
+                          <span className="admin-user-name">{tok.name}</span>
+                          <span className="admin-user-email">
+                            {tok.last_used_at ? `Último uso: ${tok.last_used_at.slice(0, 10)}` : 'Nunca usado'}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          className="seg-btn danger-outline"
+                          onClick={() => void handleRevokeAPIToken(tok)}
+                        >
+                          Revogar
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="settings-section">
                 <div className="settings-heading">Dados & Conta</div>
                 <div className="settings-actions">
                   <button
@@ -2647,6 +2731,35 @@ export function App() {
                 onClick={handleConfirmTodoistImport}
               >
                 Importar ({importPreview.filter((p) => p.selected).reduce((acc, p) => acc + p.tasks.length, 0)})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {createdTokenModal && (
+        <div className="modal-backdrop" onClick={() => setCreatedTokenModal(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <h2>Token de API gerado</h2>
+            <p className="auth-sub">
+              Copie o token <strong>{createdTokenModal.name}</strong> agora — ele <strong>não será exibido novamente</strong>:
+            </p>
+            <div className="invite-box">{createdTokenModal.rawToken}</div>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => void navigator.clipboard?.writeText(createdTokenModal.rawToken)}
+              >
+                Copiar token
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ width: 'auto', marginTop: 0 }}
+                onClick={() => setCreatedTokenModal(null)}
+              >
+                Fechar
               </button>
             </div>
           </div>

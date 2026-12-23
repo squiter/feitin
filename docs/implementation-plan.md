@@ -47,9 +47,9 @@ Explicitly deferred until v0 is in daily use.
 | Deadlines (separate from scheduled due dates) & task duration | `deferred` | — |
 | Passkeys (WebAuthn — Face ID / Touch ID) | `deferred` | Reuses the same DB session model |
 | Cloud VPS deployment guide (e.g., Hetzner) + automated off-site backup to NAS | `shipped` | Published in `docs/hetzner-deploy.md` (Hetzner + Caddy + SQLite online backups + off-site sync) |
-| Personal Access Tokens (PAT) for non-browser clients | `deferred` | Prerequisite for CLI & MCP auth without browser cookies |
-| Feitin CLI (`feitin-cli` / subcommands) | `deferred` | List Today/Inbox/Projects, add tasks with NL Quick Add, complete, reschedule from terminal |
-| Feitin MCP server | `deferred` | Expose safe read/write task & project tools to AI coding agents via PAT |
+| Personal Access Tokens (PAT) for non-browser clients | `shipped` | Shipped in `v0.4.0` (`0009_api_tokens.sql`, `ftn_...` Bearer tokens, Settings UI) |
+| Feitin CLI (`feitin-cli` / subcommands) | `shipped` | Shipped in `v0.4.0` (`backend/cmd/feitin-cli`: `me`, `projects`, `tasks`, `search`, `add`, `done`, `reopen`, `delete`, `--json`) |
+| Feitin MCP server | `shipped` | Shipped in `v0.4.0` (`feitin-cli mcp` stdio JSON-RPC 2.0 server with 8 tools, documented in `docs/cli-mcp.md`) |
 | Todoist API Token one-click importer | `deferred` | Optional direct API import (full-backup `.zip` upload already shipped in Slice 7) |
 | Isolated guest invites (multi-household / non-shared accounts) | `shipped` | Shipped in `v0.3.0` (`0007_account_scope.sql`, `household` collaborator vs `isolated` independent user invites across REST, sync pull/push, reminders, SSE, and Settings UI) |
 | Data backup & restore (in-app export/import & snapshot restore) | `deferred` | Export and restore user data (projects, sections, tasks, recurrence, reminders) via portable versioned JSON/ZIP backup from Settings, plus admin full SQLite online backup/restore workflow |

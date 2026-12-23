@@ -32,4 +32,9 @@ type Store interface {
 		nowRFC3339 string,
 		session SessionRow,
 	) (UserRow, error)
+	CreateAPIToken(ctx context.Context, row APITokenRow) error
+	ListActiveAPITokensByUser(ctx context.Context, userID string) ([]APITokenRow, error)
+	MaybeGetActiveAPITokenByHash(ctx context.Context, tokenHash string) (*APITokenRow, error)
+	TouchAPIToken(ctx context.Context, tokenID string, lastUsedAtRFC3339 string) error
+	RevokeAPIToken(ctx context.Context, userID string, tokenID string, revokedAtRFC3339 string) error
 }

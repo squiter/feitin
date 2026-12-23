@@ -433,6 +433,141 @@ func (s *SQLiteStore) RedeemPasswordResetAndCreateSession(
 	return row, nil
 }
 
+func (s *SQLiteStore) CreateAPIToken(ctx context.Context, row APITokenRow) error {
+	_, err := s.db.ExecContext(
+		ctx,
+		`INSERT INTO api_tokens (id, user_id, name, token_hash, last_used_at, created_at, revoked_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		row.ID,
+		row.UserID,
+		row.Name,
+		row.TokenHash,
+		nullableString(row.MaybeLastUsedAt),
+		row.CreatedAt,
+		nullableString(row.MaybeRevokedAt),
+	)
+	if err != nil {
+		return fmt.Errorf("insert api token: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) ListActiveAPITokensByUser(ctx context.Context, userID string) ([]APITokenRow, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT id, user_id, name, token_hash, last_used_at, created_at, revoked_at
+		 FROM api_tokens
+		 WHERE user_id = ? AND revoked_at IS NULL
+		 ORDER BY created_at DESC`,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list api tokens: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []APITokenRow
+	for rows.Next() {
+		var (
+			row        APITokenRow
+			lastUsedAt sql.NullString
+			revokedAt  sql.NullString
+		)
+		if err := rows.Scan(
+			&row.ID,
+			&row.UserID,
+			&row.Name,
+			&row.TokenHash,
+			&lastUsedAt,
+			&row.CreatedAt,
+			&revokedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan api token: %w", err)
+		}
+		if lastUsedAt.Valid {
+			v := lastUsedAt.String
+			row.MaybeLastUsedAt = &v
+		}
+		if revokedAt.Valid {
+			v := revokedAt.String
+			row.MaybeRevokedAt = &v
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) MaybeGetActiveAPITokenByHash(ctx context.Context, tokenHash string) (*APITokenRow, error) {
+	var (
+		row        APITokenRow
+		lastUsedAt sql.NullString
+		revokedAt  sql.NullString
+	)
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, user_id, name, token_hash, last_used_at, created_at, revoked_at
+		 FROM api_tokens
+		 WHERE token_hash = ? AND revoked_at IS NULL`,
+		tokenHash,
+	).Scan(
+		&row.ID,
+		&row.UserID,
+		&row.Name,
+		&row.TokenHash,
+		&lastUsedAt,
+		&row.CreatedAt,
+		&revokedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get api token by hash: %w", err)
+	}
+	if lastUsedAt.Valid {
+		v := lastUsedAt.String
+		row.MaybeLastUsedAt = &v
+	}
+	if revokedAt.Valid {
+		v := revokedAt.String
+		row.MaybeRevokedAt = &v
+	}
+	return &row, nil
+}
+
+func (s *SQLiteStore) TouchAPIToken(ctx context.Context, tokenID string, lastUsedAtRFC3339 string) error {
+	if _, err := s.db.ExecContext(
+		ctx,
+		`UPDATE api_tokens SET last_used_at = ? WHERE id = ?`,
+		lastUsedAtRFC3339,
+		tokenID,
+	); err != nil {
+		return fmt.Errorf("touch api token: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) RevokeAPIToken(ctx context.Context, userID string, tokenID string, revokedAtRFC3339 string) error {
+	res, err := s.db.ExecContext(
+		ctx,
+		`UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
+		revokedAtRFC3339,
+		tokenID,
+		userID,
+	)
+	if err != nil {
+		return fmt.Errorf("revoke api token: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("revoke api token rows affected: %w", err)
+	}
+	if affected == 0 {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "token not found")
+	}
+	return nil
+}
+
 func nullableString(maybe *string) sql.NullString {
 	if maybe == nil {
 		return sql.NullString{}

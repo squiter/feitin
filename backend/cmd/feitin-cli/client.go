@@ -1,0 +1,260 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+)
+
+// Client talks to a Feitin server using a Personal Access Token (Bearer ftn_...).
+type Client struct {
+	BaseURL    string
+	Token      string
+	HTTPClient *http.Client
+}
+
+type User struct {
+	ID          string `json:"id"`
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name"`
+	Role        string `json:"role"`
+	Scope       string `json:"scope"`
+}
+
+type Project struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Visibility string `json:"visibility"`
+	IsInbox    bool   `json:"is_inbox"`
+	Color      string `json:"color"`
+}
+
+type Task struct {
+	ID          string   `json:"id"`
+	ProjectID   string   `json:"project_id"`
+	SectionID   *string  `json:"section_id,omitempty"`
+	Title       string   `json:"title"`
+	Priority    int      `json:"priority"`
+	Labels      []string `json:"labels"`
+	DueDate     *string  `json:"due_date,omitempty"`
+	DueTime     *string  `json:"due_time,omitempty"`
+	CompletedAt *string  `json:"completed_at,omitempty"`
+}
+
+type CreateTaskParams struct {
+	Title     string   `json:"title"`
+	ProjectID *string  `json:"project_id,omitempty"`
+	DueDate   *string  `json:"due_date,omitempty"`
+	DueTime   *string  `json:"due_time,omitempty"`
+	Priority  int      `json:"priority,omitempty"`
+	Labels    []string `json:"labels,omitempty"`
+}
+
+type UpdateTaskParams struct {
+	Title     *string   `json:"title,omitempty"`
+	ProjectID *string   `json:"project_id,omitempty"`
+	DueDate   *string   `json:"due_date,omitempty"`
+	DueTime   *string   `json:"due_time,omitempty"`
+	ClearDue  bool      `json:"clear_due,omitempty"`
+	Priority  *int      `json:"priority,omitempty"`
+	Labels    *[]string `json:"labels,omitempty"`
+}
+
+func NewClient(baseURL, token string) (*Client, error) {
+	u := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if u == "" {
+		return nil, fmt.Errorf("FEITIN_URL is required (e.g. https://feitin.example.com)")
+	}
+	t := strings.TrimSpace(token)
+	if t == "" {
+		return nil, fmt.Errorf("FEITIN_TOKEN is required (generate one in Settings -> Tokens de API)")
+	}
+	return &Client{
+		BaseURL:    u,
+		Token:      t,
+		HTTPClient: &http.Client{Timeout: 20 * time.Second},
+	}, nil
+}
+
+func (c *Client) doJSON(ctx context.Context, method, path string, reqBody any, dst any) error {
+	var bodyReader io.Reader
+	if reqBody != nil {
+		b, err := json.Marshal(reqBody)
+		if err != nil {
+			return fmt.Errorf("marshal request: %w", err)
+		}
+		bodyReader = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, bodyReader)
+	if err != nil {
+		return fmt.Errorf("build request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.Token)
+	if reqBody != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	httpClient := c.HTTPClient
+	if httpClient == nil {
+		httpClient = http.DefaultClient
+	}
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("request %s %s: %w", method, path, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode >= 400 {
+		var apiErr struct {
+			Error string `json:"error"`
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+		if json.Unmarshal(raw, &apiErr) == nil && apiErr.Error != "" {
+			return fmt.Errorf("feitin API %d: %s", resp.StatusCode, apiErr.Error)
+		}
+		return fmt.Errorf("feitin API %d: %s", resp.StatusCode, strings.TrimSpace(string(raw)))
+	}
+
+	if dst != nil && resp.StatusCode != http.StatusNoContent {
+		if err := json.NewDecoder(resp.Body).Decode(dst); err != nil {
+			return fmt.Errorf("decode response: %w", err)
+		}
+	}
+	return nil
+}
+
+func (c *Client) Me(ctx context.Context) (User, error) {
+	var resp struct {
+		User User `json:"user"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/auth/me", nil, &resp); err != nil {
+		return User{}, err
+	}
+	return resp.User, nil
+}
+
+func (c *Client) ListProjects(ctx context.Context) ([]Project, error) {
+	var resp struct {
+		Projects []Project `json:"projects"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/projects", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Projects, nil
+}
+
+func (c *Client) ResolveProjectID(ctx context.Context, idOrName string) (string, error) {
+	q := strings.TrimSpace(idOrName)
+	if q == "" {
+		return "", nil
+	}
+	projects, err := c.ListProjects(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, p := range projects {
+		if p.ID == q {
+			return p.ID, nil
+		}
+	}
+	lower := strings.ToLower(q)
+	for _, p := range projects {
+		if strings.ToLower(p.Name) == lower {
+			return p.ID, nil
+		}
+	}
+	return "", fmt.Errorf("project %q not found", idOrName)
+}
+
+func (c *Client) ListTasks(ctx context.Context, view, projectID string, includeCompleted bool) ([]Task, error) {
+	params := url.Values{}
+	if strings.TrimSpace(view) != "" {
+		params.Set("view", strings.TrimSpace(view))
+	}
+	if strings.TrimSpace(projectID) != "" {
+		params.Set("project_id", strings.TrimSpace(projectID))
+	}
+	if includeCompleted {
+		params.Set("include_completed", "true")
+	}
+	path := "/api/v1/tasks"
+	if encoded := params.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	var resp struct {
+		Tasks []Task `json:"tasks"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, path, nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Tasks, nil
+}
+
+func (c *Client) CreateTask(ctx context.Context, params CreateTaskParams) (Task, error) {
+	var resp struct {
+		Task Task `json:"task"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/tasks", params, &resp); err != nil {
+		return Task{}, err
+	}
+	return resp.Task, nil
+}
+
+func (c *Client) UpdateTask(ctx context.Context, taskID string, params UpdateTaskParams) (Task, error) {
+	var resp struct {
+		Task Task `json:"task"`
+	}
+	if err := c.doJSON(ctx, http.MethodPatch, "/api/v1/tasks/"+url.PathEscape(taskID), params, &resp); err != nil {
+		return Task{}, err
+	}
+	return resp.Task, nil
+}
+
+func (c *Client) CompleteTask(ctx context.Context, taskID string) (Task, error) {
+	var resp struct {
+		Task Task `json:"task"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/tasks/"+url.PathEscape(taskID)+"/complete", nil, &resp); err != nil {
+		return Task{}, err
+	}
+	return resp.Task, nil
+}
+
+func (c *Client) ReopenTask(ctx context.Context, taskID string) (Task, error) {
+	var resp struct {
+		Task Task `json:"task"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/tasks/"+url.PathEscape(taskID)+"/reopen", nil, &resp); err != nil {
+		return Task{}, err
+	}
+	return resp.Task, nil
+}
+
+func (c *Client) DeleteTask(ctx context.Context, taskID string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/api/v1/tasks/"+url.PathEscape(taskID), nil, nil)
+}
+
+func (c *Client) SearchTasks(ctx context.Context, query string, includeCompleted bool) ([]Task, error) {
+	all, err := c.ListTasks(ctx, "", "", includeCompleted)
+	if err != nil {
+		return nil, err
+	}
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return all, nil
+	}
+	var out []Task
+	for _, t := range all {
+		haystack := strings.ToLower(t.Title + " " + strings.Join(t.Labels, " "))
+		if strings.Contains(haystack, q) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}

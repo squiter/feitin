@@ -393,6 +393,101 @@ func ResetPassword(ctx context.Context, rawResetToken string, newPassword string
 	}, nil
 }
 
+// CreateAPIToken generates a revocable Personal Access Token (ftn_<opaque>) for actor.
+func CreateAPIToken(ctx context.Context, actor models.User, rawName string, deps AuthDeps) (models.CreatedAPIToken, error) {
+	name, err := logic.ValidateAPITokenName(rawName)
+	if err != nil {
+		return models.CreatedAPIToken{}, err
+	}
+	opaque, err := deps.newOpaqueToken()
+	if err != nil {
+		return models.CreatedAPIToken{}, err
+	}
+	rawToken := logic.APITokenPrefix + opaque
+	now := deps.now()
+	tok := models.APIToken{
+		ID:        deps.newID(),
+		UserID:    actor.ID,
+		Name:      name,
+		TokenHash: logic.HashToken(rawToken),
+		CreatedAt: now,
+	}
+	if err := deps.Store.CreateAPIToken(ctx, authdb.APITokenRow{
+		ID:        tok.ID,
+		UserID:    tok.UserID,
+		Name:      tok.Name,
+		TokenHash: tok.TokenHash,
+		CreatedAt: tok.CreatedAt.UTC().Format(time.RFC3339),
+	}); err != nil {
+		return models.CreatedAPIToken{}, err
+	}
+	return models.CreatedAPIToken{
+		Token:    tok,
+		RawToken: rawToken,
+	}, nil
+}
+
+// ListAPITokens returns all active Personal Access Tokens owned by actor.
+func ListAPITokens(ctx context.Context, actor models.User, deps AuthDeps) ([]models.APIToken, error) {
+	rows, err := deps.Store.ListActiveAPITokensByUser(ctx, actor.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.APIToken, 0, len(rows))
+	for _, r := range rows {
+		createdAt, err := time.Parse(time.RFC3339, r.CreatedAt)
+		if err != nil {
+			return nil, fmt.Errorf("parse api token created_at: %w", err)
+		}
+		var lastUsed *time.Time
+		if r.MaybeLastUsedAt != nil {
+			if parsed, err := time.Parse(time.RFC3339, *r.MaybeLastUsedAt); err == nil {
+				u := parsed.UTC()
+				lastUsed = &u
+			}
+		}
+		out = append(out, models.APIToken{
+			ID:              r.ID,
+			UserID:          r.UserID,
+			Name:            r.Name,
+			TokenHash:       r.TokenHash,
+			MaybeLastUsedAt: lastUsed,
+			CreatedAt:       createdAt.UTC(),
+		})
+	}
+	return out, nil
+}
+
+// RevokeAPIToken revokes a Personal Access Token owned by actor.
+func RevokeAPIToken(ctx context.Context, actor models.User, tokenID string, deps AuthDeps) error {
+	return deps.Store.RevokeAPIToken(ctx, actor.ID, strings.TrimSpace(tokenID), deps.now().Format(time.RFC3339))
+}
+
+// AuthenticateAPIToken validates a raw Bearer PAT and returns its owning User.
+func AuthenticateAPIToken(ctx context.Context, rawToken string, deps AuthDeps) (models.User, error) {
+	trimmed := strings.TrimSpace(rawToken)
+	if !strings.HasPrefix(trimmed, logic.APITokenPrefix) {
+		return models.User{}, domainerrors.Wrap(domainerrors.ErrUnauthorized, "invalid bearer token")
+	}
+	row, err := deps.Store.MaybeGetActiveAPITokenByHash(ctx, logic.HashToken(trimmed))
+	if err != nil {
+		return models.User{}, err
+	}
+	if row == nil {
+		return models.User{}, domainerrors.Wrap(domainerrors.ErrUnauthorized, "invalid or revoked bearer token")
+	}
+	userRow, err := deps.Store.GetUserByID(ctx, row.UserID)
+	if err != nil {
+		return models.User{}, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required")
+	}
+	user, err := adapters.UserRowToModel(userRow)
+	if err != nil {
+		return models.User{}, err
+	}
+	_ = deps.Store.TouchAPIToken(ctx, row.ID, deps.now().Format(time.RFC3339))
+	return user, nil
+}
+
 func (d AuthDeps) now() time.Time {
 	if d.Now != nil {
 		return d.Now().UTC()

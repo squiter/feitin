@@ -44,3 +44,14 @@ type PasswordResetRow struct {
 	MaybeUsedAt     *string
 	CreatedAt       string
 }
+
+// APITokenRow represents a persisted record in the api_tokens table.
+type APITokenRow struct {
+	ID              string
+	UserID          string
+	Name            string
+	TokenHash       string
+	MaybeLastUsedAt *string
+	CreatedAt       string
+	MaybeRevokedAt  *string
+}

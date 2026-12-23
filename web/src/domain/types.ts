@@ -33,6 +33,13 @@ export interface VAPIDKeyInfo {
   public_key?: string;
 }
 
+export interface APITokenInfo {
+  id: string;
+  name: string;
+  created_at: string;
+  last_used_at?: string;
+}
+
 export interface RecurrenceRule {
   mode: RecurrenceMode;
   unit: RecurrenceUnit;

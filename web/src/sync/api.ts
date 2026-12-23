@@ -1,5 +1,6 @@
 import type {
   AccountScope,
+  APITokenInfo,
   AuthStatus,
   Reminder,
   SyncMutation,
@@ -101,6 +102,23 @@ export const api = {
       `/api/v1/admin/users/${encodeURIComponent(userId)}/reset-password`,
       { method: 'POST' },
     );
+  },
+
+  listAPITokens(): Promise<{ tokens: APITokenInfo[] }> {
+    return requestJSON<{ tokens: APITokenInfo[] }>('/api/v1/auth/tokens');
+  },
+
+  createAPIToken(name: string): Promise<{ token: APITokenInfo; raw_token: string }> {
+    return requestJSON<{ token: APITokenInfo; raw_token: string }>('/api/v1/auth/tokens', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    });
+  },
+
+  revokeAPIToken(tokenId: string): Promise<void> {
+    return requestJSON<void>(`/api/v1/auth/tokens/${encodeURIComponent(tokenId)}`, {
+      method: 'DELETE',
+    });
   },
 
   syncPull(since: number): Promise<SyncPullResponse> {

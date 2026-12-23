@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-23
+
+### Added
+
+- **Personal Access Tokens (`0009_api_tokens.sql`):** revocable `ftn_...` Bearer tokens (SHA-256 hashed at rest, shown once on creation) with `GET/POST/DELETE /api/v1/auth/tokens` and a **Tokens de API (CLI / MCP)** section in Settings.
+- **Feitin CLI (`backend/cmd/feitin-cli`):** terminal client supporting `me`, `projects`, `tasks`, `search`, `add`, `done`, `reopen`, `delete` (with `--json` output and `make install-cli`).
+- **Feitin MCP Server (`feitin-cli mcp`):** zero-dependency stdio JSON-RPC 2.0 MCP server exposing 8 task/project tools (`list_projects`, `list_tasks`, `search_tasks`, `create_task`, `update_task`, `complete_task`, `reopen_task`, `delete_task`) documented in `docs/cli-mcp.md`.
+- Bumped Service Worker shell cache to `feitin-shell-v11`.
+
 ## [0.3.0] - 2026-12-23
 
 ### Added

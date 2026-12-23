@@ -4,7 +4,7 @@ GO ?= go
 NPM ?= npm
 GIT ?= git
 
-.PHONY: help dev dev-backend dev-web check-harness check-backend-fast check-backend check-web-fast check-web check-fast check-affected check clean
+.PHONY: help dev dev-backend dev-web install-cli check-harness check-backend-fast check-backend check-web-fast check-web check-fast check-affected check clean
 
 DEV_AUTH_SECRET ?= local-dev-secret-do-not-use-in-production-0001
 
@@ -31,6 +31,9 @@ dev-backend: ## Run Go backend for Vite hot-reload development (http://localhost
 
 dev-web: ## Run Vite dev server with hot-reload at http://localhost:5173 (proxies /api to :8080).
 	@cd web && $(NPM) run dev
+
+install-cli: ## Install feitin-cli (terminal CLI + stdio MCP server) into GOPATH/bin.
+	@cd backend && $(GO) install ./cmd/feitin-cli
 
 check-harness: ## Verify harness docs, .gitignore hygiene, and Go layer boundaries.
 	@bash scripts/check-harness.sh

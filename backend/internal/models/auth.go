@@ -105,6 +105,23 @@ type CreatedPasswordReset struct {
 	RawToken string
 }
 
+// APIToken represents a revocable Personal Access Token for non-browser clients (CLI / MCP).
+type APIToken struct {
+	ID              string
+	UserID          string
+	Name            string
+	TokenHash       string
+	MaybeLastUsedAt *time.Time
+	CreatedAt       time.Time
+	MaybeRevokedAt  *time.Time
+}
+
+// CreatedAPIToken bundles a persisted APIToken with the raw secret returned once.
+type CreatedAPIToken struct {
+	Token    APIToken
+	RawToken string
+}
+
 // RegistrationStatus describes whether initial admin bootstrap is still needed.
 type RegistrationStatus struct {
 	NeedsBootstrap   bool

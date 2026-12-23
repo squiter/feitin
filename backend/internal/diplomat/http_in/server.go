@@ -72,6 +72,9 @@ func NewServer(opts ServerOptions) *Server {
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleMe))
 	s.mux.HandleFunc("POST /api/v1/auth/invites", s.requireAuth(s.handleCreateInvite))
 	s.mux.HandleFunc("POST /api/v1/auth/reset-password", s.handleResetPassword)
+	s.mux.HandleFunc("GET /api/v1/auth/tokens", s.requireAuth(s.handleListAPITokens))
+	s.mux.HandleFunc("POST /api/v1/auth/tokens", s.requireAuth(s.handleCreateAPIToken))
+	s.mux.HandleFunc("DELETE /api/v1/auth/tokens/{id}", s.requireAuth(s.handleRevokeAPIToken))
 	s.mux.HandleFunc("GET /api/v1/admin/users", s.requireAuth(s.handleAdminListUsers))
 	s.mux.HandleFunc("DELETE /api/v1/admin/users/{id}", s.requireAuth(s.handleAdminDeleteUser))
 	s.mux.HandleFunc("POST /api/v1/admin/users/{id}/reset-password", s.requireAuth(s.handleAdminCreatePasswordReset))
@@ -119,7 +122,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "same-origin")
 
-	if isStateChangingMethod(r.Method) {
+	// Bearer PAT requests are immune to browser CSRF and come from non-browser clients (CLI / MCP).
+	if isStateChangingMethod(r.Method) && extractBearerToken(r) == "" {
 		if !logic.IsOriginAllowed(r.Header.Get("Origin"), s.opts.PublicURL) {
 			writeError(w, domainerrors.Wrap(domainerrors.ErrForbidden, "invalid request origin"), s.opts.Logger)
 			return
@@ -179,6 +183,22 @@ type passwordResetResponseWire struct {
 	ID        string `json:"id"`
 	Token     string `json:"token"`
 	ExpiresAt string `json:"expires_at"`
+}
+
+type createAPITokenRequestWire struct {
+	Name string `json:"name"`
+}
+
+type apiTokenWire struct {
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	CreatedAt  string  `json:"created_at"`
+	LastUsedAt *string `json:"last_used_at,omitempty"`
+}
+
+type createdAPITokenResponseWire struct {
+	Token    apiTokenWire `json:"token"`
+	RawToken string       `json:"raw_token"`
 }
 
 type errorWire struct {
@@ -387,8 +407,95 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, authResponseWire{User: userModelToWire(result.User)})
 }
 
+func extractBearerToken(r *http.Request) string {
+	raw := strings.TrimSpace(r.Header.Get("Authorization"))
+	if len(raw) < 7 || !strings.EqualFold(raw[:7], "Bearer ") {
+		return ""
+	}
+	return strings.TrimSpace(raw[7:])
+}
+
+func (s *Server) handleListAPITokens(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	tokens, err := controllers.ListAPITokens(r.Context(), actor, s.opts.AuthDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	out := make([]apiTokenWire, 0, len(tokens))
+	for _, t := range tokens {
+		var lastUsed *string
+		if t.MaybeLastUsedAt != nil {
+			s := t.MaybeLastUsedAt.UTC().Format(time.RFC3339)
+			lastUsed = &s
+		}
+		out = append(out, apiTokenWire{
+			ID:         t.ID,
+			Name:       t.Name,
+			CreatedAt:  t.CreatedAt.UTC().Format(time.RFC3339),
+			LastUsedAt: lastUsed,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tokens": out})
+}
+
+func (s *Server) handleCreateAPIToken(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	var req createAPITokenRequestWire
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	created, err := controllers.CreateAPIToken(r.Context(), actor, req.Name, s.opts.AuthDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	writeJSON(w, http.StatusCreated, createdAPITokenResponseWire{
+		Token: apiTokenWire{
+			ID:        created.Token.ID,
+			Name:      created.Token.Name,
+			CreatedAt: created.Token.CreatedAt.UTC().Format(time.RFC3339),
+		},
+		RawToken: created.RawToken,
+	})
+}
+
+func (s *Server) handleRevokeAPIToken(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	tokenID := strings.TrimSpace(r.PathValue("id"))
+	if err := controllers.RevokeAPIToken(r.Context(), actor, tokenID, s.opts.AuthDeps); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if bearer := extractBearerToken(r); bearer != "" {
+			user, err := controllers.AuthenticateAPIToken(r.Context(), bearer, s.opts.AuthDeps)
+			if err != nil {
+				writeError(w, err, s.opts.Logger)
+				return
+			}
+			ctx := context.WithValue(r.Context(), userContextKey, user)
+			next(w, r.WithContext(ctx))
+			return
+		}
+
 		cookie, err := r.Cookie(SessionCookieName)
 		if err != nil {
 			writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
