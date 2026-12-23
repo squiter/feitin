@@ -4,6 +4,19 @@
 
 Feitin is an open-source, lightweight alternative to subscription to-do apps. It runs as a single Docker container backed by a single SQLite file and ships as an installable Progressive Web App (PWA) for browser, desktop, and iOS — with real-time sync and Web Push reminders.
 
+## Screenshots
+
+### Desktop — Lavanda (Dark) · Today view & Natural-Language Quick Add
+![Feitin Desktop Dark — Lavanda](docs/screenshots/desktop-dark.png)
+
+### Desktop — Ametista (Light) · Shared lists & collapsible sections
+![Feitin Desktop Light — Ametista](docs/screenshots/desktop-light.png)
+
+### Mobile / iOS PWA
+<p align="center">
+  <img src="docs/screenshots/mobile-pwa.png" alt="Feitin Mobile PWA" width="320" />
+</p>
+
 ## AI-Generated Project Disclosure
 
 This project is **built with AI coding agents** under human architectural direction, review, and testing. To keep AI-assisted development reliable and maintainable over time, the repository includes an explicit engineering harness (`AGENTS.md`, layered Go standards, semantic code review sweeps, automated boundary checks, and a product delivery ledger under `docs/`).
@@ -51,7 +64,9 @@ See [docs/implementation-plan.md](docs/implementation-plan.md) for the authorita
 
 ## Self-Hosting (Docker)
 
-v0 is ready to self-host! See the complete guide in [docs/self-hosting.md](docs/self-hosting.md) (including `feitin gen-vapid`, HTTPS reverse proxy / tunnel notes, iOS PWA setup, and safe SQLite online backups).
+v0 is ready to self-host!
+- **Docker Compose & Portainer (Home Server / NAS):** [docs/self-hosting.md](docs/self-hosting.md)
+- **Hetzner Cloud VPS + Caddy (Public HTTPS + Automated Backups):** [docs/hetzner-deploy.md](docs/hetzner-deploy.md)
 
 Quick start:
 

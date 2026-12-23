@@ -1,49 +1,36 @@
-# Self-Hosting Feitin with Docker
+# Self-Hosting Feitin (Docker & Portainer)
 
-Feitin runs as a **single Docker container** backed by a **single SQLite database file** (`/data/feitin.db`). It works on any host with Docker: a home server/NAS, Raspberry Pi, or small cloud VPS.
+Feitin runs as a **single Docker container** (`ghcr.io/squiter/feitin:latest`, `linux/amd64` and `linux/arm64`) backed by a **single SQLite database file** (`/data/feitin.db`).
+
+- Looking for a full public VPS setup with automatic HTTPS? See the **[Hetzner Cloud + Caddy Guide](hetzner-deploy.md)**.
+- Running on a home server or NAS with Docker or Portainer? Follow the steps below.
 
 ---
 
-## 1. Prepare Environment Variables
+## 1. Generate Required Secrets
 
-Create a working directory on your host (outside any Git checkout, or keep `.env` gitignored):
-
-```sh
-cp .env.example .env
-```
-
-Generate the required secrets:
+Generate these locally before starting the container (never commit them to Git):
 
 ```sh
 # 1. Auth secret (32+ bytes hex)
 openssl rand -hex 32
 
 # 2. Optional Web Push (VAPID) keypair for desktop & iOS PWA reminders
-docker compose run --rm --entrypoint /usr/local/bin/feitin feitin gen-vapid
-```
-
-Edit `.env` with your values:
-
-```dotenv
-FEITIN_ADDR=:8080
-FEITIN_PORT=8080
-FEITIN_PUBLIC_URL=https://feitin.example.com
-FEITIN_DATA_DIR=./data
-FEITIN_AUTH_SECRET=<your-generated-64-hex-chars>
-FEITIN_REGISTRATION_MODE=invite
-FEITIN_VAPID_SUBJECT=mailto:you@example.com
-FEITIN_VAPID_PUBLIC_KEY=<generated-public-key>
-FEITIN_VAPID_PRIVATE_KEY=<generated-private-key>
+docker run --rm --entrypoint /usr/local/bin/feitin ghcr.io/squiter/feitin:latest gen-vapid
 ```
 
 > **Important:** `FEITIN_PUBLIC_URL` must match the exact HTTPS origin you open in the browser (e.g., `https://feitin.example.com`). Feitin uses it for `Origin` CSRF validation and to enable `Secure` session cookies.
 
 ---
 
-## 2. Build & Start the Container
+## 2. Option A — Docker Compose (CLI)
+
+Copy `.env.example` to `.env` (`chmod 600 .env`) and fill in `FEITIN_PUBLIC_URL`, `FEITIN_AUTH_SECRET`, and (optionally) `FEITIN_VAPID_*`.
+
+Then start Feitin:
 
 ```sh
-docker compose up -d --build
+docker compose up -d
 ```
 
 Verify health:
@@ -55,35 +42,115 @@ curl -sS http://127.0.0.1:8080/healthz
 
 ---
 
-## 3. Put HTTPS in Front of Feitin
+## 3. Option B — Portainer Stack (Home Server / NAS)
 
-HTTPS is required for `Secure` cookies and **iOS Home Screen PWA Web Push**. Common zero-cost options:
+Using a Docker **named volume** (`feitin_data:/data`) is recommended in Portainer because Docker automatically preserves the container image's non-root `UID 10001` ownership on `/data` — no manual `chown` required.
 
-- **Home server / NAS without opening router ports:** expose `http://127.0.0.1:8080` through a reverse tunnel (e.g., Cloudflare Tunnel) pointing to your domain.
-- **VPS (Hetzner / similar):** place Caddy or Nginx with Let's Encrypt in front of `127.0.0.1:8080`.
-  - Make sure your reverse proxy does **not** buffer Server-Sent Events on `/api/v1/sync/events` (for Nginx: `proxy_buffering off; proxy_read_timeout 1h;`).
+1. Open **Portainer → Environments → your Docker host → Stacks → Add stack**.
+2. Name the stack `feitin`.
+3. Paste this Compose file into the **Web editor**:
 
----
+```yaml
+services:
+  feitin:
+    image: ${FEITIN_IMAGE:-ghcr.io/squiter/feitin:latest}
+    container_name: feitin
+    restart: unless-stopped
+    ports:
+      - "${FEITIN_PORT:-8080}:8080"
+    environment:
+      TZ: ${TZ:-UTC}
+      FEITIN_ADDR: ":8080"
+      FEITIN_PUBLIC_URL: ${FEITIN_PUBLIC_URL:?set FEITIN_PUBLIC_URL}
+      FEITIN_DB_PATH: /data/feitin.db
+      FEITIN_WEB_DIR: /srv/web
+      FEITIN_AUTH_SECRET: ${FEITIN_AUTH_SECRET:?set FEITIN_AUTH_SECRET}
+      FEITIN_REGISTRATION_MODE: ${FEITIN_REGISTRATION_MODE:-invite}
+      FEITIN_VAPID_SUBJECT: ${FEITIN_VAPID_SUBJECT:-}
+      FEITIN_VAPID_PUBLIC_KEY: ${FEITIN_VAPID_PUBLIC_KEY:-}
+      FEITIN_VAPID_PRIVATE_KEY: ${FEITIN_VAPID_PRIVATE_KEY:-}
+    volumes:
+      - feitin_data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
-## 4. First-Time Onboarding & iOS PWA Setup
-
-1. Open `https://feitin.example.com` and create the **first (admin)** account.
-2. Click **Convidar** in the sidebar to generate a single-use invite link for each household member.
-3. On **iPhone (iOS 16.4+)**: open the URL in Safari → tap **Share → Add to Home Screen** → open Feitin from the Home Screen icon → tap **🔔 Push → Ativar notificações → Enviar teste**.
-4. To migrate existing lists from Todoist, click **Importar** in the sidebar and upload one or more exported Todoist `.csv` project files.
-
----
-
-## 5. Backups & Host Migration
-
-Because Feitin uses SQLite in WAL mode, create safe hot backups using SQLite's online backup command (never raw `cp` while writes are active):
-
-```sh
-sqlite3 /path/to/data/feitin.db ".backup '/path/to/backups/feitin-$(date +%F).db'"
+volumes:
+  feitin_data:
 ```
 
-To migrate Feitin to a new server (e.g., from a home server to a cloud VPS):
+4. Under **Environment variables**, add:
+   - `TZ` (e.g., `America/Sao_Paulo` or `UTC`)
+   - `FEITIN_PORT` (any free host port, e.g., `8080` or `8480`)
+   - `FEITIN_PUBLIC_URL` (e.g., `https://feitin.example.com`)
+   - `FEITIN_REGISTRATION_MODE` = `invite`
+   - `FEITIN_AUTH_SECRET` = `<output from openssl rand -hex 32>`
+   - `FEITIN_VAPID_SUBJECT` = `mailto:you@example.com`
+   - `FEITIN_VAPID_PUBLIC_KEY` / `FEITIN_VAPID_PRIVATE_KEY` = `<output from feitin gen-vapid>`
+5. Click **Deploy the stack**.
 
-1. Stop the old container (`docker compose down`).
-2. Copy the single `feitin.db` file and `.env` to the new host.
-3. Start the container (`docker compose up -d`).
+### Upgrading Feitin in Portainer
+
+SQLite migrations are forward-only and run automatically on startup. To upgrade to a newer release:
+
+1. Open **Stacks → `feitin` → Editor**.
+2. Toggle **Re-pull image and redeploy** ON.
+3. Click **Update the stack**.
+
+Your `feitin_data` volume and environment variables remain untouched.
+
+---
+
+## 4. HTTPS & Reverse Proxy (SSE Note)
+
+HTTPS is required for `Secure` cookies and **iOS Home Screen PWA Web Push**.
+
+If you use **Nginx** or **Nginx Proxy Manager** in front of Feitin:
+- Enable **Force SSL**, **HTTP/2**, and **Websockets Support**.
+- Disable proxy buffering on the Server-Sent Events endpoint (`/api/v1/sync/events`) in the **Advanced / Custom Nginx Configuration** tab so real-time sync nudges arrive immediately:
+
+```nginx
+location /api/v1/sync/events {
+    proxy_pass http://<feitin-host>:<feitin-port>;
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 3600s;
+}
+```
+
+---
+
+## 5. First-Time Onboarding & iOS PWA Setup
+
+1. Open `https://feitin.example.com` and create the **first (admin)** account.
+2. Open **Configurações → Gerar link de convite** to invite household members with a one-time link.
+3. On **iPhone (iOS 16.4+)**: open the URL in Safari → tap **Share → Add to Home Screen** → launch from the Home Screen icon → open **Configurações → Notificações Web Push → Ativar → Testar**.
+4. To migrate from Todoist, open **Configurações → Importar do Todoist** and upload your Todoist Backup `.zip` (or individual `.csv` project files).
+
+---
+
+## 6. Safe Backups & Host Migration
+
+Because Feitin uses SQLite in WAL mode, create hot backups using SQLite's online backup command (never raw `cp` while the container is writing):
+
+```sh
+# Bind-mounted directory:
+sqlite3 /path/to/data/feitin.db ".backup '/path/to/backups/feitin-$(date +%F).db'"
+
+# Or copying from a named Docker volume after stopping briefly:
+docker compose stop feitin
+docker run --rm -v feitin_feitin_data:/data:ro -v "$(pwd)/backups:/backups" alpine \
+  cp /data/feitin.db "/backups/feitin-$(date +%F).db"
+docker compose start feitin
+```
+
+To move Feitin to another server, copy the single `feitin.db` file and your environment variables to the new host and start the container.

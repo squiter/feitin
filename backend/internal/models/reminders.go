@@ -66,4 +66,5 @@ type DispatchSummary struct {
 	Sent             int
 	PrunedEndpoints  int
 	FailedDeliveries int
+	LastError        string
 }

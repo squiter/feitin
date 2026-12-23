@@ -1,9 +1,10 @@
+import { strToU8, zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { parseCSV, parseTodoistCSV } from './todoistImport';
+import { cleanTodoistProjectName, parseCSV, parseTodoistBackupZip, parseTodoistCSV } from './todoistImport';
 
 const fixedNow = new Date(2026, 11, 23, 10, 0, 0);
 
-describe('Todoist CSV importer', () => {
+describe('Todoist CSV & Backup ZIP importer', () => {
   it('parses RFC-4180 CSV with quoted commas, escaped quotes, and BOM', () => {
     const raw = '\uFEFFTYPE,CONTENT,DATE\r\ntask,"Comprar ""café"", leite",2026-12-24\r\n';
     const rows = parseCSV(raw);
@@ -11,6 +12,12 @@ describe('Todoist CSV importer', () => {
       ['TYPE', 'CONTENT', 'DATE'],
       ['task', 'Comprar "café", leite', '2026-12-24'],
     ]);
+  });
+
+  it('strips Todoist backup numeric ID suffixes from project filenames', () => {
+    expect(cleanTodoistProjectName('backup/Mercado [2314567890].csv')).toBe('Mercado');
+    expect(cleanTodoistProjectName('Inbox [10001].csv')).toBe('Inbox');
+    expect(cleanTodoistProjectName('✅ Feitin.csv')).toBe('✅ Feitin');
   });
 
   it('imports projects, sections, ISO dates, and PT-BR/EN recurring dates from Todoist CSV', () => {
@@ -26,6 +33,7 @@ describe('Todoist CSV importer', () => {
 
     const imported = parseTodoistCSV(csv, 'Mercado.csv', fixedNow);
     expect(imported.name).toBe('Mercado');
+    expect(imported.isInbox).toBe(false);
     expect(imported.sections).toEqual(['Hortifrúti', 'Despensa']);
     expect(imported.tasks).toHaveLength(3);
 
@@ -50,5 +58,21 @@ describe('Todoist CSV importer', () => {
       dueTime: undefined,
       recurrence: { mode: 'after_completion', unit: 'week', interval: 2 },
     });
+  });
+
+  it('unpacks a Todoist Backup ZIP archive, skips __MACOSX files, and detects Inbox', () => {
+    const zipBytes = zipSync({
+      '__MACOSX/._Inbox [1].csv': strToU8('garbage'),
+      'Inbox [1111].csv': strToU8('TYPE,CONTENT,DATE\ntask,Ideia rápida,hoje\n'),
+      'Casa [2222].csv': strToU8('TYPE,CONTENT,DATE\nsection,Cozinha,\ntask,Comprar café,amanhã\n'),
+      'Vazio [3333].csv': strToU8('TYPE,CONTENT,DATE\n'),
+    });
+
+    const projects = parseTodoistBackupZip(zipBytes, fixedNow);
+    expect(projects.map((p) => p.name)).toEqual(['Inbox', 'Casa']);
+    expect(projects[0].isInbox).toBe(true);
+    expect(projects[0].tasks[0].title).toBe('Ideia rápida');
+    expect(projects[1].sections).toEqual(['Cozinha']);
+    expect(projects[1].tasks[0].dueDate).toBe('2026-12-24');
   });
 });

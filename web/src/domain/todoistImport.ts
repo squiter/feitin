@@ -1,5 +1,6 @@
-import { parseQuickAdd } from './quickAdd';
-import type { RecurrenceRule } from './types';
+import { strFromU8, unzipSync } from 'fflate';
+import { parseQuickAdd, stripAccents } from './quickAdd';
+import type { ProjectVisibility, RecurrenceRule } from './types';
 
 export interface ImportedTodoistTask {
   title: string;
@@ -10,9 +11,29 @@ export interface ImportedTodoistTask {
 }
 
 export interface ImportedTodoistProject {
+  key: string;
   name: string;
+  isInbox: boolean;
+  selected: boolean;
+  visibility: ProjectVisibility;
   sections: string[];
   tasks: ImportedTodoistTask[];
+}
+
+/**
+ * Normalizes a Todoist export filename into a clean project name:
+ * strips folder paths, `.csv` extension, and Todoist backup numeric ID suffixes like " [2314567890]".
+ */
+export function cleanTodoistProjectName(filename: string): string {
+  const base = filename.split('/').pop() ?? filename;
+  const noExt = base.replace(/\.csv$/i, '');
+  const noID = noExt.replace(/\s*\[\d+\]\s*$/, '');
+  return noID.trim() || 'Importado do Todoist';
+}
+
+function isTodoistInboxName(name: string): boolean {
+  const norm = stripAccents(name.trim());
+  return norm === 'inbox' || norm === 'caixa de entrada';
 }
 
 /**
@@ -72,17 +93,17 @@ export function parseCSV(text: string): string[][] {
 
 /**
  * Parses a Todoist exported project CSV file into Feitin sections and tasks.
- * Todoist CSV columns typically include: TYPE, CONTENT, DESCRIPTION, PRIORITY, INDENT, AUTHOR, RESPONSIBLE, DATE, DATE_LANG, TIMEZONE.
  */
 export function parseTodoistCSV(
   csvText: string,
   filename: string,
   now: Date = new Date(),
 ): ImportedTodoistProject {
-  const projectName = filename.replace(/\.csv$/i, '').trim() || 'Importado do Todoist';
+  const name = cleanTodoistProjectName(filename);
+  const inbox = isTodoistInboxName(name);
   const rows = parseCSV(csvText);
   if (rows.length < 2) {
-    return { name: projectName, sections: [], tasks: [] };
+    return { key: filename, name, isInbox: inbox, selected: true, visibility: 'personal', sections: [], tasks: [] };
   }
 
   const header = rows[0].map((h) => h.trim().toUpperCase());
@@ -91,7 +112,7 @@ export function parseTodoistCSV(
   const dateIdx = header.indexOf('DATE');
 
   if (typeIdx === -1 || contentIdx === -1) {
-    return { name: projectName, sections: [], tasks: [] };
+    return { key: filename, name, isInbox: inbox, selected: true, visibility: 'personal', sections: [], tasks: [] };
   }
 
   const sections: string[] = [];
@@ -121,7 +142,6 @@ export function parseTodoistCSV(
       let recurrence: RecurrenceRule | undefined;
 
       if (rawDate) {
-        // Handle ISO YYYY-MM-DD[ HH:MM] directly, otherwise delegate to bilingual Quick Add parser.
         const isoMatch = rawDate.match(/^(\d{4}-\d{2}-\d{2})(?:[T\s](\d{2}:\d{2}))?/);
         if (isoMatch) {
           dueDate = isoMatch[1];
@@ -144,5 +164,35 @@ export function parseTodoistCSV(
     }
   }
 
-  return { name: projectName, sections, tasks };
+  return {
+    key: filename,
+    name,
+    isInbox: inbox,
+    selected: true,
+    visibility: 'personal',
+    sections,
+    tasks,
+  };
+}
+
+/**
+ * Unpacks an official Todoist Backup `.zip` archive in-memory and parses every project CSV inside it.
+ */
+export function parseTodoistBackupZip(zipBytes: Uint8Array, now: Date = new Date()): ImportedTodoistProject[] {
+  const entries = unzipSync(zipBytes);
+  const imported: ImportedTodoistProject[] = [];
+
+  for (const [path, bytes] of Object.entries(entries)) {
+    const base = path.split('/').pop() ?? '';
+    if (!base || base.startsWith('.') || path.includes('__MACOSX/')) continue;
+    if (!/\.csv$/i.test(base)) continue;
+
+    const csvText = strFromU8(bytes);
+    const proj = parseTodoistCSV(csvText, path, now);
+    if (proj.tasks.length > 0 || proj.sections.length > 0) {
+      imported.push(proj);
+    }
+  }
+
+  return imported.sort((a, b) => Number(b.isInbox) - Number(a.isInbox) || a.name.localeCompare(b.name));
 }

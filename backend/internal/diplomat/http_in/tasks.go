@@ -119,6 +119,7 @@ func (s *Server) registerTaskRoutes() {
 	s.mux.HandleFunc("POST /api/v1/tasks/{id}/complete", s.requireAuth(s.handleCompleteTask))
 	s.mux.HandleFunc("POST /api/v1/tasks/{id}/reopen", s.requireAuth(s.handleReopenTask))
 	s.mux.HandleFunc("DELETE /api/v1/tasks/{id}", s.requireAuth(s.handleDeleteTask))
+	s.mux.HandleFunc("POST /api/v1/account/clear-data", s.requireAuth(s.handleClearAccountData))
 }
 
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
@@ -420,6 +421,24 @@ func (s *Server) handleDeleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleClearAccountData(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	result, err := controllers.ClearAccountData(r.Context(), actor, s.opts.TaskDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{
+		"deleted_projects": result.DeletedProjects,
+		"deleted_sections": result.DeletedSections,
+		"deleted_tasks":    result.DeletedTasks,
+	})
 }
 
 func projectModelToWire(p models.Project) projectWire {

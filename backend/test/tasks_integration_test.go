@@ -1,6 +1,7 @@
 package test_test
 
 import (
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -396,5 +397,76 @@ func TestRecurringTaskCompletionFixedAndAfterCompletion(t *testing.T) {
 	afterReopen := decodeBody[struct{ Task taskJSON }](t, app.doJSON(t, userA, http.MethodGet, "/api/v1/tasks/"+oneOff.ID, nil, "")).Task
 	if afterReopen.CompletedAt != nil {
 		t.Fatal("expected reopened task to have nil completed_at")
+	}
+}
+
+func TestClearAccountDataIsolatesOtherUsersAndEmitsTombstones(t *testing.T) {
+	t.Parallel()
+
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	userA, userB := setupTwoUsers(t, app)
+
+	// User A creates 1 inbox task, 1 personal project + task, and 1 shared project + section + task.
+	_ = app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{"title": "A Inbox"}, app.publicURL).Body.Close()
+	aPriv := decodeBody[struct{ Project projectJSON }](t, app.doJSON(t, userA, http.MethodPost, "/api/v1/projects", map[string]any{
+		"name": "A Private", "visibility": "personal",
+	}, app.publicURL)).Project
+	_ = app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{"project_id": aPriv.ID, "title": "A Priv Task"}, app.publicURL).Body.Close()
+
+	aShared := decodeBody[struct{ Project projectJSON }](t, app.doJSON(t, userA, http.MethodPost, "/api/v1/projects", map[string]any{
+		"name": "A Shared", "visibility": "shared",
+	}, app.publicURL)).Project
+	aSec := decodeBody[struct{ Section sectionJSON }](t, app.doJSON(t, userA, http.MethodPost, "/api/v1/projects/"+aShared.ID+"/sections", map[string]any{
+		"name": "Sec A",
+	}, app.publicURL)).Section
+	_ = app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{"project_id": aShared.ID, "section_id": aSec.ID, "title": "A Shared Task"}, app.publicURL).Body.Close()
+
+	// User B creates 1 personal project + task (must survive untouched).
+	bPriv := decodeBody[struct{ Project projectJSON }](t, app.doJSON(t, userB, http.MethodPost, "/api/v1/projects", map[string]any{
+		"name": "B Private", "visibility": "personal",
+	}, app.publicURL)).Project
+	_ = app.doJSON(t, userB, http.MethodPost, "/api/v1/tasks", map[string]any{"project_id": bPriv.ID, "title": "B Priv Task"}, app.publicURL).Body.Close()
+
+	// User B syncs before reset to record cursor.
+	pullBefore := decodeBody[syncPullResp](t, app.doJSON(t, userB, http.MethodGet, "/api/v1/sync/pull?since=0", nil, ""))
+
+	// User A clears their account data.
+	clearRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/account/clear-data", nil, app.publicURL)
+	if clearRes.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/v1/account/clear-data status = %d, want 200", clearRes.StatusCode)
+	}
+	cleared := decodeBody[struct {
+		DeletedProjects int `json:"deleted_projects"`
+		DeletedSections int `json:"deleted_sections"`
+		DeletedTasks    int `json:"deleted_tasks"`
+	}](t, clearRes)
+	if cleared.DeletedProjects != 2 || cleared.DeletedSections != 1 || cleared.DeletedTasks != 3 {
+		t.Fatalf("unexpected clear counts: %+v (want 2 projects, 1 section, 3 tasks)", cleared)
+	}
+
+	// User A still has their Inbox (empty) and 0 tasks.
+	aProjs := decodeBody[struct{ Projects []projectJSON }](t, app.doJSON(t, userA, http.MethodGet, "/api/v1/projects", nil, "")).Projects
+	if len(aProjs) != 1 || !aProjs[0].IsInbox {
+		t.Fatalf("expected only empty Inbox for user A after clear, got %+v", aProjs)
+	}
+	aTasks := decodeBody[struct{ Tasks []taskJSON }](t, app.doJSON(t, userA, http.MethodGet, "/api/v1/tasks", nil, "")).Tasks
+	if len(aTasks) != 0 {
+		t.Fatalf("expected 0 tasks for user A after clear, got %d", len(aTasks))
+	}
+
+	// User B's personal project and task remain intact, and User B's delta pull gets tombstones for A Shared.
+	bTasks := decodeBody[struct{ Tasks []taskJSON }](t, app.doJSON(t, userB, http.MethodGet, "/api/v1/tasks", nil, "")).Tasks
+	if len(bTasks) != 1 || bTasks[0].Title != "B Priv Task" {
+		t.Fatalf("expected User B's task untouched, got %+v", bTasks)
+	}
+	pullAfter := decodeBody[syncPullResp](t, app.doJSON(t, userB, http.MethodGet, fmt.Sprintf("/api/v1/sync/pull?since=%d", pullBefore.Cursor), nil, ""))
+	foundTombstone := false
+	for _, p := range pullAfter.Projects {
+		if p.ID == aShared.ID && p.DeletedAt != nil {
+			foundTombstone = true
+		}
+	}
+	if !foundTombstone {
+		t.Fatalf("expected tombstone for cleared shared project %s in User B delta pull, got %+v", aShared.ID, pullAfter.Projects)
 	}
 }

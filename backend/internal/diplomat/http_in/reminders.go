@@ -138,10 +138,14 @@ func (s *Server) handleSendTestPush(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err, s.opts.Logger)
 		return
 	}
+	if summary.FailedDeliveries > 0 && s.opts.Logger != nil {
+		s.opts.Logger.Warn("test web push delivery failed", "failed", summary.FailedDeliveries, "error", summary.LastError)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"sent":             summary.Sent,
 		"pruned_endpoints": summary.PrunedEndpoints,
 		"failed":           summary.FailedDeliveries,
+		"last_error":       summary.LastError,
 	})
 }
 

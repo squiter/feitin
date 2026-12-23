@@ -139,3 +139,10 @@ type ListTasksFilter struct {
 	View             string // "", "inbox", "today", "upcoming"
 	IncludeCompleted bool
 }
+
+// ClearAccountResult reports how many user-owned items were soft-deleted during account data reset.
+type ClearAccountResult struct {
+	DeletedProjects int
+	DeletedSections int
+	DeletedTasks    int
+}

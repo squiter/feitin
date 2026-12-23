@@ -164,6 +164,7 @@ func SendTestPush(ctx context.Context, actor models.User, deps ReminderDeps) (mo
 		}
 		if sendErr != nil {
 			summary.FailedDeliveries++
+			summary.LastError = sendErr.Error()
 			continue
 		}
 		summary.Sent++

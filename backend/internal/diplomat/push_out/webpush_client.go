@@ -81,6 +81,7 @@ func (c *WebPushClient) Send(
 		VAPIDPublicKey:  c.publicKey,
 		VAPIDPrivateKey: c.privateKey,
 		TTL:             3600,
+		Urgency:         webpush.UrgencyHigh,
 		HTTPClient:      c.httpClient,
 	})
 	if err != nil {
@@ -101,6 +102,11 @@ func (c *WebPushClient) Send(
 	}
 	if expired {
 		return result, nil
+	}
+	bodySnippet, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
+	msg := strings.TrimSpace(string(bodySnippet))
+	if msg != "" {
+		return result, fmt.Errorf("push service returned status %d: %s", resp.StatusCode, msg)
 	}
 	return result, fmt.Errorf("push service returned status %d", resp.StatusCode)
 }

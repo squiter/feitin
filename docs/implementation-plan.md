@@ -19,7 +19,7 @@ Goal: smallest reliable vertical product that replaces a paid Todoist subscripti
 | **Slice 4: PWA Shell & Core Views** | TypeScript PWA (`web/`), served by the Go monolith for single-container deploy, IndexedDB local store + offline mutation outbox + SSE sync, Auth/Invite screens, **Inbox**, **Today** (with Overdue + one-click reschedule), **Upcoming**, and **Project** (with Sections) views, Wunderlist × Shades of Purple dark/light themes (`docs/ui-design.md`) | `shipped` |
 | **Slice 5: Quick Add (Natural Language)** | Fast Quick Add input with bilingual PT-BR + EN natural-language parser (relative/named dates, 24h & am/pm times, periods, fixed & completion-relative recurrence, multi-weekday, weekdays/weekends, `every other`, `starting`, `#Project/Section` autocomplete + dismissible live chips) + basic UI parity (recurrence editor in drawer, project edit/delete, collapsible sections, inline section add, `Esc` shortcut) | `shipped` |
 | **Slice 6: Reminders & Web Push** | Time-based reminders per task, VAPID Web Push delivery from Go monolith scheduler (`feitin gen-vapid` + 30s ticker + automatic 404/410 pruning), subscription management, iOS Home Screen PWA install & notification permission flow | `shipped` |
-| **Slice 7: Todoist Importer & Self-Host Guide** | RFC-4180 Todoist CSV importer (`Importar` modal supporting multi-file `.csv` upload, preserving projects, sections, ISO & PT-BR/EN due dates, and recurrence) + generic Docker self-hosting & SQLite backup guide (`docs/self-hosting.md`) | `shipped` |
+| **Slice 7: Todoist Importer & Self-Host Guide** | RFC-4180 Todoist full-backup `.zip` & multi-file `.csv` importer (per-project selection + personal/shared toggle + Inbox routing), `POST /api/v1/account/clear-data` ("Limpar minha conta" in Settings), and generic Docker self-hosting & SQLite backup guide (`docs/self-hosting.md`) | `shipped` |
 
 ---
 
@@ -37,7 +37,12 @@ Explicitly deferred until v0 is in daily use.
 | Full keyboard shortcuts (`q`, `j/k`, `e`, etc.) | `deferred` | — |
 | Deadlines (separate from scheduled due dates) & task duration | `deferred` | — |
 | Passkeys (WebAuthn — Face ID / Touch ID) | `deferred` | Reuses the same DB session model |
-| Cloud VPS deployment guide (e.g., Hetzner) + automated off-site backup to NAS | `deferred` | v1 hosting target after validating v0 on NAS |
+| Cloud VPS deployment guide (e.g., Hetzner) + automated off-site backup to NAS | `shipped` | Published in `docs/hetzner-deploy.md` (Hetzner + Caddy + SQLite online backups + off-site sync) |
+| Personal Access Tokens (PAT) for non-browser clients | `deferred` | Prerequisite for CLI & MCP auth without browser cookies |
+| Feitin CLI (`feitin-cli` / subcommands) | `deferred` | List Today/Inbox/Projects, add tasks with NL Quick Add, complete, reschedule from terminal |
+| Feitin MCP server | `deferred` | Expose safe read/write task & project tools to AI coding agents via PAT |
+| Todoist API Token one-click importer | `deferred` | Optional direct API import (full-backup `.zip` upload already shipped in Slice 7) |
+| Instant Search (`⌘K` / Search bar) | `deferred` | Offline-first client search across open & completed tasks, lists, and sections (accent-insensitive) |
 
 ---
 

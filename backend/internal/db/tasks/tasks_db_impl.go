@@ -670,6 +670,85 @@ func (s *SQLiteStore) SoftDeleteTask(ctx context.Context, taskID string, deleted
 	return tx.Commit()
 }
 
+func (s *SQLiteStore) ClearUserAccountData(
+	ctx context.Context,
+	ownerUserID string,
+	deletedAtRFC3339 string,
+) (int, int, int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("begin clear user account data tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	seq, err := nextSyncSeqTx(ctx, tx)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+
+	resTasks, err := tx.ExecContext(
+		ctx,
+		`UPDATE tasks
+		 SET deleted_at = ?, updated_at = ?, sync_seq = ?
+		 WHERE deleted_at IS NULL
+		   AND project_id IN (SELECT id FROM projects WHERE owner_user_id = ?)`,
+		deletedAtRFC3339,
+		deletedAtRFC3339,
+		seq,
+		ownerUserID,
+	)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("clear user tasks: %w", err)
+	}
+	delTasks, _ := resTasks.RowsAffected()
+
+	resSecs, err := tx.ExecContext(
+		ctx,
+		`UPDATE sections
+		 SET deleted_at = ?, updated_at = ?, sync_seq = ?
+		 WHERE deleted_at IS NULL
+		   AND project_id IN (SELECT id FROM projects WHERE owner_user_id = ?)`,
+		deletedAtRFC3339,
+		deletedAtRFC3339,
+		seq,
+		ownerUserID,
+	)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("clear user sections: %w", err)
+	}
+	delSecs, _ := resSecs.RowsAffected()
+
+	resProjs, err := tx.ExecContext(
+		ctx,
+		`UPDATE projects
+		 SET deleted_at = ?, updated_at = ?, sync_seq = ?
+		 WHERE owner_user_id = ? AND is_inbox = 0 AND deleted_at IS NULL`,
+		deletedAtRFC3339,
+		deletedAtRFC3339,
+		seq,
+		ownerUserID,
+	)
+	if err != nil {
+		return 0, 0, 0, fmt.Errorf("clear user projects: %w", err)
+	}
+	delProjs, _ := resProjs.RowsAffected()
+
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE reminders SET deleted_at = ?, updated_at = ? WHERE user_id = ? AND deleted_at IS NULL`,
+		deletedAtRFC3339,
+		deletedAtRFC3339,
+		ownerUserID,
+	); err != nil {
+		return 0, 0, 0, fmt.Errorf("clear user reminders: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return 0, 0, 0, fmt.Errorf("commit clear user account data tx: %w", err)
+	}
+	return int(delProjs), int(delSecs), int(delTasks), nil
+}
+
 type rowScanner interface {
 	Scan(dest ...any) error
 }

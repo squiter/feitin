@@ -32,4 +32,7 @@ type Store interface {
 	) ([]TaskRow, error)
 	UpdateTask(ctx context.Context, row TaskRow) error
 	SoftDeleteTask(ctx context.Context, taskID string, deletedAtRFC3339 string) error
+
+	// Account reset
+	ClearUserAccountData(ctx context.Context, ownerUserID string, deletedAtRFC3339 string) (deletedProjects int, deletedSections int, deletedTasks int, err error)
 }

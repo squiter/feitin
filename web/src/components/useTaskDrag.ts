@@ -16,12 +16,15 @@ export interface ActiveDrag {
 interface PendingPointer {
   task: Task;
   pointerId: number;
+  pointerType: string;
+  fromHandle: boolean;
   startX: number;
   startY: number;
   offsetX: number;
   offsetY: number;
   width: number;
   started: boolean;
+  longPressTimer: number | null;
 }
 
 interface UseTaskDragOptions {
@@ -29,6 +32,8 @@ interface UseTaskDragOptions {
 }
 
 const DRAG_THRESHOLD_PX = 5;
+const TOUCH_SCROLL_CANCEL_PX = 8;
+const TOUCH_LONG_PRESS_MS = 280;
 
 function sameDropTarget(a: DropTarget | null, b: DropTarget | null): boolean {
   if (a === b) return true;
@@ -170,13 +175,45 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions) {
     }
   }, [activeDrag, applyOverlayTransform]);
 
+  const activateDrag = useCallback((p: PendingPointer) => {
+    if (p.started) return;
+    p.started = true;
+    if (p.longPressTimer !== null) {
+      window.clearTimeout(p.longPressTimer);
+      p.longPressTimer = null;
+    }
+    window.getSelection?.()?.removeAllRanges();
+    document.body.classList.add('is-dragging-task');
+    setActiveDrag({
+      task: p.task,
+      width: p.width,
+    });
+    const initialTarget = hitTestDropTarget(
+      pointerPosRef.current.x,
+      pointerPosRef.current.y,
+      p.task.id,
+    );
+    dropTargetRef.current = initialTarget;
+    setDropTarget(initialTarget);
+  }, []);
+
   const startPointerDrag = useCallback((e: React.PointerEvent<HTMLElement>, task: Task) => {
-    if (e.button !== 0 || task.completed_at) return;
+    if ((e.pointerType === 'mouse' && e.button !== 0) || task.completed_at) return;
     const targetEl = e.target as HTMLElement | null;
     if (targetEl?.closest('button, input, select, a')) return;
 
-    // Prevent browser text selection / native dragstart from cancelling the pointer sequence.
-    e.preventDefault();
+    const fromHandle = Boolean(targetEl?.closest('.drag-handle'));
+    const isTouch = e.pointerType !== 'mouse';
+
+    // Only preventDefault on mouse or drag-handle touch; on touch card body we must let iOS
+    // allow normal scrolling and tap-to-open until long-press activates.
+    if (!isTouch || fromHandle) {
+      e.preventDefault();
+    }
+
+    if (pendingRef.current?.longPressTimer != null) {
+      window.clearTimeout(pendingRef.current.longPressTimer);
+    }
 
     const cardEl = e.currentTarget;
     const rect = cardEl.getBoundingClientRect();
@@ -184,17 +221,29 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions) {
     const offsetY = e.clientY - rect.top;
 
     pointerPosRef.current = { x: e.clientX, y: e.clientY, offsetX, offsetY };
-    pendingRef.current = {
+    const pending: PendingPointer = {
       task,
       pointerId: e.pointerId,
+      pointerType: e.pointerType,
+      fromHandle,
       startX: e.clientX,
       startY: e.clientY,
       offsetX,
       offsetY,
       width: rect.width,
       started: false,
+      longPressTimer: null,
     };
-  }, []);
+
+    if (isTouch && !fromHandle) {
+      pending.longPressTimer = window.setTimeout(() => {
+        if (pendingRef.current !== pending || pending.started) return;
+        activateDrag(pending);
+      }, TOUCH_LONG_PRESS_MS);
+    }
+
+    pendingRef.current = pending;
+  }, [activateDrag]);
 
   const consumeJustDragged = useCallback((): boolean => {
     if (!justDraggedRef.current) return false;
@@ -217,18 +266,37 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions) {
       if (!p.started) {
         const dx = e.clientX - p.startX;
         const dy = e.clientY - p.startY;
-        if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
+        const dist = Math.hypot(dx, dy);
 
-        p.started = true;
-        document.body.classList.add('is-dragging-task');
-        setActiveDrag({
-          task: p.task,
-          width: p.width,
-        });
+        // Touch on card body: movement before long-press fires means the user is scrolling.
+        if (p.pointerType !== 'mouse' && !p.fromHandle) {
+          if (dist > TOUCH_SCROLL_CANCEL_PX) {
+            if (p.longPressTimer !== null) {
+              window.clearTimeout(p.longPressTimer);
+            }
+            pendingRef.current = null;
+          }
+          return;
+        }
+
+        if (dist < DRAG_THRESHOLD_PX) return;
+        activateDrag(p);
       }
 
       e.preventDefault();
       applyOverlayTransform();
+
+      // Gentle edge auto-scroll inside .canvas-scroll so touch users can drag across long lists.
+      const canvas = document.querySelector<HTMLElement>('.canvas-scroll');
+      if (canvas) {
+        const cr = canvas.getBoundingClientRect();
+        const edge = 64;
+        if (e.clientY < cr.top + edge) {
+          canvas.scrollTop -= Math.ceil(((cr.top + edge - e.clientY) / edge) * 14);
+        } else if (e.clientY > cr.bottom - edge) {
+          canvas.scrollTop += Math.ceil(((e.clientY - (cr.bottom - edge)) / edge) * 14);
+        }
+      }
 
       const nextTarget = hitTestDropTarget(e.clientX, e.clientY, p.task.id);
       if (!sameDropTarget(dropTargetRef.current, nextTarget)) {
@@ -237,9 +305,26 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions) {
       }
     }
 
+    function handleTouchMove(e: TouchEvent) {
+      const p = pendingRef.current;
+      if (p && (p.started || p.fromHandle)) {
+        e.preventDefault();
+      }
+    }
+
+    function handleContextMenu(e: MouseEvent) {
+      if (pendingRef.current?.started || pendingRef.current?.fromHandle) {
+        e.preventDefault();
+      }
+    }
+
     function finishDrag(e: PointerEvent, cancelled: boolean) {
       const p = pendingRef.current;
       if (!p || e.pointerId !== p.pointerId) return;
+
+      if (p.longPressTimer !== null) {
+        window.clearTimeout(p.longPressTimer);
+      }
 
       const wasStarted = p.started;
       const draggedTask = p.task;
@@ -253,7 +338,7 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions) {
         justDraggedRef.current = true;
         window.setTimeout(() => {
           justDraggedRef.current = false;
-        }, 80);
+        }, 180);
         setActiveDrag(null);
         setDropTarget(null);
         if (finalTarget) {
@@ -266,15 +351,22 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions) {
     const onCancel = (e: PointerEvent) => finishDrag(e, true);
 
     window.addEventListener('pointermove', handlePointerMove, { passive: false });
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('contextmenu', handleContextMenu);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
     return () => {
+      if (pendingRef.current?.longPressTimer != null) {
+        window.clearTimeout(pendingRef.current.longPressTimer);
+      }
       window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('contextmenu', handleContextMenu);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
       document.body.classList.remove('is-dragging-task');
     };
-  }, [applyOverlayTransform]);
+  }, [activateDrag, applyOverlayTransform]);
 
   return {
     activeDrag,

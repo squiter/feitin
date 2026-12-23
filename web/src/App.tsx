@@ -54,7 +54,11 @@ import {
   subscribeBrowserPush,
   unsubscribeBrowserPush,
 } from './sync/push';
-import { parseTodoistCSV, type ImportedTodoistProject } from './domain/todoistImport';
+import {
+  parseTodoistBackupZip,
+  parseTodoistCSV,
+  type ImportedTodoistProject,
+} from './domain/todoistImport';
 
 const THEME_STORAGE_KEY = 'feitin_theme';
 const SOUND_STORAGE_KEY = 'feitin_sound';
@@ -124,7 +128,8 @@ export function App() {
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importPreview, setImportPreview] = useState<ImportedTodoistProject[]>([]);
-  const [importVis, setImportVis] = useState<ProjectVisibility>('personal');
+  const [importError, setImportError] = useState<string | null>(null);
+  const [clearingAccount, setClearingAccount] = useState(false);
   const [newSectionName, setNewSectionName] = useState('');
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
@@ -953,7 +958,15 @@ export function App() {
     setPushFeedback(null);
     try {
       const res = await api.sendTestPush();
-      setPushFeedback(res.sent > 0 ? `Notificação de teste enviada (${res.sent}).` : 'Nenhum aparelho recebeu a notificação.');
+      if (res.sent > 0) {
+        setPushFeedback(
+          `Push aceito pelo servidor (${res.sent}). Se o banner não aparecer, verifique as permissões de notificação do navegador/SO e o modo Foco.`,
+        );
+      } else if (res.last_error) {
+        setPushFeedback(`Falha no envio: ${res.last_error}`);
+      } else {
+        setPushFeedback('Nenhum aparelho ativo recebeu a notificação (tente desativar e ativar novamente).');
+      }
     } catch (err) {
       setPushFeedback(err instanceof ApiError ? err.message : 'Falha ao enviar teste.');
     } finally {
@@ -963,52 +976,74 @@ export function App() {
 
   async function handleSelectTodoistFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
+    setImportError(null);
     const parsed: ImportedTodoistProject[] = [];
-    for (const file of Array.from(files)) {
-      const text = await file.text();
-      const proj = parseTodoistCSV(text, file.name);
-      if (proj.tasks.length > 0 || proj.sections.length > 0) {
-        parsed.push(proj);
+    try {
+      for (const file of Array.from(files)) {
+        if (/\.zip$/i.test(file.name) || file.type === 'application/zip') {
+          const buf = new Uint8Array(await file.arrayBuffer());
+          parsed.push(...parseTodoistBackupZip(buf));
+        } else {
+          const text = await file.text();
+          const proj = parseTodoistCSV(text, file.name);
+          if (proj.tasks.length > 0 || proj.sections.length > 0) {
+            parsed.push(proj);
+          }
+        }
       }
+      if (parsed.length === 0) {
+        setImportError('Nenhuma tarefa ou seção válida encontrada nos arquivos selecionados.');
+      }
+      setImportPreview(parsed);
+    } catch {
+      setImportError('Não foi possível ler o arquivo. Envie o .zip de backup do Todoist ou arquivos .csv.');
+      setImportPreview([]);
     }
-    setImportPreview(parsed);
   }
 
   function handleConfirmTodoistImport() {
-    if (!user || importPreview.length === 0) return;
+    if (!user) return;
+    const selected = importPreview.filter((p) => p.selected);
+    if (selected.length === 0) return;
+
     const nowISO = new Date().toISOString();
     const mutations: SyncMutation[] = [];
     const newProjects: Project[] = [];
     const newSections: LocalState['sections'] = [];
     const newTasks: Task[] = [];
     let taskOrder = nextSortOrder(stateRef.current.tasks);
+    let createdIdx = 0;
 
-    for (let pi = 0; pi < importPreview.length; pi++) {
-      const imp = importPreview[pi];
-      const projId = newID();
-      const color = PROJECT_COLORS[pi % PROJECT_COLORS.length].hex;
-      const sortOrder = projects.length + pi;
+    for (const imp of selected) {
+      const useExistingInbox = imp.isInbox && inboxProject !== null;
+      const projId = useExistingInbox ? inboxProject!.id : newID();
 
-      newProjects.push({
-        id: projId,
-        owner_user_id: user.id,
-        name: imp.name,
-        visibility: importVis,
-        is_inbox: false,
-        color,
-        sort_order: sortOrder,
-        created_at: nowISO,
-        updated_at: nowISO,
-      });
-      mutations.push({
-        mutation_id: newID(),
-        type: 'project.upsert',
-        entity_id: projId,
-        name: imp.name,
-        visibility: importVis,
-        color,
-        sort_order: sortOrder,
-      });
+      if (!useExistingInbox) {
+        const color = PROJECT_COLORS[createdIdx % PROJECT_COLORS.length].hex;
+        const sortOrder = projects.length + createdIdx;
+        createdIdx++;
+
+        newProjects.push({
+          id: projId,
+          owner_user_id: user.id,
+          name: imp.name,
+          visibility: imp.visibility,
+          is_inbox: false,
+          color,
+          sort_order: sortOrder,
+          created_at: nowISO,
+          updated_at: nowISO,
+        });
+        mutations.push({
+          mutation_id: newID(),
+          type: 'project.upsert',
+          entity_id: projId,
+          name: imp.name,
+          visibility: imp.visibility,
+          color,
+          sort_order: sortOrder,
+        });
+      }
 
       const secIdByName = new Map<string, string>();
       imp.sections.forEach((secName, si) => {
@@ -1073,9 +1108,34 @@ export function App() {
 
     setImportPreview([]);
     setImportModalOpen(false);
-    showToast(`Importadas ${newTasks.length} tarefas em ${newProjects.length} lista(s)`);
+    showToast(`Importadas ${newTasks.length} tarefas em ${selected.length} lista(s)`);
     if (newProjects[0]) {
       setActiveView({ kind: 'project', projectId: newProjects[0].id });
+    }
+  }
+
+  async function handleClearAccountData() {
+    const confirmText = window.prompt(
+      'Isso vai apagar TODAS as listas, seções, tarefas e lembretes criados pela sua conta (sua conta e os dados de outros membros continuam intactos).\n\nDigite LIMPAR para confirmar:',
+    );
+    if (confirmText?.trim().toUpperCase() !== 'LIMPAR') return;
+
+    setClearingAccount(true);
+    try {
+      // Flush or drop pending local mutations before resetting so old outbox items don't replay after reset.
+      const res = await api.clearAccountData();
+      updateState((prev) => ({ ...prev, outbox: [], cursor: 0, projects: [], sections: [], tasks: [] }));
+      setSelectedTaskId(null);
+      setActiveView({ kind: 'today' });
+      setSettingsOpen(false);
+      await runSync();
+      showToast(
+        `Conta limpa: ${res.deleted_tasks} tarefa(s) e ${res.deleted_projects} lista(s) removidas.`,
+      );
+    } catch (err) {
+      setSyncWarning(err instanceof ApiError ? err.message : 'Não foi possível limpar os dados da conta.');
+    } finally {
+      setClearingAccount(false);
     }
   }
 
@@ -2083,10 +2143,11 @@ export function App() {
                     onClick={() => {
                       setSettingsOpen(false);
                       setImportPreview([]);
+                      setImportError(null);
                       setImportModalOpen(true);
                     }}
                   >
-                    Importar do Todoist (CSV)
+                    Importar do Todoist (Backup .zip ou .csv)
                   </button>
                   {user.role === 'admin' && (
                     <button
@@ -2103,6 +2164,14 @@ export function App() {
                   <button
                     type="button"
                     className="btn-secondary danger-outline"
+                    disabled={clearingAccount}
+                    onClick={() => void handleClearAccountData()}
+                  >
+                    {clearingAccount ? 'Limpando...' : 'Limpar minha conta (apagar listas e tarefas)'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
                     onClick={() => {
                       setSettingsOpen(false);
                       void handleLogout();
@@ -2125,37 +2194,65 @@ export function App() {
 
       {importModalOpen && (
         <div className="modal-backdrop" onClick={() => setImportModalOpen(false)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <h2>Importar do Todoist (CSV)</h2>
+          <div className="modal-card settings-modal" onClick={(e) => e.stopPropagation()}>
+            <h2>Importar do Todoist (.zip ou .csv)</h2>
             <p className="auth-sub">
-              No Todoist, abra um projeto e clique em <strong>Exportar como modelo → CSV</strong>. Você pode selecionar um ou vários arquivos <code>.csv</code> de uma vez.
+              No Todoist: <strong>Configurações → Backups → Baixar backup mais recente (.zip)</strong> para importar todas as listas de uma vez (ou selecione arquivos <code>.csv</code> individuais).
             </p>
+            {importError && <div className="error-banner">{importError}</div>}
             <div className="form-field">
-              <label htmlFor="todoist-csv-files">Arquivos CSV</label>
+              <label htmlFor="todoist-csv-files">Arquivo de backup (.zip) ou projetos (.csv)</label>
               <input
                 id="todoist-csv-files"
                 type="file"
-                accept=".csv,text/csv"
+                accept=".zip,.csv,application/zip,text/csv"
                 multiple
                 onChange={(e) => void handleSelectTodoistFiles(e.target.files)}
               />
             </div>
-            <div className="form-field">
-              <label htmlFor="import-vis">Visibilidade das listas importadas</label>
-              <select
-                id="import-vis"
-                value={importVis}
-                onChange={(e) => setImportVis(e.target.value as ProjectVisibility)}
-              >
-                <option value="personal">Pessoal (só eu)</option>
-                <option value="shared">Compartilhada (todos os membros)</option>
-              </select>
-            </div>
             {importPreview.length > 0 && (
-              <div className="invite-box" style={{ fontFamily: 'inherit' }}>
+              <div className="import-preview-list">
                 {importPreview.map((p) => (
-                  <div key={p.name}>
-                    <strong>{p.name}</strong>: {p.tasks.length} tarefas, {p.sections.length} seções
+                  <div key={p.key} className="import-preview-row">
+                    <label className="import-preview-check">
+                      <input
+                        type="checkbox"
+                        checked={p.selected}
+                        onChange={(e) =>
+                          setImportPreview((prev) =>
+                            prev.map((item) => (item.key === p.key ? { ...item, selected: e.target.checked } : item)),
+                          )
+                        }
+                      />
+                      <span>
+                        <strong>{p.name}</strong>
+                        <span className="import-preview-meta">
+                          {' '}
+                          · {p.tasks.length} tarefa(s){p.sections.length > 0 ? `, ${p.sections.length} seção(ões)` : ''}
+                        </span>
+                      </span>
+                    </label>
+                    {p.isInbox ? (
+                      <span className="import-inbox-tag">→ Caixa de Entrada</span>
+                    ) : (
+                      <select
+                        className="import-vis-select"
+                        aria-label={`Visibilidade de ${p.name}`}
+                        value={p.visibility}
+                        onChange={(e) =>
+                          setImportPreview((prev) =>
+                            prev.map((item) =>
+                              item.key === p.key
+                                ? { ...item, visibility: e.target.value as ProjectVisibility }
+                                : item,
+                            ),
+                          )
+                        }
+                      >
+                        <option value="personal">Pessoal</option>
+                        <option value="shared">Compart.</option>
+                      </select>
+                    )}
                   </div>
                 ))}
               </div>
@@ -2168,10 +2265,10 @@ export function App() {
                 type="button"
                 className="btn-primary"
                 style={{ width: 'auto', marginTop: 0 }}
-                disabled={importPreview.length === 0}
+                disabled={importPreview.filter((p) => p.selected).length === 0}
                 onClick={handleConfirmTodoistImport}
               >
-                Importar ({importPreview.reduce((acc, p) => acc + p.tasks.length, 0)})
+                Importar ({importPreview.filter((p) => p.selected).reduce((acc, p) => acc + p.tasks.length, 0)})
               </button>
             </div>
           </div>

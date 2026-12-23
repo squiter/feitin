@@ -106,8 +106,8 @@ export const api = {
     });
   },
 
-  sendTestPush(): Promise<{ sent: number; pruned_endpoints: number; failed: number }> {
-    return requestJSON<{ sent: number; pruned_endpoints: number; failed: number }>('/api/v1/push/test', {
+  sendTestPush(): Promise<{ sent: number; pruned_endpoints: number; failed: number; last_error?: string }> {
+    return requestJSON<{ sent: number; pruned_endpoints: number; failed: number; last_error?: string }>('/api/v1/push/test', {
       method: 'POST',
     });
   },
@@ -127,5 +127,12 @@ export const api = {
     return requestJSON<void>(`/api/v1/reminders/${encodeURIComponent(reminderId)}`, {
       method: 'DELETE',
     });
+  },
+
+  clearAccountData(): Promise<{ deleted_projects: number; deleted_sections: number; deleted_tasks: number }> {
+    return requestJSON<{ deleted_projects: number; deleted_sections: number; deleted_tasks: number }>(
+      '/api/v1/account/clear-data',
+      { method: 'POST' },
+    );
   },
 };

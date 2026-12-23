@@ -557,6 +557,25 @@ func DeleteTask(ctx context.Context, actor models.User, taskID string, deps Task
 	return nil
 }
 
+// ClearAccountData soft-deletes all non-Inbox projects, sections, tasks, and reminders owned by actor,
+// preserving actor's account, Inbox project, and every other user's data.
+func ClearAccountData(ctx context.Context, actor models.User, deps TaskDeps) (models.ClearAccountResult, error) {
+	unlock := deps.lockWrite()
+	defer unlock()
+
+	delProjs, delSecs, delTasks, err := deps.Store.ClearUserAccountData(ctx, actor.ID, deps.now().Format(time.RFC3339))
+	if err != nil {
+		return models.ClearAccountResult{}, err
+	}
+	// Notify shared subscribers so other household members immediately pull tombstones for any shared projects actor owned.
+	deps.notifySync(ctx, models.ProjectVisibilityShared, actor.ID)
+	return models.ClearAccountResult{
+		DeletedProjects: delProjs,
+		DeletedSections: delSecs,
+		DeletedTasks:    delTasks,
+	}, nil
+}
+
 func getAccessibleProject(ctx context.Context, userID, projectID string, deps TaskDeps) (models.Project, error) {
 	row, err := deps.Store.GetProjectByID(ctx, projectID)
 	if err != nil {
