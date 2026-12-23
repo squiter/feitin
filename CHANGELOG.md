@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-23
+
+### Fixed
+
+- iOS Home Screen PWA portrait bottom gap (~59px dark band below the bottom bar and TaskDrawer caused by WebKit `black-translucent` + `100dvh`/`100%` viewport height) by sizing the root and fixed full-screen drawer to `100vh` inside `@media (display-mode: standalone), (display-mode: fullscreen)`.
+- TaskDrawer and mobile Lists view top scroll bleed behind the status bar/Dynamic Island by splitting headers (`.drawer-header`, `.brand-row`) into solid non-scrolling flex headers above dedicated `.drawer-body` / `.sidebar-scroll` containers.
+
 ## [0.1.0] - 2026-12-23
 
 ### Added

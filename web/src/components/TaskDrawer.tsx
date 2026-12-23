@@ -111,6 +111,7 @@ export function TaskDrawer({ task, projects, sections, onClose, onUpdate, onDele
         </button>
       </div>
 
+      <div className="drawer-body">
       <input
         className="drawer-title-input"
         value={title}
@@ -311,6 +312,7 @@ export function TaskDrawer({ task, projects, sections, onClose, onUpdate, onDele
         <button type="button" className="danger-btn" onClick={onDelete}>
           Excluir tarefa
         </button>
+      </div>
       </div>
     </aside>
   );

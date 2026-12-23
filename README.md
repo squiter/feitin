@@ -40,35 +40,37 @@ See [docs/architecture.md](docs/architecture.md) and [docs/implementation-plan.m
 
 ## Roadmap
 
-### v0 — Daily-driver release
+### v0.1.0 — Daily-driver release (shipped)
 - Accounts & invite-only onboarding (personal vs. shared projects)
-- Inbox, Projects, and Sections
-- Quick Add with natural-language dates & recurrence (PT-BR first)
-- Fixed and completion-relative recurrence (`todo dia 10`, `todo! 2 semanas`)
+- Inbox, Projects, and collapsible Sections with drag-and-drop (desktop + iOS/Android touch)
+- Bilingual **PT-BR + EN** Quick Add with live `#Project` autocomplete and dismissible chips
+- Fixed and completion-relative recurrence (`todo dia 10`, `todo! 2 semanas`, `every weekday`)
 - Views: **Today** (with Overdue + reschedule), **Upcoming**, and **By Project**
-- Offline-first storage + real-time sync (delta sync + SSE)
-- Time-based reminders via Web Push (desktop & iOS PWA)
-- Todoist importer (CSV / API export migration)
+- Offline-first storage + real-time sync (IndexedDB outbox, delta sync, SSE, cross-tab sync)
+- Time-based reminders via self-hosted Web Push (VAPID) for desktop & iOS Home Screen PWA
+- Todoist full-backup `.zip` & `.csv` importer (Inbox routing + per-project visibility) and user-scoped account reset
 
-### v1 — Power-user & polish
+### v1 — Power-user & polish (planned)
 - Priorities (P1–P4), Markdown descriptions, and subtasks
 - Labels (`@tags`)
 - Task assignees and comments on shared projects
 - Saved filters & favorites
-- Global search (`Cmd+K`) and completed task history
+- Instant offline-first search (`Cmd+K`) and completed task history
+- Personal Access Tokens (PAT), Feitin CLI, and MCP server
 - Full keyboard shortcuts
 - Deadlines (separate from scheduled dates) & task duration
 - Passkeys (WebAuthn / Face ID / Touch ID)
 
-See [docs/implementation-plan.md](docs/implementation-plan.md) for the authoritative status ledger and explicitly excluded features.
+See [docs/implementation-plan.md](docs/implementation-plan.md) for the authoritative status ledger and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Self-Hosting (Docker)
 
-v0 is ready to self-host!
+**Latest release: [`v0.1.1`](https://github.com/squiter/feitin/releases/tag/v0.1.1)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.1.1`.
+
 - **Docker Compose & Portainer (Home Server / NAS):** [docs/self-hosting.md](docs/self-hosting.md)
 - **Hetzner Cloud VPS + Caddy (Public HTTPS + Automated Backups):** [docs/hetzner-deploy.md](docs/hetzner-deploy.md)
 
-Quick start:
+Quick start (from source):
 
 ```sh
 cp .env.example .env

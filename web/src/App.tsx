@@ -1295,6 +1295,7 @@ export function App() {
           </button>
         </div>
 
+        <div className="sidebar-scroll">
         <div className="nav-group">
           <button
             type="button"
@@ -1394,6 +1395,7 @@ export function App() {
               <span className="nav-count">{countOpenTasksForProject(p.id)}</span>
             </button>
           ))}
+        </div>
         </div>
 
         <div className="sidebar-footer">
