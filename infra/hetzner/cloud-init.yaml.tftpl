@@ -1,0 +1,131 @@
+#cloud-config
+package_update: true
+package_upgrade: true
+packages:
+  - ca-certificates
+  - curl
+  - sqlite3
+  - fail2ban
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/99-feitin-hardening.conf
+    permissions: "0644"
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin prohibit-password
+
+  - path: /opt/feitin/Caddyfile
+    permissions: "0644"
+    content: |
+      ${feitin_domain} {
+        encode zstd gzip
+
+        # Disable buffering for real-time Server-Sent Events (SSE)
+        handle /api/v1/sync/events* {
+          reverse_proxy feitin:8080 {
+            flush_interval -1
+          }
+        }
+
+        handle {
+          reverse_proxy feitin:8080
+        }
+      }
+
+  - path: /opt/feitin/docker-compose.yml
+    permissions: "0644"
+    content: |
+      services:
+        feitin:
+          image: ${feitin_image}
+          container_name: feitin
+          restart: unless-stopped
+          env_file:
+            - .env
+          environment:
+            TZ: ${tz}
+            FEITIN_ADDR: ":8080"
+          volumes:
+            - ./data:/data
+          healthcheck:
+            test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+            interval: 30s
+            timeout: 5s
+            retries: 3
+            start_period: 10s
+
+        caddy:
+          image: caddy:2-alpine
+          container_name: feitin-caddy
+          restart: unless-stopped
+          ports:
+            - "80:80"
+            - "443:443"
+          volumes:
+            - ./Caddyfile:/etc/caddy/Caddyfile:ro
+            - caddy_data:/data
+            - caddy_config:/config
+          depends_on:
+            - feitin
+
+      volumes:
+        caddy_data:
+        caddy_config:
+
+  - path: /usr/local/bin/feitin-backup.sh
+    permissions: "0750"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      BACKUP_DIR="/opt/feitin/backups"
+      DB="/opt/feitin/data/feitin.db"
+      mkdir -p "$BACKUP_DIR"
+      if [ ! -f "$DB" ]; then
+        exit 0
+      fi
+      OUT="$BACKUP_DIR/feitin-$(date +%F-%H%M).db"
+      sqlite3 "$DB" ".timeout 10000" ".backup '$OUT'"
+      gzip -f "$OUT"
+      find "$BACKUP_DIR" -name 'feitin-*.db.gz' -mtime +14 -delete
+
+  - path: /etc/cron.d/feitin-backup
+    permissions: "0644"
+    content: |
+      15 3 * * * root /usr/local/bin/feitin-backup.sh
+
+runcmd:
+  - systemctl reload ssh || systemctl reload sshd || true
+  - curl -fsSL https://get.docker.com | sh
+  - mkdir -p /opt/feitin/data /opt/feitin/backups
+  - |
+    if [ -n "${volume_device}" ]; then
+      for i in $(seq 1 30); do
+        [ -b "${volume_device}" ] && break
+        sleep 2
+      done
+      if [ -b "${volume_device}" ]; then
+        if ! grep -q "${volume_device}" /etc/fstab; then
+          echo "${volume_device} /opt/feitin/data ext4 discard,nofail,defaults 0 0" >> /etc/fstab
+        fi
+        mountpoint -q /opt/feitin/data || mount /opt/feitin/data
+      fi
+    fi
+  - chown -R 10001:10001 /opt/feitin/data
+  - |
+    if [ ! -f /opt/feitin/.env ]; then
+      AUTH_SECRET="$(openssl rand -hex 32)"
+      VAPID_OUT="$(docker run --rm --entrypoint /usr/local/bin/feitin ${feitin_image} gen-vapid)"
+      VAPID_PUB="$(printf '%s\n' "$VAPID_OUT" | grep '^FEITIN_VAPID_PUBLIC_KEY=' | cut -d= -f2-)"
+      VAPID_PRIV="$(printf '%s\n' "$VAPID_OUT" | grep '^FEITIN_VAPID_PRIVATE_KEY=' | cut -d= -f2-)"
+      cat > /opt/feitin/.env <<ENVEOF
+      FEITIN_PUBLIC_URL=https://${feitin_domain}
+      FEITIN_REGISTRATION_MODE=${registration_mode}
+      FEITIN_AUTH_SECRET=$AUTH_SECRET
+      FEITIN_VAPID_SUBJECT=${vapid_subject}
+      FEITIN_VAPID_PUBLIC_KEY=$VAPID_PUB
+      FEITIN_VAPID_PRIVATE_KEY=$VAPID_PRIV
+      ENVEOF
+      chmod 600 /opt/feitin/.env
+    fi
+  - cd /opt/feitin && docker compose pull && docker compose up -d

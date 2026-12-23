@@ -1,0 +1,20 @@
+# Copy to .envrc (gitignored) and run `direnv allow`.
+# Never commit .envrc, *.tfvars, or *.tfstate.
+
+# Hetzner Cloud API token (Read & Write)
+export HCLOUD_TOKEN="replace-with-hetzner-api-token"
+# Optional 1Password CLI example:
+# export HCLOUD_TOKEN="$(op read 'op://Private/Hetzner Cloud/api-token')"
+
+# Required Feitin deployment variables
+export TF_VAR_feitin_domain="feitin.example.com"
+export TF_VAR_vapid_subject="mailto:you@example.com"
+export TF_VAR_ssh_public_key="$(cat ~/.ssh/id_ed25519.pub)"
+
+# Optional overrides
+export TF_VAR_server_name="feitin"
+export TF_VAR_server_type="cax11"
+export TF_VAR_server_location="fsn1"
+export TF_VAR_tz="UTC"
+# Restrict SSH port 22 to your IP/VPN (recommended):
+# export TF_VAR_ssh_allowed_cidrs='["203.0.113.10/32"]'

@@ -2,6 +2,8 @@
 
 This guide walks through deploying Feitin on a low-cost **Hetzner Cloud** VPS (such as `CAX11` ARM64 or `CX22` x86_64, ~€4/month) with **automatic HTTPS via Caddy**, strict firewall isolation, Web Push reminders, and automated SQLite backups.
 
+> Prefer infrastructure as code? See **[infra/hetzner/README.md](../infra/hetzner/README.md)** to provision the server, firewall, Caddy, and backup cron automatically with Terraform + `direnv`.
+
 ---
 
 ## Prerequisites

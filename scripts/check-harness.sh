@@ -44,7 +44,7 @@ if [[ "$errors" -eq 0 ]]; then
 fi
 
 # 2. .gitignore must protect secrets, local deployment overrides, and SQLite DBs
-required_ignores=(".env" "docker-compose.override.yml" "*.db" "*.db-wal" "*.db-shm" "data/")
+required_ignores=(".env" ".envrc" "*.tfstate" "*.tfvars" "docker-compose.override.yml" "*.db" "*.db-wal" "*.db-shm" "data/")
 for pattern in "${required_ignores[@]}"; do
   if ! grep -Fxq "$pattern" .gitignore; then
     fail ".gitignore is missing required privacy pattern: $pattern"
@@ -54,7 +54,7 @@ pass ".gitignore protects secrets, overrides, and SQLite data"
 
 # 3. Tracked-file hygiene (when inside a git repo)
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  forbidden_tracked=$(git ls-files | grep -E '(^\.env$|\.env\.[^e]|docker-compose\.override\.yml$|\.(db|db-wal|db-shm|sqlite|sqlite3|pem|key)$)' || true)
+  forbidden_tracked=$(git ls-files | grep -E '(^\.env$|\.env\.[^e]|(^|/)\.envrc$|docker-compose\.override\.yml$|\.(db|db-wal|db-shm|sqlite|sqlite3|pem|key|tfstate|tfvars)$|\.tfstate\.)' || true)
   if [[ -n "$forbidden_tracked" ]]; then
     fail "forbidden local/secret files are tracked in git: $forbidden_tracked"
   else

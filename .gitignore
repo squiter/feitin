@@ -2,6 +2,26 @@
 .env
 .env.*
 !.env.example
+.envrc
+**/.envrc
+!.envrc.example
+!**/.envrc.example
+
+# Terraform / OpenTofu local state, plugins, and variable files
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+!*.tfvars.example
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraformrc
+terraform.rc
 
 # Local deployment overrides (keep NAS/VPS host specifics out of Git)
 docker-compose.override.yml
