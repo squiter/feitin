@@ -1,14 +1,18 @@
-import type { Project, RecurrenceMode, RecurrenceRule, RecurrenceUnit, Section } from './types';
+import type { Project, RecurrenceMode, RecurrenceRule, RecurrenceUnit, Section, TaskPriority } from './types';
 import { addDaysISO, todayISO } from './views';
 
 export interface QuickAddIgnore {
   date?: boolean;
   recurrence?: boolean;
   project?: boolean;
+  priority?: boolean;
+  labels?: boolean;
 }
 
 export interface ParsedQuickAdd {
   title: string;
+  priority?: TaskPriority;
+  labels?: string[];
   dueDate?: string;
   dueTime?: string;
   recurrence?: RecurrenceRule;
@@ -740,9 +744,40 @@ export function parseQuickAdd(
     dueDate = today;
   }
 
+  // Parse standalone priority token: p1, p2, p3, p4
+  let priority: TaskPriority | undefined;
+  if (!ignore.priority) {
+    const prioMatch = /(?:^|\s)(p[1-4])(?=\s|$)/i.exec(working);
+    if (prioMatch) {
+      priority = Number(prioMatch[1].slice(1)) as TaskPriority;
+      working = working.replace(/(?:^|\s)p[1-4](?=\s|$)/i, ' ');
+    }
+  }
+
+  // Parse @label tokens (must be preceded by start-of-string or whitespace so emails stay intact)
+  let labels: string[] | undefined;
+  if (!ignore.labels) {
+    const found: string[] = [];
+    const seen = new Set<string>();
+    working = working.replace(/(^|\s)@([^\s@#]{1,32})(?=\s|$)/g, (full, lead: string, rawTag: string) => {
+      const clean = rawTag.replace(/[.,;:!?]+$/, '').toLowerCase();
+      if (!clean) return full;
+      if (!seen.has(clean) && found.length < 10) {
+        seen.add(clean);
+        found.push(clean);
+      }
+      return lead;
+    });
+    if (found.length > 0) {
+      labels = found;
+    }
+  }
+
   const cleanTitle = working.replace(/\s+/g, ' ').trim();
   return {
     title: cleanTitle || input.trim(),
+    priority,
+    labels,
     dueDate,
     dueTime,
     recurrence,

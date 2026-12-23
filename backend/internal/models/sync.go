@@ -45,6 +45,8 @@ type SyncMutation struct {
 	MaybeTaskSectionID  *string
 	ClearTaskSection    bool
 	MaybeTaskTitle      *string
+	MaybeTaskPriority   *int
+	MaybeTaskLabels     *[]string
 	MaybeTaskDueDate    *string
 	MaybeTaskDueTime    *string
 	ClearTaskDue        bool

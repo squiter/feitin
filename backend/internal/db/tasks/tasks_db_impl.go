@@ -471,16 +471,18 @@ func (s *SQLiteStore) CreateTask(ctx context.Context, row TaskRow) error {
 	_, err = tx.ExecContext(
 		ctx,
 		`INSERT INTO tasks (
-			id, project_id, section_id, created_by_user_id, title,
+			id, project_id, section_id, created_by_user_id, title, priority, labels,
 			due_date, due_time,
 			recurrence_mode, recurrence_unit, recurrence_interval, recurrence_day_of_month, recurrence_weekdays,
 			completed_at, sort_order, created_at, updated_at, deleted_at, sync_seq
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		row.ID,
 		row.ProjectID,
 		nullableString(row.MaybeSectionID),
 		row.CreatedByUserID,
 		row.Title,
+		row.Priority,
+		row.LabelsJSON,
 		nullableString(row.MaybeDueDate),
 		nullableString(row.MaybeDueTime),
 		nullableString(row.MaybeRecurrenceMode),
@@ -507,7 +509,7 @@ func (s *SQLiteStore) CreateTask(ctx context.Context, row TaskRow) error {
 func (s *SQLiteStore) GetTaskByID(ctx context.Context, taskID string) (TaskRow, error) {
 	row, err := scanTask(s.db.QueryRowContext(
 		ctx,
-		`SELECT id, project_id, section_id, created_by_user_id, title,
+		`SELECT id, project_id, section_id, created_by_user_id, title, priority, labels,
 		        due_date, due_time,
 		        recurrence_mode, recurrence_unit, recurrence_interval, recurrence_day_of_month, recurrence_weekdays,
 		        completed_at, sort_order, created_at, updated_at, deleted_at
@@ -559,7 +561,7 @@ func (s *SQLiteStore) ListVisibleTasks(
 	}
 
 	query := `
-		SELECT t.id, t.project_id, t.section_id, t.created_by_user_id, t.title,
+		SELECT t.id, t.project_id, t.section_id, t.created_by_user_id, t.title, t.priority, t.labels,
 		       t.due_date, t.due_time,
 		       t.recurrence_mode, t.recurrence_unit, t.recurrence_interval, t.recurrence_day_of_month, t.recurrence_weekdays,
 		       t.completed_at, t.sort_order, t.created_at, t.updated_at, t.deleted_at
@@ -603,7 +605,7 @@ func (s *SQLiteStore) UpdateTask(ctx context.Context, row TaskRow) error {
 	res, err := tx.ExecContext(
 		ctx,
 		`UPDATE tasks
-		 SET project_id = ?, section_id = ?, title = ?,
+		 SET project_id = ?, section_id = ?, title = ?, priority = ?, labels = ?,
 		     due_date = ?, due_time = ?,
 		     recurrence_mode = ?, recurrence_unit = ?, recurrence_interval = ?, recurrence_day_of_month = ?, recurrence_weekdays = ?,
 		     completed_at = ?, sort_order = ?, updated_at = ?, sync_seq = ?
@@ -611,6 +613,8 @@ func (s *SQLiteStore) UpdateTask(ctx context.Context, row TaskRow) error {
 		row.ProjectID,
 		nullableString(row.MaybeSectionID),
 		row.Title,
+		row.Priority,
+		row.LabelsJSON,
 		nullableString(row.MaybeDueDate),
 		nullableString(row.MaybeDueTime),
 		nullableString(row.MaybeRecurrenceMode),
@@ -822,6 +826,8 @@ func scanTask(sc rowScanner) (TaskRow, error) {
 		&sectionID,
 		&row.CreatedByUserID,
 		&row.Title,
+		&row.Priority,
+		&row.LabelsJSON,
 		&dueDate,
 		&dueTime,
 		&recMode,

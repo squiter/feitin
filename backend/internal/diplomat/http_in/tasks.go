@@ -45,6 +45,8 @@ type taskWire struct {
 	SectionID       *string         `json:"section_id,omitempty"`
 	CreatedByUserID string          `json:"created_by_user_id"`
 	Title           string          `json:"title"`
+	Priority        int             `json:"priority"`
+	Labels          []string        `json:"labels"`
 	DueDate         *string         `json:"due_date,omitempty"`
 	DueTime         *string         `json:"due_time,omitempty"`
 	Recurrence      *recurrenceWire `json:"recurrence,omitempty"`
@@ -82,6 +84,8 @@ type createTaskRequestWire struct {
 	ProjectID  *string         `json:"project_id"`
 	SectionID  *string         `json:"section_id"`
 	Title      string          `json:"title"`
+	Priority   int             `json:"priority"`
+	Labels     []string        `json:"labels"`
 	DueDate    *string         `json:"due_date"`
 	DueTime    *string         `json:"due_time"`
 	Recurrence *recurrenceWire `json:"recurrence"`
@@ -93,6 +97,8 @@ type updateTaskRequestWire struct {
 	SectionID       *string         `json:"section_id"`
 	ClearSection    bool            `json:"clear_section"`
 	Title           *string         `json:"title"`
+	Priority        *int            `json:"priority"`
+	Labels          *[]string       `json:"labels"`
 	DueDate         *string         `json:"due_date"`
 	DueTime         *string         `json:"due_time"`
 	ClearDue        bool            `json:"clear_due"`
@@ -326,6 +332,8 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		MaybeProjectID:  req.ProjectID,
 		MaybeSectionID:  req.SectionID,
 		Title:           req.Title,
+		Priority:        req.Priority,
+		Labels:          req.Labels,
 		MaybeDueDate:    req.DueDate,
 		MaybeDueTime:    req.DueTime,
 		MaybeRecurrence: recurrenceWireToModel(req.Recurrence),
@@ -368,6 +376,8 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		MaybeSectionID:  req.SectionID,
 		ClearSection:    req.ClearSection,
 		MaybeTitle:      req.Title,
+		MaybePriority:   req.Priority,
+		MaybeLabels:     req.Labels,
 		MaybeDueDate:    req.DueDate,
 		MaybeDueTime:    req.DueTime,
 		ClearDue:        req.ClearDue,
@@ -506,12 +516,22 @@ func taskModelToWire(t models.Task) taskWire {
 		s := t.MaybeCompletedAt.UTC().Format(time.RFC3339)
 		completedAt = &s
 	}
+	labels := t.Labels
+	if labels == nil {
+		labels = []string{}
+	}
+	priority := t.Priority
+	if priority < 1 || priority > 4 {
+		priority = 4
+	}
 	return taskWire{
 		ID:              t.ID,
 		ProjectID:       t.ProjectID,
 		SectionID:       t.MaybeSectionID,
 		CreatedByUserID: t.CreatedByUserID,
 		Title:           t.Title,
+		Priority:        priority,
+		Labels:          labels,
 		DueDate:         t.MaybeDueDate,
 		DueTime:         t.MaybeDueTime,
 		Recurrence:      recurrenceModelToWire(t.MaybeRecurrence),

@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-23
+
+### Added
+
+- **Priorities (`P1`–`P4`) & Labels (`@tags`):** SQLite migration `0006_priorities_labels.sql` (`tasks.priority`, `tasks.labels`), backend validation and sync push/pull support, Quick Add parsing (`p1`–`p4` and `@tag` with dismissible chips), colored priority checkboxes/badges, clickable `@tag` chips, TaskDrawer priority & label editors, and Todoist CSV/ZIP import support for `PRIORITY` and inline `@labels`.
+- **Offline-first Instant Search (`⌘K` / 🔍):** accent-insensitive client search across open & completed tasks, lists, and sections with `p1`–`p4` and `@tag` filter tokens (`web/src/domain/search.ts`).
+
+### Fixed
+
+- **iOS PWA viewport scroll after closing TaskDrawer:** locked `html, body` with `overflow: hidden; overscroll-behavior: none` and added automatic `window.scrollTo(0, 0)` reset on drawer/modal close and `visualViewport` keyboard dismiss.
+- Bumped Service Worker shell cache to `feitin-shell-v7`.
+
 ## [0.1.2] - 2026-12-23
 
 ### Changed

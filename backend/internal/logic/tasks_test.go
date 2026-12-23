@@ -191,3 +191,32 @@ func TestCanAccessAndDeleteProject(t *testing.T) {
 		t.Fatalf("owner deleting personal project unexpected err: %v", err)
 	}
 }
+
+func TestValidatePriorityAndNormalizeLabels(t *testing.T) {
+	t.Parallel()
+
+	if got, err := logic.ValidatePriority(0); err != nil || got != 4 {
+		t.Fatalf("ValidatePriority(0) = %d, %v; want 4, nil", got, err)
+	}
+	for _, valid := range []int{1, 2, 3, 4} {
+		if got, err := logic.ValidatePriority(valid); err != nil || got != valid {
+			t.Fatalf("ValidatePriority(%d) = %d, %v; want %d, nil", valid, got, err, valid)
+		}
+	}
+	for _, bad := range []int{-1, 5, 99} {
+		if _, err := logic.ValidatePriority(bad); !errors.Is(err, domainerrors.ErrInvalidInput) {
+			t.Fatalf("ValidatePriority(%d) err = %v, want ErrInvalidInput", bad, err)
+		}
+	}
+
+	got, err := logic.NormalizeLabels([]string{"@Casa", " urgente ", "casa", "", "@"})
+	if err != nil {
+		t.Fatalf("NormalizeLabels unexpected err: %v", err)
+	}
+	if len(got) != 2 || got[0] != "casa" || got[1] != "urgente" {
+		t.Fatalf("NormalizeLabels = %v, want [casa urgente]", got)
+	}
+	if _, err := logic.NormalizeLabels([]string{"has space"}); !errors.Is(err, domainerrors.ErrInvalidInput) {
+		t.Fatalf("NormalizeLabels whitespace err = %v, want ErrInvalidInput", err)
+	}
+}

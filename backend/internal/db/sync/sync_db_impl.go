@@ -213,7 +213,7 @@ func queryDeltaSections(ctx context.Context, tx *sql.Tx, userID string, sinceSeq
 func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, sinceSeq int64) ([]tasksdb.TaskRow, error) {
 	rows, err := tx.QueryContext(
 		ctx,
-		`SELECT t.id, t.project_id, t.section_id, t.created_by_user_id, t.title,
+		`SELECT t.id, t.project_id, t.section_id, t.created_by_user_id, t.title, t.priority, t.labels,
 		        t.due_date, t.due_time,
 		        t.recurrence_mode, t.recurrence_unit, t.recurrence_interval, t.recurrence_day_of_month, t.recurrence_weekdays,
 		        t.completed_at, t.sort_order, t.created_at, t.updated_at, t.deleted_at
@@ -245,7 +245,7 @@ func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, sinceSeq in
 			deletedAt   sql.NullString
 		)
 		if err := rows.Scan(
-			&row.ID, &row.ProjectID, &sectionID, &row.CreatedByUserID, &row.Title,
+			&row.ID, &row.ProjectID, &sectionID, &row.CreatedByUserID, &row.Title, &row.Priority, &row.LabelsJSON,
 			&dueDate, &dueTime,
 			&recMode, &recUnit, &recInterval, &recDay, &recWeekdays,
 			&completedAt, &row.SortOrder, &row.CreatedAt, &row.UpdatedAt, &deletedAt,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Project, RecurrenceMode, RecurrenceRule, RecurrenceUnit, Reminder, Section, Task } from '../domain/types';
+import type { Project, RecurrenceMode, RecurrenceRule, RecurrenceUnit, Reminder, Section, Task, TaskPriority } from '../domain/types';
 import { addDaysISO, nextSaturdayISO, todayISO } from '../domain/views';
 import { api } from '../sync/api';
 import { formatReminderDateTime } from '../sync/push';
@@ -12,6 +12,8 @@ interface TaskDrawerProps {
   onClose: () => void;
   onUpdate: (patch: {
     title?: string;
+    priority?: TaskPriority;
+    labels?: string[];
     project_id?: string;
     section_id?: string;
     clear_section?: boolean;
@@ -32,6 +34,23 @@ export function TaskDrawer({ task, projects, sections, onClose, onUpdate, onDele
   const [remDate, setRemDate] = useState(task.due_date ?? todayISO());
   const [remTime, setRemTime] = useState(task.due_time ?? '09:00');
   const [remBusy, setRemBusy] = useState(false);
+  const [newLabel, setNewLabel] = useState('');
+
+  const taskPriority: TaskPriority = task.priority ?? 4;
+  const taskLabels: string[] = task.labels ?? [];
+
+  function handleAddLabel() {
+    const clean = newLabel.trim().replace(/^@+/, '').replace(/\s+/g, '-').toLowerCase().slice(0, 32);
+    if (!clean) return;
+    if (!taskLabels.includes(clean) && taskLabels.length < 10) {
+      onUpdate({ labels: [...taskLabels, clean] });
+    }
+    setNewLabel('');
+  }
+
+  function handleRemoveLabel(tag: string) {
+    onUpdate({ labels: taskLabels.filter((l) => l !== tag) });
+  }
 
   useEffect(() => {
     setTitle(task.title);
@@ -125,6 +144,60 @@ export function TaskDrawer({ task, projects, sections, onClose, onUpdate, onDele
         }}
         aria-label="Título da tarefa"
       />
+
+      <div className="form-field">
+        <label>Prioridade</label>
+        <div className="priority-picker">
+          {([1, 2, 3, 4] as TaskPriority[]).map((p) => (
+            <button
+              key={p}
+              type="button"
+              className={`prio-btn prio-${p} ${taskPriority === p ? 'active' : ''}`}
+              onClick={() => onUpdate({ priority: p })}
+            >
+              P{p}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="form-field">
+        <label htmlFor="drawer-label-input">Etiquetas (@tags)</label>
+        {taskLabels.length > 0 && (
+          <div className="drawer-labels-list">
+            {taskLabels.map((tag) => (
+              <span key={tag} className="label-pill">
+                @{tag}
+                <button
+                  type="button"
+                  aria-label={`Remover etiqueta ${tag}`}
+                  onClick={() => handleRemoveLabel(tag)}
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+        <div style={{ display: 'flex', gap: 6 }}>
+          <input
+            id="drawer-label-input"
+            type="text"
+            placeholder="Adicionar @etiqueta..."
+            value={newLabel}
+            onChange={(e) => setNewLabel(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ',') {
+                e.preventDefault();
+                handleAddLabel();
+              }
+            }}
+          />
+          <button type="button" className="btn-secondary" onClick={handleAddLabel} disabled={!newLabel.trim()}>
+            +
+          </button>
+        </div>
+      </div>
 
       <div className="form-field">
         <label htmlFor="drawer-project">Lista</label>

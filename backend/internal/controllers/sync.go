@@ -322,6 +322,8 @@ func applyOneSyncMutation(
 				MaybeSectionID:  m.MaybeTaskSectionID,
 				ClearSection:    m.ClearTaskSection,
 				MaybeTitle:      m.MaybeTaskTitle,
+				MaybePriority:   m.MaybeTaskPriority,
+				MaybeLabels:     m.MaybeTaskLabels,
 				MaybeDueDate:    m.MaybeTaskDueDate,
 				MaybeDueTime:    m.MaybeTaskDueTime,
 				ClearDue:        m.ClearTaskDue,
@@ -350,6 +352,14 @@ func applyOneSyncMutation(
 		if m.MaybeTaskTitle != nil {
 			title = *m.MaybeTaskTitle
 		}
+		priority := 0
+		if m.MaybeTaskPriority != nil {
+			priority = *m.MaybeTaskPriority
+		}
+		var labels []string
+		if m.MaybeTaskLabels != nil {
+			labels = *m.MaybeTaskLabels
+		}
 		sortOrder := 0
 		if m.MaybeTaskSortOrder != nil {
 			sortOrder = *m.MaybeTaskSortOrder
@@ -360,6 +370,8 @@ func applyOneSyncMutation(
 			MaybeProjectID:  m.MaybeTaskProjectID,
 			MaybeSectionID:  m.MaybeTaskSectionID,
 			Title:           title,
+			Priority:        priority,
+			Labels:          labels,
 			MaybeDueDate:    m.MaybeTaskDueDate,
 			MaybeDueTime:    m.MaybeTaskDueTime,
 			MaybeRecurrence: m.MaybeTaskRecurrence,

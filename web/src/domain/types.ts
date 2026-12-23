@@ -3,6 +3,7 @@ export type ProjectVisibility = 'personal' | 'shared';
 export type RecurrenceMode = 'fixed' | 'after_completion';
 export type RecurrenceUnit = 'day' | 'week' | 'month' | 'year';
 export type ThemePreference = 'dark' | 'light' | 'system';
+export type TaskPriority = 1 | 2 | 3 | 4;
 
 export interface User {
   id: string;
@@ -67,6 +68,8 @@ export interface Task {
   section_id?: string;
   created_by_user_id: string;
   title: string;
+  priority?: TaskPriority; // 1 (P1 highest) .. 4 (P4 default)
+  labels?: string[];
   due_date?: string; // YYYY-MM-DD
   due_time?: string; // HH:MM
   recurrence?: RecurrenceRule;
@@ -98,6 +101,8 @@ export interface SyncMutation {
   section_id?: string;
   clear_section?: boolean;
   title?: string;
+  priority?: TaskPriority;
+  labels?: string[];
   due_date?: string;
   due_time?: string;
   clear_due?: boolean;

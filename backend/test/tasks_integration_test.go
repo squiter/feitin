@@ -470,3 +470,86 @@ func TestClearAccountDataIsolatesOtherUsersAndEmitsTombstones(t *testing.T) {
 		t.Fatalf("expected tombstone for cleared shared project %s in User B delta pull, got %+v", aShared.ID, pullAfter.Projects)
 	}
 }
+
+func TestTaskPriorityAndLabelsCRUDAndSync(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	user, _ := setupTwoUsers(t, app)
+
+	// Create task with P1 and @labels
+	createRes := app.doJSON(t, user, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"title":    "Pagar IPVA",
+		"priority": 1,
+		"labels":   []string{"@Finanças", "urgente", "finanças"},
+	}, app.publicURL)
+	if createRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create task status = %d, want 201", createRes.StatusCode)
+	}
+	created := decodeBody[struct {
+		Task struct {
+			ID       string   `json:"id"`
+			Priority int      `json:"priority"`
+			Labels   []string `json:"labels"`
+		} `json:"task"`
+	}](t, createRes).Task
+	if created.Priority != 1 || len(created.Labels) != 2 || created.Labels[0] != "finanças" || created.Labels[1] != "urgente" {
+		t.Fatalf("unexpected created task priority/labels: %+v", created)
+	}
+
+	// Update via PATCH to P2 and cleared labels
+	patchRes := app.doJSON(t, user, http.MethodPatch, "/api/v1/tasks/"+created.ID, map[string]any{
+		"priority": 2,
+		"labels":   []string{"carro"},
+	}, app.publicURL)
+	if patchRes.StatusCode != http.StatusOK {
+		t.Fatalf("patch task status = %d, want 200", patchRes.StatusCode)
+	}
+	patched := decodeBody[struct {
+		Task struct {
+			Priority int      `json:"priority"`
+			Labels   []string `json:"labels"`
+		} `json:"task"`
+	}](t, patchRes).Task
+	if patched.Priority != 2 || len(patched.Labels) != 1 || patched.Labels[0] != "carro" {
+		t.Fatalf("unexpected patched task: %+v", patched)
+	}
+
+	// Sync push upsert with P3 and new labels
+	pushRes := app.doJSON(t, user, http.MethodPost, "/api/v1/sync/push", map[string]any{
+		"mutations": []map[string]any{{
+			"mutation_id": "mut-prio-1",
+			"type":        "task.upsert",
+			"entity_id":   created.ID,
+			"priority":    3,
+			"labels":      []string{"@rotina", "carro"},
+		}},
+	}, app.publicURL)
+	if pushRes.StatusCode != http.StatusOK {
+		t.Fatalf("sync push status = %d, want 200", pushRes.StatusCode)
+	}
+
+	// Verify via sync pull
+	pullRes := app.doJSON(t, user, http.MethodGet, "/api/v1/sync/pull?since=0", nil, "")
+	if pullRes.StatusCode != http.StatusOK {
+		t.Fatalf("sync pull status = %d, want 200", pullRes.StatusCode)
+	}
+	pulled := decodeBody[struct {
+		Tasks []struct {
+			ID       string   `json:"id"`
+			Priority int      `json:"priority"`
+			Labels   []string `json:"labels"`
+		} `json:"tasks"`
+	}](t, pullRes)
+	found := false
+	for _, tk := range pulled.Tasks {
+		if tk.ID == created.ID {
+			found = true
+			if tk.Priority != 3 || len(tk.Labels) != 2 || tk.Labels[0] != "rotina" || tk.Labels[1] != "carro" {
+				t.Fatalf("unexpected pulled task: %+v", tk)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("task %s not found in sync pull", created.ID)
+	}
+}

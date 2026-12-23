@@ -40,6 +40,8 @@ type syncMutationWire struct {
 	SectionID       *string         `json:"section_id,omitempty"`
 	ClearSection    bool            `json:"clear_section,omitempty"`
 	Title           *string         `json:"title,omitempty"`
+	Priority        *int            `json:"priority,omitempty"`
+	Labels          *[]string       `json:"labels,omitempty"`
 	DueDate         *string         `json:"due_date,omitempty"`
 	DueTime         *string         `json:"due_time,omitempty"`
 	ClearDue        bool            `json:"clear_due,omitempty"`
@@ -182,6 +184,8 @@ func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 			MaybeTaskSectionID:     mw.SectionID,
 			ClearTaskSection:       mw.ClearSection,
 			MaybeTaskTitle:         mw.Title,
+			MaybeTaskPriority:      mw.Priority,
+			MaybeTaskLabels:        mw.Labels,
 			MaybeTaskDueDate:       mw.DueDate,
 			MaybeTaskDueTime:       mw.DueTime,
 			ClearTaskDue:           mw.ClearDue,

@@ -23,17 +23,26 @@ Goal: smallest reliable vertical product that replaces a paid Todoist subscripti
 
 ---
 
+## Next Patch (`v0.2.0`) — Shipped
+
+| Item | Status | Notes |
+|---|---|---|
+| iOS PWA whole-app viewport scroll after closing TaskDrawer | `shipped` | Locked `html, body { overflow: hidden; overscroll-behavior: none; }` and reset `window.scrollTo(0, 0)` on drawer/modal close and `visualViewport` resize |
+
+---
+
 ## v1 — Power-User & Deployment Expansion
 
 Explicitly deferred until v0 is in daily use.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Priorities (`P1`–`P4`), Markdown descriptions, and subtasks | `deferred` | Moved from v0 to keep v0 small and ship faster |
-| Labels (`@tags`) | `deferred` | Moved from v0 |
+| Priorities (`P1`–`P4`) | `shipped` | Shipped in `v0.2.0` (`0006_priorities_labels.sql`, Quick Add `p1`–`p4`, TaskDrawer picker, colored checkboxes/badges, Todoist `PRIORITY` import) |
+| Markdown descriptions & subtasks | `deferred` | Deferred from v0 |
+| Labels (`@tags`) | `shipped` | Shipped in `v0.2.0` (`0006_priorities_labels.sql`, Quick Add `@tag`, TaskDrawer editor, clickable tag chips, Todoist inline `@tag` import) |
 | Task assignees and comments on shared projects | `deferred` | Moved from v0 |
 | Saved filters (custom query language) & sidebar favorites | `deferred` | — |
-| Global search (`Cmd+K`) & completed task history | `deferred` | — |
+| Global instant search (`⌘K` / Search bar) & completed task history | `shipped` | Shipped in `v0.2.0` (`web/src/domain/search.ts`, `⌘K` / 🔍 modal, accent-insensitive search across open/completed tasks, lists, sections, `p1`–`p4`, and `@tags`) |
 | Full keyboard shortcuts (`q`, `j/k`, `e`, etc.) | `deferred` | — |
 | Deadlines (separate from scheduled due dates) & task duration | `deferred` | — |
 | Passkeys (WebAuthn — Face ID / Touch ID) | `deferred` | Reuses the same DB session model |
@@ -42,8 +51,8 @@ Explicitly deferred until v0 is in daily use.
 | Feitin CLI (`feitin-cli` / subcommands) | `deferred` | List Today/Inbox/Projects, add tasks with NL Quick Add, complete, reschedule from terminal |
 | Feitin MCP server | `deferred` | Expose safe read/write task & project tools to AI coding agents via PAT |
 | Todoist API Token one-click importer | `deferred` | Optional direct API import (full-backup `.zip` upload already shipped in Slice 7) |
-| Instant Search (`⌘K` / Search bar) | `deferred` | Offline-first client search across open & completed tasks, lists, and sections (accent-insensitive) |
 | Isolated guest invites (multi-household / non-shared accounts) | `deferred` | Invite external users to share the same Feitin server with their own isolated account that cannot see the host's `shared` projects (stepping stone to per-project/group sharing) |
+| Data backup & restore (in-app export/import & snapshot restore) | `deferred` | Export and restore user data (projects, sections, tasks, recurrence, reminders) via portable versioned JSON/ZIP backup from Settings, plus admin full SQLite online backup/restore workflow |
 
 ---
 

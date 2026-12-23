@@ -235,4 +235,12 @@ describe('parseQuickAdd (PT-BR & EN)', () => {
     const sugg = getHashSuggestions('Feitin', emojiProjects, emojiSections);
     expect(sugg.map((s) => s.insertText)).toEqual(['#✅ Feitin', '#✅ Feitin/✅ Feitos']);
   });
+
+  it('parses p1-p4 priorities and @labels without touching emails', () => {
+    const res = parseQuickAdd('Pagar IPVA p1 @Finanças @urgente enviar para foo@bar.com amanhã', projects, fixedNow, []);
+    expect(res.priority).toBe(1);
+    expect(res.labels).toEqual(['finanças', 'urgente']);
+    expect(res.dueDate).toBe('2026-12-24');
+    expect(res.title).toBe('Pagar IPVA enviar para foo@bar.com');
+  });
 });

@@ -8,9 +8,11 @@ import type {
   RecurrenceRule,
   SyncMutation,
   Task,
+  TaskPriority,
   ThemePreference,
   User,
 } from './domain/types';
+import { searchLocalData } from './domain/search';
 import {
   findActiveHashTrigger,
   getHashSuggestions,
@@ -130,6 +132,8 @@ export function App() {
   const [importPreview, setImportPreview] = useState<ImportedTodoistProject[]>([]);
   const [importError, setImportError] = useState<string | null>(null);
   const [clearingAccount, setClearingAccount] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [newSectionName, setNewSectionName] = useState('');
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
@@ -248,11 +252,17 @@ export function App() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, []);
 
-  // Global Esc shortcut closes modals and task detail drawer.
+  // Global Cmd/Ctrl+K opens Instant Search; Esc closes modals and task detail drawer.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((open) => !open);
+        return;
+      }
       if (e.key !== 'Escape') return;
-      if (newProjectModal) setNewProjectModal(false);
+      if (searchOpen) setSearchOpen(false);
+      else if (newProjectModal) setNewProjectModal(false);
       else if (editingProject) setEditingProject(null);
       else if (settingsOpen) setSettingsOpen(false);
       else if (importModalOpen) setImportModalOpen(false);
@@ -262,7 +272,21 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [newProjectModal, editingProject, settingsOpen, importModalOpen, inviteModal, inlineSecAddId, selectedTaskId]);
+  }, [searchOpen, newProjectModal, editingProject, settingsOpen, importModalOpen, inviteModal, inlineSecAddId, selectedTaskId]);
+
+  // Prevent iOS Safari standalone PWA from leaving the outer window scrolled after closing drawers/modals or dismissing keyboard.
+  useEffect(() => {
+    const resetScroll = () => {
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+    resetScroll();
+    const vv = window.visualViewport;
+    if (!vv) return;
+    vv.addEventListener('resize', resetScroll);
+    return () => vv.removeEventListener('resize', resetScroll);
+  }, [selectedTaskId, settingsOpen, searchOpen, newProjectModal, editingProject, importModalOpen]);
 
   // Bootstrap auth + local IndexedDB cache on mount. Only 401 logs the user out; network drops stay usable offline.
   useEffect(() => {
@@ -440,6 +464,8 @@ export function App() {
       section_id: sectionId,
       created_by_user_id: user.id,
       title: parsed.title,
+      priority: parsed.priority ?? 4,
+      labels: parsed.labels ?? [],
       due_date: dueDate,
       due_time: parsed.dueTime,
       recurrence: parsed.recurrence,
@@ -456,6 +482,8 @@ export function App() {
         ...(targetProjectId ? { project_id: targetProjectId } : {}),
         ...(sectionId ? { section_id: sectionId } : {}),
         title: parsed.title,
+        ...(parsed.priority ? { priority: parsed.priority } : {}),
+        ...(parsed.labels && parsed.labels.length > 0 ? { labels: parsed.labels } : {}),
         ...(dueDate ? { due_date: dueDate } : {}),
         ...(parsed.dueTime ? { due_time: parsed.dueTime } : {}),
         ...(parsed.recurrence ? { recurrence: parsed.recurrence } : {}),
@@ -543,6 +571,8 @@ export function App() {
     task: Task,
     patch: {
       title?: string;
+      priority?: TaskPriority;
+      labels?: string[];
       project_id?: string;
       section_id?: string;
       clear_section?: boolean;
@@ -568,6 +598,8 @@ export function App() {
           return {
             ...t,
             title: patch.title ?? t.title,
+            priority: patch.priority ?? t.priority,
+            labels: patch.labels ?? t.labels,
             project_id: patch.project_id ?? t.project_id,
             section_id: patch.clear_section ? undefined : patch.section_id ?? t.section_id,
             due_date: patch.clear_due ? undefined : patch.due_date ?? t.due_date,
@@ -685,6 +717,8 @@ export function App() {
             project_id: original.project_id,
             ...(original.section_id ? { section_id: original.section_id } : {}),
             title: original.title,
+            ...(original.priority ? { priority: original.priority } : {}),
+            ...(original.labels && original.labels.length > 0 ? { labels: original.labels } : {}),
             ...(original.due_date ? { due_date: original.due_date } : {}),
             ...(original.due_time ? { due_time: original.due_time } : {}),
             ...(original.recurrence ? { recurrence: original.recurrence } : {}),
@@ -1077,6 +1111,8 @@ export function App() {
           section_id: sectionId,
           created_by_user_id: user.id,
           title: t.title,
+          priority: t.priority ?? 4,
+          labels: t.labels ?? [],
           due_date: t.dueDate,
           due_time: t.dueTime,
           recurrence: t.recurrence,
@@ -1091,6 +1127,8 @@ export function App() {
           project_id: projId,
           ...(sectionId ? { section_id: sectionId } : {}),
           title: t.title,
+          ...(t.priority ? { priority: t.priority } : {}),
+          ...(t.labels && t.labels.length > 0 ? { labels: t.labels } : {}),
           ...(t.dueDate ? { due_date: t.dueDate } : {}),
           ...(t.dueTime ? { due_time: t.dueTime } : {}),
           ...(t.recurrence ? { recurrence: t.recurrence } : {}),
@@ -1236,7 +1274,7 @@ export function App() {
         )}
         <button
           type="button"
-          className={`checkbox ${overdue ? 'overdue' : ''} ${task.completed_at ? 'done' : ''}`}
+          className={`checkbox ${overdue ? 'overdue' : ''} ${task.priority && task.priority < 4 ? `prio-${task.priority}` : ''} ${task.completed_at ? 'done' : ''}`}
           aria-label={task.completed_at ? 'Reabrir tarefa' : 'Concluir tarefa'}
           onClick={(e) => {
             e.stopPropagation();
@@ -1248,12 +1286,29 @@ export function App() {
 
         <div className="task-main">
           <div className="task-title">{task.title}</div>
-          {(dueLabel || recLabel) && (
+          {(dueLabel || recLabel || (task.priority && task.priority < 4) || (task.labels && task.labels.length > 0)) && (
             <div className="task-meta">
+              {task.priority && task.priority < 4 && (
+                <span className={`prio-badge prio-${task.priority}`}>P{task.priority}</span>
+              )}
               {dueLabel && (
                 <span className={overdue ? 'meta-overdue' : dueToday ? 'meta-today' : ''}>{dueLabel}</span>
               )}
               {recLabel && <span>↻ {recLabel}</span>}
+              {task.labels?.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  className="task-label-chip"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSearchQuery(`@${tag}`);
+                    setSearchOpen(true);
+                  }}
+                >
+                  @{tag}
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -1429,6 +1484,18 @@ export function App() {
             {headerSubtitle && <span className="header-date">{headerSubtitle}</span>}
           </div>
           <div className="header-actions">
+            <button
+              type="button"
+              className="pill-btn"
+              onClick={() => {
+                setSearchQuery('');
+                setSearchOpen(true);
+              }}
+              title="Buscar (⌘K)"
+              aria-label="Buscar"
+            >
+              🔍
+            </button>
             {currentProject && !currentProject.is_inbox && (
               <button
                 type="button"
@@ -1531,8 +1598,37 @@ export function App() {
               </div>
             )}
 
-            {quickTitle.trim() && (parsedQuickAdd.dueDate || parsedQuickAdd.recurrence || parsedQuickAdd.projectName) && (
+            {quickTitle.trim() &&
+              (parsedQuickAdd.dueDate ||
+                parsedQuickAdd.recurrence ||
+                parsedQuickAdd.projectName ||
+                parsedQuickAdd.priority ||
+                (parsedQuickAdd.labels && parsedQuickAdd.labels.length > 0)) && (
               <div className="qa-chips">
+                {parsedQuickAdd.priority && (
+                  <span className={`qa-chip prio-badge prio-${parsedQuickAdd.priority}`}>
+                    P{parsedQuickAdd.priority}
+                    <button
+                      type="button"
+                      onClick={() => setQuickIgnore((prev) => ({ ...prev, priority: true }))}
+                      aria-label="Manter prioridade como texto"
+                    >
+                      ×
+                    </button>
+                  </span>
+                )}
+                {parsedQuickAdd.labels && parsedQuickAdd.labels.length > 0 && (
+                  <span className="qa-chip">
+                    {parsedQuickAdd.labels.map((l) => `@${l}`).join(' ')}
+                    <button
+                      type="button"
+                      onClick={() => setQuickIgnore((prev) => ({ ...prev, labels: true }))}
+                      aria-label="Manter etiquetas como texto"
+                    >
+                      ×
+                    </button>
+                  </span>
+                )}
                 {parsedQuickAdd.dueDate && (
                   <span className="qa-chip qa-chip-date">
                     📅 {formatDueLabel(parsedQuickAdd.dueDate, parsedQuickAdd.dueTime, today)}
@@ -2048,6 +2144,110 @@ export function App() {
           </div>
         </div>
       )}
+
+      {searchOpen && (() => {
+        const results = searchLocalData(searchQuery, projects, localState.sections, localState.tasks);
+        const totalHits = results.projects.length + results.sections.length + results.tasks.length;
+        return (
+          <div className="modal-backdrop" onClick={() => setSearchOpen(false)}>
+            <div className="modal-card search-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="search-header">
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="Buscar tarefas, listas, @etiqueta ou p1..p4..."
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+                <button type="button" className="btn-secondary" onClick={() => setSearchOpen(false)}>
+                  Fechar
+                </button>
+              </div>
+              {!searchQuery.trim() ? (
+                <p className="search-hint">
+                  Busca offline instantânea em tarefas abertas e concluídas, listas e seções. Dica: filtre com{' '}
+                  <code>p1</code>–<code>p4</code> ou <code>@etiqueta</code>.
+                </p>
+              ) : totalHits === 0 ? (
+                <p className="search-hint">Nenhum resultado para &ldquo;{searchQuery.trim()}&rdquo;.</p>
+              ) : (
+                <div className="search-results">
+                  {results.projects.length > 0 && (
+                    <div className="search-group">
+                      <div className="search-group-title">Listas</div>
+                      {results.projects.map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          className="search-result-row"
+                          onClick={() => {
+                            setActiveView({ kind: 'project', projectId: p.id });
+                            setMobileListsOpen(false);
+                            setSearchOpen(false);
+                          }}
+                        >
+                          <span className="icon-dot" style={{ background: p.color || 'var(--purple)' }} />
+                          <span>{p.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {results.sections.length > 0 && (
+                    <div className="search-group">
+                      <div className="search-group-title">Seções</div>
+                      {results.sections.map(({ section, project }) => (
+                        <button
+                          key={section.id}
+                          type="button"
+                          className="search-result-row"
+                          onClick={() => {
+                            setActiveView({ kind: 'project', projectId: project.id });
+                            setMobileListsOpen(false);
+                            setSearchOpen(false);
+                          }}
+                        >
+                          <span>{section.name}</span>
+                          <span className="search-result-sub">{project.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {results.tasks.length > 0 && (
+                    <div className="search-group">
+                      <div className="search-group-title">Tarefas ({results.tasks.length})</div>
+                      {results.tasks.map(({ task, project }) => (
+                        <button
+                          key={task.id}
+                          type="button"
+                          className={`search-result-row ${task.completed_at ? 'completed' : ''}`}
+                          onClick={() => {
+                            if (project) {
+                              setActiveView(project.is_inbox ? { kind: 'inbox' } : { kind: 'project', projectId: project.id });
+                            }
+                            setMobileListsOpen(false);
+                            setSelectedTaskId(task.id);
+                            setSearchOpen(false);
+                          }}
+                        >
+                          <span className="search-result-main">
+                            {task.priority && task.priority < 4 && (
+                              <span className={`prio-badge prio-${task.priority}`}>P{task.priority}</span>
+                            )}
+                            <span>{task.title}</span>
+                          </span>
+                          <span className="search-result-sub">
+                            {task.completed_at ? 'Concluída' : project?.name ?? ''}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {settingsOpen && (() => {
         const support = getPushSupportInfo();

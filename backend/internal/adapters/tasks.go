@@ -1,6 +1,7 @@
 package adapters
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -132,12 +133,20 @@ func TaskRowToModel(row tasksdb.TaskRow) (models.Task, error) {
 		maybeRecurrence = &rule
 	}
 
+	priority := row.Priority
+	if priority < 1 || priority > 4 {
+		priority = logic.DefaultTaskPriority
+	}
+	labels := parseLabelsJSON(row.LabelsJSON)
+
 	return models.Task{
 		ID:               row.ID,
 		ProjectID:        row.ProjectID,
 		MaybeSectionID:   cloneStringPtr(row.MaybeSectionID),
 		CreatedByUserID:  row.CreatedByUserID,
 		Title:            row.Title,
+		Priority:         priority,
+		Labels:           labels,
 		MaybeDueDate:     cloneStringPtr(row.MaybeDueDate),
 		MaybeDueTime:     cloneStringPtr(row.MaybeDueTime),
 		MaybeRecurrence:  maybeRecurrence,
@@ -151,12 +160,24 @@ func TaskRowToModel(row tasksdb.TaskRow) (models.Task, error) {
 
 // TaskModelToRow converts a domain Task to a SQLite TaskRow.
 func TaskModelToRow(t models.Task) tasksdb.TaskRow {
+	priority := t.Priority
+	if priority < 1 || priority > 4 {
+		priority = logic.DefaultTaskPriority
+	}
+	labelsJSON := "[]"
+	if len(t.Labels) > 0 {
+		if encoded, err := json.Marshal(t.Labels); err == nil {
+			labelsJSON = string(encoded)
+		}
+	}
 	row := tasksdb.TaskRow{
 		ID:               t.ID,
 		ProjectID:        t.ProjectID,
 		MaybeSectionID:   cloneStringPtr(t.MaybeSectionID),
 		CreatedByUserID:  t.CreatedByUserID,
 		Title:            t.Title,
+		Priority:         priority,
+		LabelsJSON:       labelsJSON,
 		MaybeDueDate:     cloneStringPtr(t.MaybeDueDate),
 		MaybeDueTime:     cloneStringPtr(t.MaybeDueTime),
 		MaybeCompletedAt: formatOptionalRFC3339(t.MaybeCompletedAt),
@@ -200,6 +221,18 @@ func formatOptionalRFC3339(maybe *time.Time) *string {
 	}
 	formatted := maybe.UTC().Format(time.RFC3339)
 	return &formatted
+}
+
+func parseLabelsJSON(raw string) []string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "[]" {
+		return []string{}
+	}
+	var out []string
+	if err := json.Unmarshal([]byte(trimmed), &out); err != nil || out == nil {
+		return []string{}
+	}
+	return out
 }
 
 func parseWeekdaysCSV(maybeCSV *string) ([]time.Weekday, error) {

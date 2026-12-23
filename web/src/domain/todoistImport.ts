@@ -1,10 +1,12 @@
 import { strFromU8, unzipSync } from 'fflate';
 import { parseQuickAdd, stripAccents } from './quickAdd';
-import type { ProjectVisibility, RecurrenceRule } from './types';
+import type { ProjectVisibility, RecurrenceRule, TaskPriority } from './types';
 
 export interface ImportedTodoistTask {
   title: string;
   sectionName?: string;
+  priority?: TaskPriority;
+  labels?: string[];
   dueDate?: string;
   dueTime?: string;
   recurrence?: RecurrenceRule;
@@ -109,6 +111,7 @@ export function parseTodoistCSV(
   const header = rows[0].map((h) => h.trim().toUpperCase());
   const typeIdx = header.indexOf('TYPE');
   const contentIdx = header.indexOf('CONTENT');
+  const priorityIdx = header.indexOf('PRIORITY');
   const dateIdx = header.indexOf('DATE');
 
   if (typeIdx === -1 || contentIdx === -1) {
@@ -137,6 +140,26 @@ export function parseTodoistCSV(
 
     if (rowType === 'task') {
       const rawDate = dateIdx !== -1 ? (r[dateIdx] ?? '').trim() : '';
+      const rawPriority = priorityIdx !== -1 ? Number((r[priorityIdx] ?? '').trim()) : 4;
+      const priority: TaskPriority | undefined =
+        rawPriority >= 1 && rawPriority <= 4 && rawPriority !== 4 ? (rawPriority as TaskPriority) : undefined;
+
+      // Extract inline @labels from Todoist CONTENT while preserving emails
+      const labels: string[] = [];
+      const seenLabels = new Set<string>();
+      const cleanedTitle = content
+        .replace(/(^|\s)@([^\s@#]{1,32})(?=\s|$)/g, (full, lead: string, rawTag: string) => {
+          const clean = rawTag.replace(/[.,;:!?]+$/, '').toLowerCase();
+          if (!clean) return full;
+          if (!seenLabels.has(clean) && labels.length < 10) {
+            seenLabels.add(clean);
+            labels.push(clean);
+          }
+          return lead;
+        })
+        .replace(/\s+/g, ' ')
+        .trim();
+
       let dueDate: string | undefined;
       let dueTime: string | undefined;
       let recurrence: RecurrenceRule | undefined;
@@ -155,8 +178,10 @@ export function parseTodoistCSV(
       }
 
       tasks.push({
-        title: content,
+        title: cleanedTitle || content,
         sectionName: currentSection,
+        priority,
+        labels: labels.length > 0 ? labels : undefined,
         dueDate,
         dueTime,
         recurrence,

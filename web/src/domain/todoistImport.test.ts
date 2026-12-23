@@ -40,6 +40,8 @@ describe('Todoist CSV & Backup ZIP importer', () => {
     expect(imported.tasks[0]).toEqual({
       title: 'Pagar luz',
       sectionName: undefined,
+      priority: 1,
+      labels: undefined,
       dueDate: '2027-01-10',
       dueTime: undefined,
       recurrence: { mode: 'fixed', unit: 'month', interval: 1, day_of_month: 10 },
@@ -47,6 +49,8 @@ describe('Todoist CSV & Backup ZIP importer', () => {
     expect(imported.tasks[1]).toEqual({
       title: 'Banana prata',
       sectionName: 'Hortifrúti',
+      priority: undefined,
+      labels: undefined,
       dueDate: '2026-12-24',
       dueTime: '18:00',
       recurrence: undefined,
@@ -54,6 +58,8 @@ describe('Todoist CSV & Backup ZIP importer', () => {
     expect(imported.tasks[2]).toEqual({
       title: 'Trocar filtro',
       sectionName: 'Despensa',
+      priority: undefined,
+      labels: undefined,
       dueDate: '2026-12-23',
       dueTime: undefined,
       recurrence: { mode: 'after_completion', unit: 'week', interval: 2 },
@@ -74,5 +80,25 @@ describe('Todoist CSV & Backup ZIP importer', () => {
     expect(projects[0].tasks[0].title).toBe('Ideia rápida');
     expect(projects[1].sections).toEqual(['Cozinha']);
     expect(projects[1].tasks[0].dueDate).toBe('2026-12-24');
+  });
+
+  it('imports PRIORITY (P1-P3) and inline @labels from Todoist CSV', () => {
+    const csv = [
+      'TYPE,CONTENT,DESCRIPTION,PRIORITY,DATE',
+      'task,Pagar IPVA @financas @urgente,,1,2026-12-24',
+      'task,Normal task,,4,',
+    ].join('\n');
+    const imported = parseTodoistCSV(csv, 'Financas.csv', fixedNow);
+    expect(imported.tasks[0]).toEqual({
+      title: 'Pagar IPVA',
+      sectionName: undefined,
+      priority: 1,
+      labels: ['financas', 'urgente'],
+      dueDate: '2026-12-24',
+      dueTime: undefined,
+      recurrence: undefined,
+    });
+    expect(imported.tasks[1].priority).toBeUndefined();
+    expect(imported.tasks[1].labels).toBeUndefined();
   });
 });

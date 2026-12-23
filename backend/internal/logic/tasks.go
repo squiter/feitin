@@ -187,6 +187,55 @@ func NewSection(id, projectID, name string, sortOrder int, now time.Time) models
 	}
 }
 
+const (
+	DefaultTaskPriority = 4
+	MaxTaskLabels       = 10
+	MaxTaskLabelLength  = 32
+)
+
+// ValidatePriority validates task priority (1=P1 highest .. 4=P4 default; 0 defaults to 4).
+func ValidatePriority(p int) (int, error) {
+	if p == 0 {
+		return DefaultTaskPriority, nil
+	}
+	if p < 1 || p > 4 {
+		return 0, domainerrors.Wrap(domainerrors.ErrInvalidInput, "priority must be between 1 and 4")
+	}
+	return p, nil
+}
+
+// NormalizeLabels trims, strips leading '@', lowercases, deduplicates, and validates task labels.
+func NormalizeLabels(raw []string) ([]string, error) {
+	if len(raw) == 0 {
+		return []string{}, nil
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for _, item := range raw {
+		clean := strings.TrimSpace(item)
+		clean = strings.TrimPrefix(clean, "@")
+		clean = strings.ToLower(strings.TrimSpace(clean))
+		if clean == "" {
+			continue
+		}
+		if strings.ContainsAny(clean, " \t\r\n") {
+			return nil, domainerrors.Wrap(domainerrors.ErrInvalidInput, "label cannot contain whitespace")
+		}
+		if utf8.RuneCountInString(clean) > MaxTaskLabelLength {
+			return nil, domainerrors.Wrap(domainerrors.ErrInvalidInput, "label must be 32 characters or fewer")
+		}
+		if _, dup := seen[clean]; dup {
+			continue
+		}
+		seen[clean] = struct{}{}
+		out = append(out, clean)
+		if len(out) > MaxTaskLabels {
+			return nil, domainerrors.Wrap(domainerrors.ErrInvalidInput, "task cannot have more than 10 labels")
+		}
+	}
+	return out, nil
+}
+
 // NewTask constructs a validated domain Task.
 func NewTask(
 	id string,
@@ -194,6 +243,8 @@ func NewTask(
 	maybeSectionID *string,
 	createdByUserID string,
 	title string,
+	priority int,
+	labels []string,
 	maybeDueDate *string,
 	maybeDueTime *string,
 	maybeRecurrence *models.RecurrenceRule,
@@ -201,12 +252,20 @@ func NewTask(
 	now time.Time,
 ) models.Task {
 	utcNow := now.UTC()
+	if priority < 1 || priority > 4 {
+		priority = DefaultTaskPriority
+	}
+	if labels == nil {
+		labels = []string{}
+	}
 	return models.Task{
 		ID:              id,
 		ProjectID:       projectID,
 		MaybeSectionID:  maybeSectionID,
 		CreatedByUserID: createdByUserID,
 		Title:           title,
+		Priority:        priority,
+		Labels:          labels,
 		MaybeDueDate:    maybeDueDate,
 		MaybeDueTime:    maybeDueTime,
 		MaybeRecurrence: maybeRecurrence,

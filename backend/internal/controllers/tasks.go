@@ -286,6 +286,14 @@ func CreateTask(ctx context.Context, actor models.User, input models.CreateTaskI
 	if err != nil {
 		return models.Task{}, err
 	}
+	priority, err := logic.ValidatePriority(input.Priority)
+	if err != nil {
+		return models.Task{}, err
+	}
+	labels, err := logic.NormalizeLabels(input.Labels)
+	if err != nil {
+		return models.Task{}, err
+	}
 	dueDate, dueTime, err := logic.ValidateDueDateAndTime(input.MaybeDueDate, input.MaybeDueTime)
 	if err != nil {
 		return models.Task{}, err
@@ -337,6 +345,8 @@ func CreateTask(ctx context.Context, actor models.User, input models.CreateTaskI
 		maybeSectionID,
 		actor.ID,
 		title,
+		priority,
+		labels,
 		dueDate,
 		dueTime,
 		maybeRecurrence,
@@ -480,6 +490,22 @@ func UpdateTask(ctx context.Context, actor models.User, taskID string, input mod
 			return models.Task{}, err
 		}
 		task.MaybeRecurrence = &rule
+	}
+
+	if input.MaybePriority != nil {
+		priority, err := logic.ValidatePriority(*input.MaybePriority)
+		if err != nil {
+			return models.Task{}, err
+		}
+		task.Priority = priority
+	}
+
+	if input.MaybeLabels != nil {
+		labels, err := logic.NormalizeLabels(*input.MaybeLabels)
+		if err != nil {
+			return models.Task{}, err
+		}
+		task.Labels = labels
 	}
 
 	if input.MaybeSortOrder != nil {
