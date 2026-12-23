@@ -1169,7 +1169,7 @@ body.is-dragging-task * {
   border-radius: 9px;
   padding: 10px 12px;
   color: var(--t1);
-  font-size: 15px;
+  font-size: 16px;
   outline: none;
 }
 
@@ -1213,8 +1213,13 @@ body.is-dragging-task * {
   font-size: 13.5px;
 }
 
-.search-result-row:hover {
+.search-result-row:hover,
+.search-result-row.active {
   background: var(--bg-hover);
+}
+
+.search-result-row.active {
+  outline: 1px solid var(--gold);
 }
 
 .search-result-row.completed {
@@ -1815,17 +1820,11 @@ body.is-dragging-task * {
     font-size: 11.5px;
   }
 
-  /* Prevent iOS Safari auto-zoom on focus for every input/select/textarea. */
+  /* Prevent iOS Safari auto-zoom on focus for every input/select/textarea (wins over any class-scoped selector). */
   input,
   select,
-  textarea,
-  .form-field input,
-  .form-field select,
-  .quick-add-box input,
-  .drawer-title-input,
-  .inline-sec-input,
-  .new-section-input {
-    font-size: 16px;
+  textarea {
+    font-size: max(16px, 1rem) !important;
   }
 
   .canvas-quick-add {

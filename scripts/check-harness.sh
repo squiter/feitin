@@ -110,6 +110,15 @@ else
   pass "Go layer boundary check skipped (backend/internal not scaffolded yet)"
 fi
 
+# 5. Mobile iOS Safari anti-zoom guard on all form controls
+if [[ -f "web/src/styles.css" ]]; then
+  if grep -q 'font-size: max(16px, 1rem) !important;' "web/src/styles.css"; then
+    pass "iOS Safari anti-zoom mobile input font-size guard (>=16px) present"
+  else
+    fail "web/src/styles.css is missing the mobile iOS anti-zoom guard (input, select, textarea { font-size: max(16px, 1rem) !important; })"
+  fi
+fi
+
 if [[ "$errors" -gt 0 ]]; then
   echo "Harness check failed with $errors error(s)." >&2
   exit 1

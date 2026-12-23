@@ -134,6 +134,7 @@ export function App() {
   const [clearingAccount, setClearingAccount] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchActiveIdx, setSearchActiveIdx] = useState(0);
   const [newSectionName, setNewSectionName] = useState('');
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
@@ -257,6 +258,7 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setSearchActiveIdx(0);
         setSearchOpen((open) => !open);
         return;
       }
@@ -2147,7 +2149,30 @@ export function App() {
 
       {searchOpen && (() => {
         const results = searchLocalData(searchQuery, projects, localState.sections, localState.tasks);
-        const totalHits = results.projects.length + results.sections.length + results.tasks.length;
+        const flatActions: Array<() => void> = [
+          ...results.projects.map((p) => () => {
+            setActiveView({ kind: 'project', projectId: p.id });
+            setMobileListsOpen(false);
+            setSearchOpen(false);
+          }),
+          ...results.sections.map(({ project }) => () => {
+            setActiveView({ kind: 'project', projectId: project.id });
+            setMobileListsOpen(false);
+            setSearchOpen(false);
+          }),
+          ...results.tasks.map(({ task, project }) => () => {
+            if (project) {
+              setActiveView(project.is_inbox ? { kind: 'inbox' } : { kind: 'project', projectId: project.id });
+            }
+            setMobileListsOpen(false);
+            setSelectedTaskId(task.id);
+            setSearchOpen(false);
+          }),
+        ];
+        const totalHits = flatActions.length;
+        const clampedIdx = totalHits > 0 ? Math.min(searchActiveIdx, totalHits - 1) : 0;
+        let renderIdx = 0;
+
         return (
           <div className="modal-backdrop" onClick={() => setSearchOpen(false)}>
             <div className="modal-card search-modal" onClick={(e) => e.stopPropagation()}>
@@ -2157,7 +2182,23 @@ export function App() {
                   autoFocus
                   placeholder="Buscar tarefas, listas, @etiqueta ou p1..p4..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchActiveIdx(0);
+                  }}
+                  onKeyDown={(e) => {
+                    if (totalHits === 0) return;
+                    if (e.key === 'ArrowDown') {
+                      e.preventDefault();
+                      setSearchActiveIdx((prev) => (prev + 1) % totalHits);
+                    } else if (e.key === 'ArrowUp') {
+                      e.preventDefault();
+                      setSearchActiveIdx((prev) => (prev - 1 + totalHits) % totalHits);
+                    } else if (e.key === 'Enter') {
+                      e.preventDefault();
+                      flatActions[clampedIdx]?.();
+                    }
+                  }}
                 />
                 <button type="button" className="btn-secondary" onClick={() => setSearchOpen(false)}>
                   Fechar
@@ -2165,8 +2206,8 @@ export function App() {
               </div>
               {!searchQuery.trim() ? (
                 <p className="search-hint">
-                  Busca offline instantânea em tarefas abertas e concluídas, listas e seções. Dica: filtre com{' '}
-                  <code>p1</code>–<code>p4</code> ou <code>@etiqueta</code>.
+                  Busca offline instantânea em tarefas abertas e concluídas, listas e seções. Use <code>↑</code>/<code>↓</code> e{' '}
+                  <code>Enter</code> para abrir, ou filtre com <code>p1</code>–<code>p4</code> e <code>@etiqueta</code>.
                 </p>
               ) : totalHits === 0 ? (
                 <p className="search-hint">Nenhum resultado para &ldquo;{searchQuery.trim()}&rdquo;.</p>
@@ -2175,71 +2216,68 @@ export function App() {
                   {results.projects.length > 0 && (
                     <div className="search-group">
                       <div className="search-group-title">Listas</div>
-                      {results.projects.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          className="search-result-row"
-                          onClick={() => {
-                            setActiveView({ kind: 'project', projectId: p.id });
-                            setMobileListsOpen(false);
-                            setSearchOpen(false);
-                          }}
-                        >
-                          <span className="icon-dot" style={{ background: p.color || 'var(--purple)' }} />
-                          <span>{p.name}</span>
-                        </button>
-                      ))}
+                      {results.projects.map((p) => {
+                        const idx = renderIdx++;
+                        return (
+                          <button
+                            key={p.id}
+                            type="button"
+                            className={`search-result-row ${idx === clampedIdx ? 'active' : ''}`}
+                            onMouseEnter={() => setSearchActiveIdx(idx)}
+                            onClick={flatActions[idx]}
+                          >
+                            <span className="icon-dot" style={{ background: p.color || 'var(--purple)' }} />
+                            <span>{p.name}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                   {results.sections.length > 0 && (
                     <div className="search-group">
                       <div className="search-group-title">Seções</div>
-                      {results.sections.map(({ section, project }) => (
-                        <button
-                          key={section.id}
-                          type="button"
-                          className="search-result-row"
-                          onClick={() => {
-                            setActiveView({ kind: 'project', projectId: project.id });
-                            setMobileListsOpen(false);
-                            setSearchOpen(false);
-                          }}
-                        >
-                          <span>{section.name}</span>
-                          <span className="search-result-sub">{project.name}</span>
-                        </button>
-                      ))}
+                      {results.sections.map(({ section, project }) => {
+                        const idx = renderIdx++;
+                        return (
+                          <button
+                            key={section.id}
+                            type="button"
+                            className={`search-result-row ${idx === clampedIdx ? 'active' : ''}`}
+                            onMouseEnter={() => setSearchActiveIdx(idx)}
+                            onClick={flatActions[idx]}
+                          >
+                            <span>{section.name}</span>
+                            <span className="search-result-sub">{project.name}</span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                   {results.tasks.length > 0 && (
                     <div className="search-group">
                       <div className="search-group-title">Tarefas ({results.tasks.length})</div>
-                      {results.tasks.map(({ task, project }) => (
-                        <button
-                          key={task.id}
-                          type="button"
-                          className={`search-result-row ${task.completed_at ? 'completed' : ''}`}
-                          onClick={() => {
-                            if (project) {
-                              setActiveView(project.is_inbox ? { kind: 'inbox' } : { kind: 'project', projectId: project.id });
-                            }
-                            setMobileListsOpen(false);
-                            setSelectedTaskId(task.id);
-                            setSearchOpen(false);
-                          }}
-                        >
-                          <span className="search-result-main">
-                            {task.priority && task.priority < 4 && (
-                              <span className={`prio-badge prio-${task.priority}`}>P{task.priority}</span>
-                            )}
-                            <span>{task.title}</span>
-                          </span>
-                          <span className="search-result-sub">
-                            {task.completed_at ? 'Concluída' : project?.name ?? ''}
-                          </span>
-                        </button>
-                      ))}
+                      {results.tasks.map(({ task, project }) => {
+                        const idx = renderIdx++;
+                        return (
+                          <button
+                            key={task.id}
+                            type="button"
+                            className={`search-result-row ${idx === clampedIdx ? 'active' : ''} ${task.completed_at ? 'completed' : ''}`}
+                            onMouseEnter={() => setSearchActiveIdx(idx)}
+                            onClick={flatActions[idx]}
+                          >
+                            <span className="search-result-main">
+                              {task.priority && task.priority < 4 && (
+                                <span className={`prio-badge prio-${task.priority}`}>P{task.priority}</span>
+                              )}
+                              <span>{task.title}</span>
+                            </span>
+                            <span className="search-result-sub">
+                              {task.completed_at ? 'Concluída' : project?.name ?? ''}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

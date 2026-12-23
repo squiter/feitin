@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-23
+
+### Added
+
+- Keyboard navigation (`↑` / `↓` and `Enter`) with active row highlight in the `⌘K` Instant Search modal.
+
+### Fixed
+
+- Prevented iOS Safari auto-zoom on the Search modal input by replacing the class-by-class mobile rule with a universal `input, select, textarea { font-size: max(16px, 1rem) !important; }` guard, enforced by `scripts/check-harness.sh` and documented in `AGENTS.md`.
+- Bumped Service Worker shell cache to `feitin-shell-v8`.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added
