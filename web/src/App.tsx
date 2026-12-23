@@ -2457,6 +2457,9 @@ export function App() {
             <p className="auth-sub">
               No Todoist: <strong>Configurações → Backups → Baixar backup mais recente (.zip)</strong> para importar todas as listas de uma vez (ou selecione arquivos <code>.csv</code> individuais).
             </p>
+            <p className="auth-sub" style={{ fontSize: 12, marginTop: -6 }}>
+              Nota sobre o CSV do Todoist: tarefas recorrentes anuais salvas apenas como <code>every year</code> não incluem o dia/mês original no arquivo de backup oficial do Todoist — o Feitin mantém a recorrência e o horário, e você só ajusta a data depois.
+            </p>
             {importError && <div className="error-banner">{importError}</div>}
             <div className="form-field">
               <label htmlFor="todoist-csv-files">Arquivo de backup (.zip) ou projetos (.csv)</label>
