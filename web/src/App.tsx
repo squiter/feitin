@@ -1,0 +1,2215 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import type {
+  ActiveView,
+  AuthStatus,
+  LocalState,
+  Project,
+  ProjectVisibility,
+  RecurrenceRule,
+  SyncMutation,
+  Task,
+  ThemePreference,
+  User,
+} from './domain/types';
+import {
+  findActiveHashTrigger,
+  getHashSuggestions,
+  parseQuickAdd,
+  type HashSuggestion,
+  type QuickAddIgnore,
+} from './domain/quickAdd';
+import {
+  activeProjects,
+  activeSectionsForProject,
+  activeTasks,
+  computeReorderedIds,
+  formatDueLabel,
+  formatRecurrenceLabel,
+  groupUpcomingTasks,
+  isDueToday,
+  isOverdue,
+  mergePullIntoState,
+  nextSortOrder,
+  sortTasks,
+  splitTodayView,
+  todayISO,
+} from './domain/views';
+import { playCompletionDing } from './domain/sound';
+import { api, ApiError } from './sync/api';
+import {
+  clearLocalState,
+  EMPTY_LOCAL_STATE,
+  loadCachedUser,
+  loadLocalState,
+  persistOutboxSync,
+  saveCachedUser,
+  saveLocalState,
+} from './sync/idb';
+import { AuthScreen } from './components/AuthScreen';
+import { TaskDrawer } from './components/TaskDrawer';
+import { useTaskDrag, type DropTarget } from './components/useTaskDrag';
+import {
+  getActiveBrowserSubscription,
+  getPushSupportInfo,
+  subscribeBrowserPush,
+  unsubscribeBrowserPush,
+} from './sync/push';
+import { parseTodoistCSV, type ImportedTodoistProject } from './domain/todoistImport';
+
+const THEME_STORAGE_KEY = 'feitin_theme';
+const SOUND_STORAGE_KEY = 'feitin_sound';
+
+const PROJECT_COLORS = [
+  { hex: '#a5ff90', label: 'Menta' },
+  { hex: '#fad000', label: 'Ouro' },
+  { hex: '#9effff', label: 'Ciano' },
+  { hex: '#b362ff', label: 'Lavanda' },
+  { hex: '#ff9d00', label: 'Âmbar' },
+  { hex: '#ff628c', label: 'Coral' },
+  { hex: '#7e8cff', label: 'Índigo' },
+  { hex: '#f48fb1', label: 'Rosa' },
+] as const;
+
+function resolveTheme(pref: ThemePreference): 'dark' | 'light' {
+  if (pref !== 'system') return pref;
+  if (typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: light)').matches) {
+    return 'light';
+  }
+  return 'dark';
+}
+
+function newID(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function App() {
+  const [booting, setBooting] = useState(true);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>({ needs_bootstrap: false, registration_mode: 'invite' });
+  const [user, setUser] = useState<User | null>(null);
+  const [localState, setLocalState] = useState<LocalState>(EMPTY_LOCAL_STATE);
+  const [activeView, setActiveView] = useState<ActiveView>({ kind: 'today' });
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [quickTitle, setQuickTitle] = useState('');
+  const [quickCaret, setQuickCaret] = useState(0);
+  const [quickIgnore, setQuickIgnore] = useState<QuickAddIgnore>({});
+  const [hashHighlightIdx, setHashHighlightIdx] = useState(0);
+  const [hashMenuDismissed, setHashMenuDismissed] = useState(false);
+  const quickInputRef = useRef<HTMLInputElement | null>(null);
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [mobileListsOpen, setMobileListsOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
+  const [syncing, setSyncing] = useState(false);
+
+  const [themePref, setThemePref] = useState<ThemePreference>(
+    () => (localStorage.getItem(THEME_STORAGE_KEY) as ThemePreference | null) ?? 'dark',
+  );
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(
+    () => localStorage.getItem(SOUND_STORAGE_KEY) !== 'false',
+  );
+
+  // Modals
+  const [newProjectModal, setNewProjectModal] = useState(false);
+  const [newProjName, setNewProjName] = useState('');
+  const [newProjVis, setNewProjVis] = useState<ProjectVisibility>('shared');
+  const [newProjColor, setNewProjColor] = useState('#a5ff90');
+  const [inviteModal, setInviteModal] = useState<{ token: string; expiresAt: string } | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [pushVapidEnabled, setPushVapidEnabled] = useState(false);
+  const [pushVapidKey, setPushVapidKey] = useState('');
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [importPreview, setImportPreview] = useState<ImportedTodoistProject[]>([]);
+  const [importVis, setImportVis] = useState<ProjectVisibility>('personal');
+  const [newSectionName, setNewSectionName] = useState('');
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
+  const [inlineSecAddId, setInlineSecAddId] = useState<string | null>(null);
+  const [inlineSecTitle, setInlineSecTitle] = useState('');
+
+  // Current visible task groups (keyed by task ID) so Pointer DnD resolves exact sibling order on drop.
+  const visibleGroupByTaskIdRef = useRef<Map<string, Task[]>>(new Map());
+
+  // Sync notice & Undo toast
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ message: string; onUndo?: () => void } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const stateRef = useRef<LocalState>(localState);
+  const syncInFlightRef = useRef(false);
+  const syncQueuedRef = useRef(false);
+
+  const showToast = useCallback((message: string, onUndo?: () => void) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ message, onUndo });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 6000);
+  }, []);
+
+  const initialInviteToken = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('invite') ?? undefined;
+  }, []);
+
+  // Apply theme to document root.
+  useEffect(() => {
+    const applied = resolveTheme(themePref);
+    document.documentElement.setAttribute('data-theme', applied);
+    localStorage.setItem(THEME_STORAGE_KEY, themePref);
+  }, [themePref]);
+
+  useEffect(() => {
+    localStorage.setItem(SOUND_STORAGE_KEY, String(soundEnabled));
+  }, [soundEnabled]);
+
+  // Update ref and synchronous outbox mirror before scheduling React render so no rapid reload loses mutations.
+  const updateState = useCallback((updater: (prev: LocalState) => LocalState) => {
+    const next = updater(stateRef.current);
+    stateRef.current = next;
+    persistOutboxSync(next.outbox);
+    setLocalState(next);
+    void saveLocalState(next);
+  }, []);
+
+  // Serialized sync cycle: push outbox then pull deltas; isolates rejected mutations so the queue never jams.
+  const runSync = useCallback(async () => {
+    if (!navigator.onLine) {
+      setIsOnline(false);
+      return;
+    }
+    if (syncInFlightRef.current) {
+      syncQueuedRef.current = true;
+      return;
+    }
+    syncInFlightRef.current = true;
+    setSyncing(true);
+    try {
+      let hadRejection = false;
+      while (stateRef.current.outbox.length > 0) {
+        const batch = stateRef.current.outbox.slice(0, 100);
+        const pushed = await api.syncPush(batch);
+        const settledIds = new Set(pushed.results.map((r) => r.mutation_id));
+        const rejected = pushed.results.filter((r) => r.status === 'rejected');
+        if (rejected.length > 0) {
+          hadRejection = true;
+          const reasons = rejected.map((r) => r.error || 'erro de validação').join('; ');
+          setSyncWarning(`Algumas alterações foram rejeitadas pelo servidor: ${reasons}`);
+        } else {
+          setSyncWarning(null);
+        }
+        updateState((prev) => ({
+          ...prev,
+          outbox: prev.outbox.filter((m) => !settledIds.has(m.mutation_id)),
+        }));
+      }
+      // On rejection, pull from cursor 0 to guarantee local state matches server truth cleanly.
+      const pullSince = hadRejection ? 0 : stateRef.current.cursor;
+      const delta = await api.syncPull(pullSince);
+      updateState((prev) => mergePullIntoState(prev, delta));
+      setIsOnline(true);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        saveCachedUser(null);
+        setUser(null);
+      } else {
+        setIsOnline(false);
+      }
+    } finally {
+      syncInFlightRef.current = false;
+      setSyncing(false);
+      if (syncQueuedRef.current) {
+        syncQueuedRef.current = false;
+        void runSync();
+      }
+    }
+  }, [updateState]);
+
+  // Warn before closing tab if unsynced mutations are still pending in the outbox.
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (stateRef.current.outbox.length > 0) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
+
+  // Global Esc shortcut closes modals and task detail drawer.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (newProjectModal) setNewProjectModal(false);
+      else if (editingProject) setEditingProject(null);
+      else if (settingsOpen) setSettingsOpen(false);
+      else if (importModalOpen) setImportModalOpen(false);
+      else if (inviteModal) setInviteModal(null);
+      else if (inlineSecAddId) setInlineSecAddId(null);
+      else if (selectedTaskId) setSelectedTaskId(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [newProjectModal, editingProject, settingsOpen, importModalOpen, inviteModal, inlineSecAddId, selectedTaskId]);
+
+  // Bootstrap auth + local IndexedDB cache on mount. Only 401 logs the user out; network drops stay usable offline.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const cached = await loadLocalState();
+      const cachedUser = loadCachedUser();
+      if (active) {
+        setLocalState(cached);
+        stateRef.current = cached;
+      }
+      try {
+        const status = await api.getAuthStatus();
+        if (active) setAuthStatus(status);
+      } catch {
+        // Offline boot continues with cached state.
+      }
+      try {
+        const me = await api.getMe();
+        saveCachedUser(me.user);
+        if (active) setUser(me.user);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 401) {
+          saveCachedUser(null);
+          if (active) setUser(null);
+        } else if (cachedUser) {
+          if (active) {
+            setUser(cachedUser);
+            setIsOnline(false);
+          }
+        } else if (active) {
+          setUser(null);
+        }
+      } finally {
+        if (active) setBooting(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Trigger initial sync, online listener, and SSE stream when authenticated.
+  useEffect(() => {
+    if (!user) return;
+    void runSync();
+
+    const onOnline = () => {
+      setIsOnline(true);
+      void runSync();
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+
+    const es = new EventSource('/api/v1/sync/events');
+    es.addEventListener('sync', () => {
+      void runSync();
+    });
+
+    // Coordinate multiple tabs in the same browser so local cache stays fresh without overwriting each other.
+    const bc = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('feitin-sync-v1') : null;
+    if (bc) {
+      bc.onmessage = () => {
+        void runSync();
+      };
+    }
+
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+      es.close();
+      bc?.close();
+    };
+  }, [user, runSync]);
+
+  // Enqueue one or more offline-first mutations + optimistic local update.
+  const enqueueMutations = useCallback(
+    (mutations: SyncMutation[], optimistic: (prev: LocalState) => LocalState) => {
+      updateState((prev) => {
+        const next = optimistic(prev);
+        return { ...next, outbox: [...next.outbox, ...mutations] };
+      });
+      void runSync();
+    },
+    [updateState, runSync],
+  );
+
+  const enqueueMutation = useCallback(
+    (mutation: SyncMutation, optimistic: (prev: LocalState) => LocalState) => {
+      enqueueMutations([mutation], optimistic);
+    },
+    [enqueueMutations],
+  );
+
+  const projects = useMemo(() => activeProjects(localState.projects), [localState.projects]);
+  const inboxProject = useMemo(() => projects.find((p) => p.is_inbox) ?? null, [projects]);
+  const sharedProjects = useMemo(() => projects.filter((p) => !p.is_inbox && p.visibility === 'shared'), [projects]);
+  const personalProjects = useMemo(() => projects.filter((p) => !p.is_inbox && p.visibility === 'personal'), [projects]);
+  const projectMap = useMemo(() => new Map<string, Project>(projects.map((p) => [p.id, p])), [projects]);
+
+  const today = todayISO();
+  const parsedQuickAdd = useMemo(
+    () => parseQuickAdd(quickTitle, projects, new Date(), localState.sections, quickIgnore),
+    [quickTitle, projects, localState.sections, quickIgnore],
+  );
+  const activeHashTrigger = useMemo(
+    () => (hashMenuDismissed ? null : findActiveHashTrigger(quickTitle, quickCaret)),
+    [quickTitle, quickCaret, hashMenuDismissed],
+  );
+  const hashSuggestions = useMemo(
+    () =>
+      activeHashTrigger
+        ? getHashSuggestions(activeHashTrigger.query, projects, localState.sections)
+        : [],
+    [activeHashTrigger, projects, localState.sections],
+  );
+
+  function applyHashSuggestion(suggestion: HashSuggestion) {
+    if (!activeHashTrigger) return;
+    const before = quickTitle.slice(0, activeHashTrigger.start);
+    const after = quickTitle.slice(activeHashTrigger.end).replace(/^\s*/, '');
+    const inserted = `${suggestion.insertText} `;
+    const nextText = `${before}${inserted}${after}`;
+    const nextCaret = before.length + inserted.length;
+    setQuickTitle(nextText);
+    setQuickCaret(nextCaret);
+    setHashMenuDismissed(true);
+    setHashHighlightIdx(0);
+    setQuickIgnore((prev) => ({ ...prev, project: false }));
+    window.requestAnimationFrame(() => {
+      const el = quickInputRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(nextCaret, nextCaret);
+      }
+    });
+  }
+  const todaySplit = useMemo(() => splitTodayView(localState.tasks, today), [localState.tasks, today]);
+  const upcomingGroups = useMemo(() => groupUpcomingTasks(localState.tasks, today), [localState.tasks, today]);
+  const inboxTasks = useMemo(() => {
+    if (!inboxProject) return [];
+    return sortTasks(activeTasks(localState.tasks).filter((t) => t.project_id === inboxProject.id && !t.completed_at));
+  }, [localState.tasks, inboxProject]);
+
+  const selectedTask = useMemo(
+    () => localState.tasks.find((t) => t.id === selectedTaskId && !t.deleted_at) ?? null,
+    [localState.tasks, selectedTaskId],
+  );
+
+  function countOpenTasksForProject(projectId: string): number {
+    return activeTasks(localState.tasks).filter((t) => t.project_id === projectId && !t.completed_at).length;
+  }
+
+  function createTaskFromQuickText(rawText: string, overrideSectionId?: string, ignore: QuickAddIgnore = {}) {
+    if (!user) return;
+    const parsed = parseQuickAdd(rawText, projects, new Date(), localState.sections, ignore);
+    if (!parsed.title) return;
+
+    const targetProjectId =
+      parsed.projectId ?? (activeView.kind === 'project' ? activeView.projectId : inboxProject?.id);
+    const sectionId =
+      parsed.sectionId ??
+      (parsed.projectId && activeView.kind === 'project' && parsed.projectId !== activeView.projectId
+        ? undefined
+        : overrideSectionId);
+    const dueDate = parsed.dueDate ?? (activeView.kind === 'today' ? today : undefined);
+    const taskId = newID();
+    const nowISO = new Date().toISOString();
+    const order = nextSortOrder(stateRef.current.tasks);
+
+    const newTask: Task = {
+      id: taskId,
+      project_id: targetProjectId ?? '',
+      section_id: sectionId,
+      created_by_user_id: user.id,
+      title: parsed.title,
+      due_date: dueDate,
+      due_time: parsed.dueTime,
+      recurrence: parsed.recurrence,
+      sort_order: order,
+      created_at: nowISO,
+      updated_at: nowISO,
+    };
+
+    enqueueMutation(
+      {
+        mutation_id: newID(),
+        type: 'task.upsert',
+        entity_id: taskId,
+        ...(targetProjectId ? { project_id: targetProjectId } : {}),
+        ...(sectionId ? { section_id: sectionId } : {}),
+        title: parsed.title,
+        ...(dueDate ? { due_date: dueDate } : {}),
+        ...(parsed.dueTime ? { due_time: parsed.dueTime } : {}),
+        ...(parsed.recurrence ? { recurrence: parsed.recurrence } : {}),
+        sort_order: order,
+      },
+      (prev) => ({ ...prev, tasks: [...prev.tasks, newTask] }),
+    );
+  }
+
+  function handleQuickAdd(e: FormEvent) {
+    e.preventDefault();
+    if (!quickTitle.trim()) return;
+    createTaskFromQuickText(quickTitle, undefined, quickIgnore);
+    setQuickTitle('');
+    setQuickCaret(0);
+    setQuickIgnore({});
+    setHashMenuDismissed(false);
+  }
+
+  function handleToggleComplete(task: Task) {
+    const isDone = Boolean(task.completed_at);
+    const nowISO = new Date().toISOString();
+    if (!isDone) {
+      playCompletionDing(soundEnabled);
+    }
+
+    enqueueMutation(
+      {
+        mutation_id: newID(),
+        type: isDone ? 'task.reopen' : 'task.complete',
+        entity_id: task.id,
+      },
+      (prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) =>
+          t.id === task.id
+            ? {
+                ...t,
+                completed_at: isDone ? undefined : t.recurrence ? undefined : nowISO,
+                updated_at: nowISO,
+              }
+            : t,
+        ),
+      }),
+    );
+
+    if (!isDone && !task.recurrence) {
+      showToast(`"${task.title}" concluída`, () => {
+        enqueueMutation(
+          {
+            mutation_id: newID(),
+            type: 'task.reopen',
+            entity_id: task.id,
+          },
+          (prev) => ({
+            ...prev,
+            tasks: prev.tasks.map((t) =>
+              t.id === task.id ? { ...t, completed_at: undefined, updated_at: new Date().toISOString() } : t,
+            ),
+          }),
+        );
+      });
+    }
+  }
+
+  function handleRescheduleOverdueToToday() {
+    const nowISO = new Date().toISOString();
+    for (const task of todaySplit.overdue) {
+      enqueueMutation(
+        {
+          mutation_id: newID(),
+          type: 'task.upsert',
+          entity_id: task.id,
+          due_date: today,
+        },
+        (prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((t) => (t.id === task.id ? { ...t, due_date: today, updated_at: nowISO } : t)),
+        }),
+      );
+    }
+  }
+
+  function handleUpdateTask(
+    task: Task,
+    patch: {
+      title?: string;
+      project_id?: string;
+      section_id?: string;
+      clear_section?: boolean;
+      due_date?: string;
+      due_time?: string;
+      clear_due?: boolean;
+      recurrence?: RecurrenceRule;
+      clear_recurrence?: boolean;
+    },
+  ) {
+    const nowISO = new Date().toISOString();
+    enqueueMutation(
+      {
+        mutation_id: newID(),
+        type: 'task.upsert',
+        entity_id: task.id,
+        ...patch,
+      },
+      (prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) => {
+          if (t.id !== task.id) return t;
+          return {
+            ...t,
+            title: patch.title ?? t.title,
+            project_id: patch.project_id ?? t.project_id,
+            section_id: patch.clear_section ? undefined : patch.section_id ?? t.section_id,
+            due_date: patch.clear_due ? undefined : patch.due_date ?? t.due_date,
+            due_time: patch.clear_due ? undefined : patch.due_time ?? t.due_time,
+            recurrence: patch.clear_recurrence ? undefined : patch.recurrence ?? t.recurrence,
+            updated_at: nowISO,
+          };
+        }),
+      }),
+    );
+  }
+
+  function handleSaveProjectEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editingProject) return;
+    const name = editingProject.name.trim();
+    if (!name) return;
+    const nowISO = new Date().toISOString();
+
+    enqueueMutation(
+      {
+        mutation_id: newID(),
+        type: 'project.upsert',
+        entity_id: editingProject.id,
+        name,
+        visibility: editingProject.visibility,
+        color: editingProject.color,
+      },
+      (prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) =>
+          p.id === editingProject.id
+            ? { ...p, name, visibility: editingProject.visibility, color: editingProject.color, updated_at: nowISO }
+            : p,
+        ),
+      }),
+    );
+    setEditingProject(null);
+  }
+
+  function handleDeleteProject(project: Project) {
+    if (project.is_inbox) return;
+    if (!window.confirm(`Excluir a lista "${project.name}" e todas as suas tarefas?`)) return;
+    const nowISO = new Date().toISOString();
+    enqueueMutation(
+      {
+        mutation_id: newID(),
+        type: 'project.delete',
+        entity_id: project.id,
+      },
+      (prev) => ({
+        ...prev,
+        projects: prev.projects.map((p) => (p.id === project.id ? { ...p, deleted_at: nowISO, updated_at: nowISO } : p)),
+        sections: prev.sections.map((s) =>
+          s.project_id === project.id ? { ...s, deleted_at: nowISO, updated_at: nowISO } : s,
+        ),
+        tasks: prev.tasks.map((t) =>
+          t.project_id === project.id ? { ...t, deleted_at: nowISO, updated_at: nowISO } : t,
+        ),
+      }),
+    );
+    setEditingProject(null);
+    setActiveView({ kind: 'today' });
+  }
+
+  function handleDeleteSection(sectionId: string, sectionName: string) {
+    if (!window.confirm(`Excluir a seção "${sectionName}"? As tarefas continuarão na lista.`)) return;
+    const nowISO = new Date().toISOString();
+    enqueueMutation(
+      {
+        mutation_id: newID(),
+        type: 'section.delete',
+        entity_id: sectionId,
+      },
+      (prev) => ({
+        ...prev,
+        sections: prev.sections.map((s) => (s.id === sectionId ? { ...s, deleted_at: nowISO, updated_at: nowISO } : s)),
+        tasks: prev.tasks.map((t) => (t.section_id === sectionId ? { ...t, section_id: undefined, updated_at: nowISO } : t)),
+      }),
+    );
+  }
+
+  function handleDeleteTask(taskId: string) {
+    const original = stateRef.current.tasks.find((t) => t.id === taskId);
+    const nowISO = new Date().toISOString();
+    setSelectedTaskId(null);
+    enqueueMutation(
+      {
+        mutation_id: newID(),
+        type: 'task.delete',
+        entity_id: taskId,
+      },
+      (prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) => (t.id === taskId ? { ...t, deleted_at: nowISO, updated_at: nowISO } : t)),
+      }),
+    );
+
+    if (original) {
+      showToast(`"${original.title}" excluída`, () => {
+        const restoredId = newID();
+        const restoredAt = new Date().toISOString();
+        const restored: Task = {
+          ...original,
+          id: restoredId,
+          deleted_at: undefined,
+          created_at: restoredAt,
+          updated_at: restoredAt,
+        };
+        enqueueMutation(
+          {
+            mutation_id: newID(),
+            type: 'task.upsert',
+            entity_id: restoredId,
+            project_id: original.project_id,
+            ...(original.section_id ? { section_id: original.section_id } : {}),
+            title: original.title,
+            ...(original.due_date ? { due_date: original.due_date } : {}),
+            ...(original.due_time ? { due_time: original.due_time } : {}),
+            ...(original.recurrence ? { recurrence: original.recurrence } : {}),
+            sort_order: original.sort_order,
+          },
+          (prev) => ({ ...prev, tasks: [...prev.tasks, restored] }),
+        );
+      });
+    }
+  }
+
+  function handleDropTaskOnTask(
+    draggedId: string,
+    targetTask: Task,
+    visibleGroup: Task[],
+    position: 'before' | 'after',
+  ) {
+    if (draggedId === targetTask.id) return;
+    const dragged = stateRef.current.tasks.find((t) => t.id === draggedId && !t.deleted_at);
+    if (!dragged) return;
+
+    const groupIds = visibleGroup.map((t) => t.id);
+    const reorderedIds = computeReorderedIds(groupIds, draggedId, targetTask.id, position);
+    const nowISO = new Date().toISOString();
+    const sectionChanged =
+      activeView.kind === 'project' &&
+      dragged.project_id === targetTask.project_id &&
+      dragged.section_id !== targetTask.section_id;
+    const dueDateChanged =
+      activeView.kind === 'upcoming' &&
+      Boolean(targetTask.due_date) &&
+      dragged.due_date !== targetTask.due_date;
+
+    const orderMap = new Map<string, number>();
+    reorderedIds.forEach((id, index) => orderMap.set(id, index));
+
+    const mutations: SyncMutation[] = [];
+    for (const [id, order] of orderMap.entries()) {
+      const existing = stateRef.current.tasks.find((t) => t.id === id);
+      if (!existing) continue;
+      const isDragged = id === draggedId;
+      if (!isDragged && existing.sort_order === order) continue;
+
+      mutations.push({
+        mutation_id: newID(),
+        type: 'task.upsert',
+        entity_id: id,
+        sort_order: order,
+        ...(isDragged && sectionChanged
+          ? targetTask.section_id
+            ? { section_id: targetTask.section_id }
+            : { clear_section: true }
+          : {}),
+        ...(isDragged && dueDateChanged && targetTask.due_date ? { due_date: targetTask.due_date } : {}),
+      });
+    }
+
+    if (mutations.length === 0) return;
+
+    enqueueMutations(mutations, (prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) => {
+        const nextOrder = orderMap.get(t.id);
+        if (nextOrder === undefined) return t;
+        const isDragged = t.id === draggedId;
+        return {
+          ...t,
+          sort_order: nextOrder,
+          ...(isDragged && sectionChanged ? { section_id: targetTask.section_id } : {}),
+          ...(isDragged && dueDateChanged && targetTask.due_date ? { due_date: targetTask.due_date } : {}),
+          updated_at: nowISO,
+        };
+      }),
+    }));
+  }
+
+  function handleDropTaskOnSection(draggedId: string, projectId: string, sectionId: string | undefined) {
+    const dragged = stateRef.current.tasks.find((t) => t.id === draggedId && !t.deleted_at);
+    if (!dragged) return;
+    if (dragged.project_id === projectId && dragged.section_id === sectionId) return;
+
+    handleUpdateTask(dragged, {
+      ...(dragged.project_id !== projectId ? { project_id: projectId } : {}),
+      ...(sectionId ? { section_id: sectionId } : { clear_section: true }),
+    });
+  }
+
+  function handleDropTaskOnDay(draggedId: string, targetISO: string) {
+    const dragged = stateRef.current.tasks.find((t) => t.id === draggedId && !t.deleted_at);
+    if (!dragged || dragged.due_date === targetISO) return;
+    const prevDue = dragged.due_date;
+    handleUpdateTask(dragged, { due_date: targetISO });
+    showToast(`Reagendada para ${formatDueLabel(targetISO, undefined, today)}`, () => {
+      handleUpdateTask(dragged, prevDue ? { due_date: prevDue } : { clear_due: true });
+    });
+  }
+
+  function handleDropTaskOnSidebar(draggedId: string, target: { kind: 'today' } | { kind: 'project'; projectId: string }) {
+    const dragged = stateRef.current.tasks.find((t) => t.id === draggedId && !t.deleted_at);
+    if (!dragged) return;
+    if (target.kind === 'today') {
+      const prevDue = dragged.due_date;
+      handleUpdateTask(dragged, { due_date: today });
+      showToast(`"${dragged.title}" agendada para Hoje`, () => {
+        handleUpdateTask(dragged, prevDue ? { due_date: prevDue } : { clear_due: true });
+      });
+      return;
+    }
+    if (dragged.project_id !== target.projectId) {
+      const prevProjectId = dragged.project_id;
+      const prevSectionId = dragged.section_id;
+      const targetName = projectMap.get(target.projectId)?.name ?? 'outra lista';
+      handleUpdateTask(dragged, { project_id: target.projectId, clear_section: true });
+      showToast(`Movida para ${targetName}`, () => {
+        handleUpdateTask(dragged, {
+          project_id: prevProjectId,
+          ...(prevSectionId ? { section_id: prevSectionId } : { clear_section: true }),
+        });
+      });
+    }
+  }
+
+  function handlePointerDrop(draggedTask: Task, target: DropTarget) {
+    switch (target.kind) {
+      case 'task': {
+        const targetTask = stateRef.current.tasks.find((t) => t.id === target.taskId && !t.deleted_at);
+        if (!targetTask) return;
+        const group = visibleGroupByTaskIdRef.current.get(targetTask.id) ?? [targetTask];
+        handleDropTaskOnTask(draggedTask.id, targetTask, group, target.position);
+        return;
+      }
+      case 'section':
+        handleDropTaskOnSection(draggedTask.id, target.projectId, target.sectionId);
+        return;
+      case 'day':
+        handleDropTaskOnDay(draggedTask.id, target.date);
+        return;
+      case 'nav-today':
+        handleDropTaskOnSidebar(draggedTask.id, { kind: 'today' });
+        return;
+      case 'nav-project':
+        handleDropTaskOnSidebar(draggedTask.id, { kind: 'project', projectId: target.projectId });
+        return;
+    }
+  }
+
+  const { activeDrag, dropTarget, overlayRef, startPointerDrag, consumeJustDragged } = useTaskDrag({
+    onDrop: handlePointerDrop,
+  });
+
+  function handleCreateProject(e: FormEvent) {
+    e.preventDefault();
+    const name = newProjName.trim();
+    if (!name || !user) return;
+    const id = newID();
+    const nowISO = new Date().toISOString();
+
+    const proj: Project = {
+      id,
+      owner_user_id: user.id,
+      name,
+      visibility: newProjVis,
+      is_inbox: false,
+      color: newProjColor,
+      sort_order: projects.length,
+      created_at: nowISO,
+      updated_at: nowISO,
+    };
+
+    enqueueMutation(
+      {
+        mutation_id: newID(),
+        type: 'project.upsert',
+        entity_id: id,
+        name,
+        visibility: newProjVis,
+        color: newProjColor,
+        sort_order: projects.length,
+      },
+      (prev) => ({ ...prev, projects: [...prev.projects, proj] }),
+    );
+    setNewProjName('');
+    setNewProjectModal(false);
+    setActiveView({ kind: 'project', projectId: id });
+    setMobileListsOpen(false);
+  }
+
+  function handleCreateSection(e: FormEvent, projectId: string) {
+    e.preventDefault();
+    const name = newSectionName.trim();
+    if (!name) return;
+    const id = newID();
+    const nowISO = new Date().toISOString();
+
+    enqueueMutation(
+      {
+        mutation_id: newID(),
+        type: 'section.upsert',
+        entity_id: id,
+        project_id: projectId,
+        name,
+      },
+      (prev) => ({
+        ...prev,
+        sections: [
+          ...prev.sections,
+          { id, project_id: projectId, name, sort_order: prev.sections.length, created_at: nowISO, updated_at: nowISO },
+        ],
+      }),
+    );
+    setNewSectionName('');
+  }
+
+  async function handleCreateInvite() {
+    try {
+      const inv = await api.createInvite();
+      setInviteModal({ token: inv.token, expiresAt: inv.expires_at });
+    } catch {
+      // Ignore error
+    }
+  }
+
+  async function openSettingsModal() {
+    setPushFeedback(null);
+    setSettingsOpen(true);
+    try {
+      const [vapid, browserSub] = await Promise.all([api.getVAPIDPublicKey(), getActiveBrowserSubscription()]);
+      setPushVapidEnabled(vapid.enabled);
+      setPushVapidKey(vapid.public_key ?? '');
+      setPushSubscribed(Boolean(browserSub));
+    } catch {
+      setPushVapidEnabled(false);
+    }
+  }
+
+  async function handleEnablePush() {
+    if (!pushVapidKey) return;
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      const sub = await subscribeBrowserPush(pushVapidKey);
+      await api.subscribePush(sub);
+      setPushSubscribed(true);
+      setPushFeedback('Notificações ativadas neste aparelho!');
+    } catch (err) {
+      setPushFeedback(err instanceof Error ? err.message : 'Não foi possível ativar notificações.');
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function handleDisablePush() {
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      const endpoint = await unsubscribeBrowserPush();
+      if (endpoint) {
+        await api.unsubscribePush(endpoint);
+      }
+      setPushSubscribed(false);
+      setPushFeedback('Notificações desativadas neste aparelho.');
+    } catch (err) {
+      setPushFeedback(err instanceof Error ? err.message : 'Erro ao desativar notificações.');
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function handleSendTestPush() {
+    setPushBusy(true);
+    setPushFeedback(null);
+    try {
+      const res = await api.sendTestPush();
+      setPushFeedback(res.sent > 0 ? `Notificação de teste enviada (${res.sent}).` : 'Nenhum aparelho recebeu a notificação.');
+    } catch (err) {
+      setPushFeedback(err instanceof ApiError ? err.message : 'Falha ao enviar teste.');
+    } finally {
+      setPushBusy(false);
+    }
+  }
+
+  async function handleSelectTodoistFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    const parsed: ImportedTodoistProject[] = [];
+    for (const file of Array.from(files)) {
+      const text = await file.text();
+      const proj = parseTodoistCSV(text, file.name);
+      if (proj.tasks.length > 0 || proj.sections.length > 0) {
+        parsed.push(proj);
+      }
+    }
+    setImportPreview(parsed);
+  }
+
+  function handleConfirmTodoistImport() {
+    if (!user || importPreview.length === 0) return;
+    const nowISO = new Date().toISOString();
+    const mutations: SyncMutation[] = [];
+    const newProjects: Project[] = [];
+    const newSections: LocalState['sections'] = [];
+    const newTasks: Task[] = [];
+    let taskOrder = nextSortOrder(stateRef.current.tasks);
+
+    for (let pi = 0; pi < importPreview.length; pi++) {
+      const imp = importPreview[pi];
+      const projId = newID();
+      const color = PROJECT_COLORS[pi % PROJECT_COLORS.length].hex;
+      const sortOrder = projects.length + pi;
+
+      newProjects.push({
+        id: projId,
+        owner_user_id: user.id,
+        name: imp.name,
+        visibility: importVis,
+        is_inbox: false,
+        color,
+        sort_order: sortOrder,
+        created_at: nowISO,
+        updated_at: nowISO,
+      });
+      mutations.push({
+        mutation_id: newID(),
+        type: 'project.upsert',
+        entity_id: projId,
+        name: imp.name,
+        visibility: importVis,
+        color,
+        sort_order: sortOrder,
+      });
+
+      const secIdByName = new Map<string, string>();
+      imp.sections.forEach((secName, si) => {
+        const secId = newID();
+        secIdByName.set(secName, secId);
+        newSections.push({
+          id: secId,
+          project_id: projId,
+          name: secName,
+          sort_order: si,
+          created_at: nowISO,
+          updated_at: nowISO,
+        });
+        mutations.push({
+          mutation_id: newID(),
+          type: 'section.upsert',
+          entity_id: secId,
+          project_id: projId,
+          name: secName,
+          sort_order: si,
+        });
+      });
+
+      for (const t of imp.tasks) {
+        const taskId = newID();
+        const sectionId = t.sectionName ? secIdByName.get(t.sectionName) : undefined;
+        const order = taskOrder++;
+        newTasks.push({
+          id: taskId,
+          project_id: projId,
+          section_id: sectionId,
+          created_by_user_id: user.id,
+          title: t.title,
+          due_date: t.dueDate,
+          due_time: t.dueTime,
+          recurrence: t.recurrence,
+          sort_order: order,
+          created_at: nowISO,
+          updated_at: nowISO,
+        });
+        mutations.push({
+          mutation_id: newID(),
+          type: 'task.upsert',
+          entity_id: taskId,
+          project_id: projId,
+          ...(sectionId ? { section_id: sectionId } : {}),
+          title: t.title,
+          ...(t.dueDate ? { due_date: t.dueDate } : {}),
+          ...(t.dueTime ? { due_time: t.dueTime } : {}),
+          ...(t.recurrence ? { recurrence: t.recurrence } : {}),
+          sort_order: order,
+        });
+      }
+    }
+
+    enqueueMutations(mutations, (prev) => ({
+      ...prev,
+      projects: [...prev.projects, ...newProjects],
+      sections: [...prev.sections, ...newSections],
+      tasks: [...prev.tasks, ...newTasks],
+    }));
+
+    setImportPreview([]);
+    setImportModalOpen(false);
+    showToast(`Importadas ${newTasks.length} tarefas em ${newProjects.length} lista(s)`);
+    if (newProjects[0]) {
+      setActiveView({ kind: 'project', projectId: newProjects[0].id });
+    }
+  }
+
+  async function handleLogout() {
+    if (stateRef.current.outbox.length > 0) {
+      await runSync();
+    }
+    if (stateRef.current.outbox.length > 0) {
+      const ok = window.confirm(
+        `Ainda existem ${stateRef.current.outbox.length} alterações não sincronizadas. Sair agora vai descartar essas alterações locais. Deseja continuar?`,
+      );
+      if (!ok) return;
+    }
+    try {
+      await api.logout();
+    } catch {
+      // Ignore offline logout error
+    }
+    await clearLocalState();
+    stateRef.current = EMPTY_LOCAL_STATE;
+    setLocalState(EMPTY_LOCAL_STATE);
+    setSelectedTaskId(null);
+    setUser(null);
+  }
+
+  function cycleTheme() {
+    setThemePref((prev) => (prev === 'dark' ? 'light' : prev === 'light' ? 'system' : 'dark'));
+  }
+
+  if (booting) {
+    return (
+      <div className="auth-shell">
+        <div style={{ color: '#fff', fontSize: 15 }}>Carregando Feitin...</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return (
+      <AuthScreen
+        status={authStatus}
+        initialInviteToken={initialInviteToken}
+        onAuthenticated={(u) => {
+          saveCachedUser(u);
+          setUser(u);
+        }}
+      />
+    );
+  }
+
+  const currentProject = activeView.kind === 'project' ? projectMap.get(activeView.projectId) ?? null : null;
+  const headerTitle =
+    activeView.kind === 'today'
+      ? 'Hoje'
+      : activeView.kind === 'inbox'
+        ? 'Caixa de Entrada'
+        : activeView.kind === 'upcoming'
+          ? 'Em breve'
+          : currentProject?.name ?? 'Lista';
+
+  const headerSubtitle =
+    activeView.kind === 'today'
+      ? new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })
+      : currentProject?.visibility === 'shared'
+        ? 'Compartilhado · ao vivo'
+        : '';
+
+  visibleGroupByTaskIdRef.current = new Map();
+
+  const renderTaskCard = (task: Task, group: Task[]) => {
+    visibleGroupByTaskIdRef.current.set(task.id, group);
+    const overdue = isOverdue(task, today);
+    const dueToday = isDueToday(task, today);
+    const proj = projectMap.get(task.project_id);
+    const dueLabel = formatDueLabel(task.due_date, task.due_time, today);
+    const recLabel = formatRecurrenceLabel(task.recurrence);
+    const isDraggingThis = activeDrag?.task.id === task.id;
+    const dropPos =
+      dropTarget?.kind === 'task' && dropTarget.taskId === task.id ? dropTarget.position : undefined;
+
+    return (
+      <div
+        key={task.id}
+        data-drop-task-id={task.completed_at ? undefined : task.id}
+        draggable={false}
+        onDragStart={(e) => e.preventDefault()}
+        onPointerDown={(e) => startPointerDrag(e, task)}
+        className={`task-card ${selectedTaskId === task.id ? 'selected' : ''} ${task.completed_at ? 'completed' : ''} ${isDraggingThis ? 'dragging' : ''} ${dropPos === 'before' ? 'drag-over-before' : ''} ${dropPos === 'after' ? 'drag-over-after' : ''}`}
+        onClick={() => {
+          if (consumeJustDragged()) return;
+          setSelectedTaskId(task.id);
+        }}
+      >
+        {!task.completed_at && (
+          <span className="drag-handle" aria-hidden="true" title="Arraste para reordenar ou mover">
+            ⋮⋮
+          </span>
+        )}
+        <button
+          type="button"
+          className={`checkbox ${overdue ? 'overdue' : ''} ${task.completed_at ? 'done' : ''}`}
+          aria-label={task.completed_at ? 'Reabrir tarefa' : 'Concluir tarefa'}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleToggleComplete(task);
+          }}
+        >
+          {task.completed_at ? '✓' : ''}
+        </button>
+
+        <div className="task-main">
+          <div className="task-title">{task.title}</div>
+          {(dueLabel || recLabel) && (
+            <div className="task-meta">
+              {dueLabel && (
+                <span className={overdue ? 'meta-overdue' : dueToday ? 'meta-today' : ''}>{dueLabel}</span>
+              )}
+              {recLabel && <span>↻ {recLabel}</span>}
+            </div>
+          )}
+        </div>
+
+        {activeView.kind !== 'project' && proj && !proj.is_inbox && (
+          <span className="task-list-tag">
+            <span className="icon-dot" style={{ width: 7, height: 7, borderRadius: '50%', background: proj.color || 'var(--purple)' }} />
+            {proj.name}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  return (
+    <div className={`app-shell ${selectedTask ? 'has-drawer' : ''}`}>
+      <aside className={`sidebar ${mobileListsOpen ? 'mobile-open' : ''}`}>
+        <div className="brand-row">
+          <div className="brand-left">
+            <div className="logo-mark" style={{ width: 30, height: 30, fontSize: 15 }}>
+              ✓
+            </div>
+            <span className="brand-name">Feitin</span>
+          </div>
+          <button
+            type="button"
+            className="sync-pill"
+            onClick={() => void runSync()}
+            title="Clique para sincronizar agora"
+          >
+            <span className={`sync-dot ${!isOnline ? 'offline' : ''}`} />
+            {!isOnline
+              ? `Offline${localState.outbox.length > 0 ? ` (${localState.outbox.length})` : ''}`
+              : syncing
+                ? 'Sincronizando'
+                : localState.outbox.length > 0
+                  ? `Pendente (${localState.outbox.length})`
+                  : 'Sincronizado'}
+          </button>
+        </div>
+
+        <div className="nav-group">
+          <button
+            type="button"
+            data-drop-nav="today"
+            className={`nav-item ${activeView.kind === 'today' ? 'active' : ''} ${dropTarget?.kind === 'nav-today' ? 'drag-over' : ''}`}
+            onClick={() => {
+              setActiveView({ kind: 'today' });
+              setMobileListsOpen(false);
+            }}
+          >
+            <span className="nav-left">
+              <span className="icon-dot" style={{ background: 'var(--gold)' }} />
+              Hoje
+            </span>
+            <span className="nav-count">{todaySplit.overdue.length + todaySplit.todayTasks.length}</span>
+          </button>
+
+          <button
+            type="button"
+            data-drop-nav={inboxProject ? 'project' : undefined}
+            data-drop-project-id={inboxProject?.id}
+            className={`nav-item ${activeView.kind === 'inbox' ? 'active' : ''} ${dropTarget?.kind === 'nav-project' && inboxProject && dropTarget.projectId === inboxProject.id ? 'drag-over' : ''}`}
+            onClick={() => {
+              setActiveView({ kind: 'inbox' });
+              setMobileListsOpen(false);
+            }}
+          >
+            <span className="nav-left">
+              <span className="icon-dot" style={{ background: 'var(--cyan)' }} />
+              Caixa de Entrada
+            </span>
+            <span className="nav-count">{inboxTasks.length}</span>
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${activeView.kind === 'upcoming' ? 'active' : ''}`}
+            onClick={() => {
+              setActiveView({ kind: 'upcoming' });
+              setMobileListsOpen(false);
+            }}
+          >
+            <span className="nav-left">
+              <span className="icon-dot" style={{ background: 'var(--purple)' }} />
+              Em breve
+            </span>
+            <span className="nav-count">
+              {upcomingGroups.reduce((acc, g) => acc + g.tasks.length, 0)}
+            </span>
+          </button>
+        </div>
+
+        <div className="nav-group">
+          <div className="nav-label">Compartilhados</div>
+          {sharedProjects.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              data-drop-nav="project"
+              data-drop-project-id={p.id}
+              className={`nav-item ${activeView.kind === 'project' && activeView.projectId === p.id ? 'active' : ''} ${dropTarget?.kind === 'nav-project' && dropTarget.projectId === p.id ? 'drag-over' : ''}`}
+              onClick={() => {
+                setActiveView({ kind: 'project', projectId: p.id });
+                setMobileListsOpen(false);
+              }}
+            >
+              <span className="nav-left">
+                <span className="icon-dot" style={{ background: p.color || 'var(--mint)' }} />
+                {p.name}
+                <span className="shared-badge" title="Lista compartilhada com todos os membros">
+                  👥
+                </span>
+              </span>
+              <span className="nav-count">{countOpenTasksForProject(p.id)}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="nav-group">
+          <div className="nav-label">Pessoais</div>
+          {personalProjects.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              data-drop-nav="project"
+              data-drop-project-id={p.id}
+              className={`nav-item ${activeView.kind === 'project' && activeView.projectId === p.id ? 'active' : ''} ${dropTarget?.kind === 'nav-project' && dropTarget.projectId === p.id ? 'drag-over' : ''}`}
+              onClick={() => {
+                setActiveView({ kind: 'project', projectId: p.id });
+                setMobileListsOpen(false);
+              }}
+            >
+              <span className="nav-left">
+                <span className="icon-dot" style={{ background: p.color || 'var(--purple)' }} />
+                {p.name}
+              </span>
+              <span className="nav-count">{countOpenTasksForProject(p.id)}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="sidebar-footer">
+          <button type="button" className="new-list-btn" onClick={() => setNewProjectModal(true)}>
+            <span>+</span> Nova lista
+          </button>
+          <button type="button" className="account-bar" onClick={() => void openSettingsModal()}>
+            <span className="account-avatar" aria-hidden="true">
+              {user.display_name.slice(0, 1).toUpperCase()}
+            </span>
+            <span className="account-info">
+              <span className="account-name">{user.display_name}</span>
+              <span className="account-sub">Configurações</span>
+            </span>
+            <span className="account-gear" aria-hidden="true">
+              ⚙
+            </span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="canvas">
+        <svg className="backdrop-svg" viewBox="0 0 800 840" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0 610 Q180 510 380 570 T800 520 L800 840 L0 840 Z" fill="var(--wave-1)" />
+          <path d="M0 680 Q240 600 480 660 T800 630 L800 840 L0 840 Z" fill="var(--wave-2)" />
+        </svg>
+
+        <header className="canvas-header">
+          <div className="header-title-wrap">
+            <h1 className="header-title">{headerTitle}</h1>
+            {headerSubtitle && <span className="header-date">{headerSubtitle}</span>}
+          </div>
+          <div className="header-actions">
+            {currentProject && !currentProject.is_inbox && (
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => setEditingProject({ ...currentProject })}
+              >
+                Editar lista
+              </button>
+            )}
+            <button type="button" className="pill-btn" onClick={cycleTheme}>
+              {themePref === 'dark' ? 'Lavanda' : themePref === 'light' ? 'Ametista' : 'Auto'}
+            </button>
+          </div>
+        </header>
+
+        <div className="canvas-scroll">
+          {syncWarning && (
+            <div className="error-banner" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 0 }}>
+              <span>{syncWarning}</span>
+              <button type="button" onClick={() => setSyncWarning(null)} style={{ fontWeight: 700, marginLeft: 12 }}>
+                ✕
+              </button>
+            </div>
+          )}
+
+          <form className="quick-add-box" onSubmit={handleQuickAdd}>
+            <div className="quick-add-row">
+              <span className="qa-plus">+</span>
+              <input
+                ref={quickInputRef}
+                type="text"
+                value={quickTitle}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setQuickTitle(val);
+                  setQuickCaret(e.target.selectionStart ?? val.length);
+                  setHashMenuDismissed(false);
+                  setHashHighlightIdx(0);
+                  if (!val.trim()) setQuickIgnore({});
+                }}
+                onClick={(e) => {
+                  setQuickCaret(e.currentTarget.selectionStart ?? quickTitle.length);
+                }}
+                onKeyUp={(e) => {
+                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Enter' && e.key !== 'Escape') {
+                    setQuickCaret(e.currentTarget.selectionStart ?? quickTitle.length);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (hashSuggestions.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setHashHighlightIdx((i) => (i + 1) % hashSuggestions.length);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setHashHighlightIdx((i) => (i - 1 + hashSuggestions.length) % hashSuggestions.length);
+                  } else if (e.key === 'Tab' || e.key === 'Enter') {
+                    e.preventDefault();
+                    const picked = hashSuggestions[Math.min(hashHighlightIdx, hashSuggestions.length - 1)];
+                    if (picked) applyHashSuggestion(picked);
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault();
+                    setHashMenuDismissed(true);
+                  }
+                }}
+                placeholder={`Adicionar em ${headerTitle}... (ex: Pagar luz todo dia 10 #Casa)`}
+                aria-label="Adicionar tarefa"
+                aria-expanded={hashSuggestions.length > 0}
+                aria-autocomplete="list"
+              />
+              {quickTitle.trim() && (
+                <button type="submit" className="qa-submit">
+                  Adicionar
+                </button>
+              )}
+            </div>
+
+            {hashSuggestions.length > 0 && (
+              <div className="hash-autocomplete" role="listbox" aria-label="Sugestões de listas e seções">
+                {hashSuggestions.map((s, idx) => (
+                  <button
+                    key={s.key}
+                    type="button"
+                    role="option"
+                    aria-selected={idx === hashHighlightIdx}
+                    className={`hash-option ${idx === hashHighlightIdx ? 'active' : ''}`}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      applyHashSuggestion(s);
+                    }}
+                  >
+                    <span className="icon-dot" style={{ background: s.projectColor }} />
+                    <span className="hash-option-label">
+                      <strong>{s.projectName}</strong>
+                      {s.sectionName && <span className="hash-option-sec"> / {s.sectionName}</span>}
+                    </span>
+                    {s.isShared && <span className="shared-badge">👥</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {quickTitle.trim() && (parsedQuickAdd.dueDate || parsedQuickAdd.recurrence || parsedQuickAdd.projectName) && (
+              <div className="qa-chips">
+                {parsedQuickAdd.dueDate && (
+                  <span className="qa-chip qa-chip-date">
+                    📅 {formatDueLabel(parsedQuickAdd.dueDate, parsedQuickAdd.dueTime, today)}
+                    <button
+                      type="button"
+                      className="qa-chip-dismiss"
+                      aria-label="Ignorar data"
+                      onClick={() => setQuickIgnore((prev) => ({ ...prev, date: true }))}
+                    >
+                      ×
+                    </button>
+                  </span>
+                )}
+                {parsedQuickAdd.recurrence && (
+                  <span className="qa-chip qa-chip-rec">
+                    ↻ {formatRecurrenceLabel(parsedQuickAdd.recurrence)}
+                    <button
+                      type="button"
+                      className="qa-chip-dismiss"
+                      aria-label="Ignorar recorrência"
+                      onClick={() => setQuickIgnore((prev) => ({ ...prev, recurrence: true }))}
+                    >
+                      ×
+                    </button>
+                  </span>
+                )}
+                {parsedQuickAdd.projectName && (
+                  <span className="qa-chip qa-chip-proj">
+                    #{parsedQuickAdd.projectName}
+                    {parsedQuickAdd.sectionName ? `/${parsedQuickAdd.sectionName}` : ''}
+                    <button
+                      type="button"
+                      className="qa-chip-dismiss"
+                      aria-label="Ignorar lista"
+                      onClick={() => setQuickIgnore((prev) => ({ ...prev, project: true }))}
+                    >
+                      ×
+                    </button>
+                  </span>
+                )}
+              </div>
+            )}
+          </form>
+
+          {activeView.kind === 'today' && (
+            <>
+              {todaySplit.overdue.length > 0 && (
+                <section>
+                  <div className="section-head">
+                    <span className="section-title overdue">Atrasadas · {todaySplit.overdue.length}</span>
+                    <button type="button" className="reschedule-all" onClick={handleRescheduleOverdueToToday}>
+                      Reagendar para hoje
+                    </button>
+                  </div>
+                  <div className="card-stack">
+                    {todaySplit.overdue.map((t) => renderTaskCard(t, todaySplit.overdue))}
+                  </div>
+                </section>
+              )}
+
+              <section>
+                <div className="section-head">
+                  <span className="section-title">Hoje · {todaySplit.todayTasks.length}</span>
+                </div>
+                {todaySplit.todayTasks.length === 0 ? (
+                  <div className="empty-state">Tudo feitin por hoje!</div>
+                ) : (
+                  <div className="card-stack">
+                    {todaySplit.todayTasks.map((t) => renderTaskCard(t, todaySplit.todayTasks))}
+                  </div>
+                )}
+              </section>
+
+              {todaySplit.completedToday.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    className="completed-pill"
+                    onClick={() => setShowCompleted((v) => !v)}
+                  >
+                    ✓ {showCompleted ? 'Ocultar' : 'Mostrar'} {todaySplit.completedToday.length} concluídas hoje
+                  </button>
+                  {showCompleted && (
+                    <div className="card-stack">
+                      {todaySplit.completedToday.map((t) => renderTaskCard(t, todaySplit.completedToday))}
+                    </div>
+                  )}
+                </>
+              )}
+            </>
+          )}
+
+          {activeView.kind === 'inbox' && (() => {
+            const inboxCompleted = inboxProject
+              ? sortTasks(
+                  activeTasks(localState.tasks).filter((t) => t.project_id === inboxProject.id && Boolean(t.completed_at)),
+                )
+              : [];
+            return (
+              <>
+                <section>
+                  {inboxTasks.length === 0 ? (
+                    <div className="empty-state">Caixa de Entrada limpa.</div>
+                  ) : (
+                    <div className="card-stack">{inboxTasks.map((t) => renderTaskCard(t, inboxTasks))}</div>
+                  )}
+                </section>
+                {inboxCompleted.length > 0 && (
+                  <>
+                    <button type="button" className="completed-pill" onClick={() => setShowCompleted((v) => !v)}>
+                      ✓ {showCompleted ? 'Ocultar' : 'Mostrar'} {inboxCompleted.length} concluídas
+                    </button>
+                    {showCompleted && (
+                      <div className="card-stack">{inboxCompleted.map((t) => renderTaskCard(t, inboxCompleted))}</div>
+                    )}
+                  </>
+                )}
+              </>
+            );
+          })()}
+
+          {activeView.kind === 'upcoming' && (
+            <>
+              {upcomingGroups.length === 0 ? (
+                <div className="empty-state">Nenhuma tarefa agendada nos próximos dias.</div>
+              ) : (
+                upcomingGroups.map((group) => (
+                  <section
+                    key={group.date}
+                    data-drop-day={group.date}
+                    className={`drop-zone ${dropTarget?.kind === 'day' && dropTarget.date === group.date ? 'drag-over' : ''}`}
+                  >
+                    <div className="section-head">
+                      <span className="section-title">{formatDueLabel(group.date, undefined, today)}</span>
+                    </div>
+                    <div className="card-stack">{group.tasks.map((t) => renderTaskCard(t, group.tasks))}</div>
+                  </section>
+                ))
+              )}
+            </>
+          )}
+
+          {activeView.kind === 'project' && currentProject && (() => {
+            const projTasks = sortTasks(
+              activeTasks(localState.tasks).filter((t) => t.project_id === currentProject.id && !t.completed_at),
+            );
+            const projCompleted = sortTasks(
+              activeTasks(localState.tasks).filter((t) => t.project_id === currentProject.id && Boolean(t.completed_at)),
+            );
+            const sections = activeSectionsForProject(localState.sections, currentProject.id);
+            const unsectioned = projTasks.filter((t) => !t.section_id);
+
+            return (
+              <>
+                <section
+                  data-drop-section="__none__"
+                  data-drop-project-id={currentProject.id}
+                  className={`drop-zone ${dropTarget?.kind === 'section' && dropTarget.projectId === currentProject.id && !dropTarget.sectionId ? 'drag-over' : ''}`}
+                >
+                  {unsectioned.length > 0 ? (
+                    <div className="card-stack">{unsectioned.map((t) => renderTaskCard(t, unsectioned))}</div>
+                  ) : (
+                    activeDrag && sections.length > 0 && (
+                      <div className="section-empty-drop">Solte aqui para remover da seção</div>
+                    )
+                  )}
+                </section>
+                {sections.map((sec) => {
+                  const secTasks = projTasks.filter((t) => t.section_id === sec.id);
+                  const isCollapsed = Boolean(collapsedSections[sec.id]);
+                  return (
+                    <section
+                      key={sec.id}
+                      data-drop-section={sec.id}
+                      data-drop-project-id={currentProject.id}
+                      className={`drop-zone ${dropTarget?.kind === 'section' && dropTarget.sectionId === sec.id ? 'drag-over' : ''}`}
+                    >
+                      <div className="section-head">
+                        <button
+                          type="button"
+                          className="section-toggle"
+                          onClick={() =>
+                            setCollapsedSections((prev) => ({ ...prev, [sec.id]: !prev[sec.id] }))
+                          }
+                        >
+                          <span className="section-chevron">{isCollapsed ? '▸' : '▾'}</span>
+                          <span className="section-title">
+                            {sec.name} · {secTasks.length}
+                          </span>
+                        </button>
+                        <div className="section-actions">
+                          <button
+                            type="button"
+                            className="section-mini-btn"
+                            onClick={() => {
+                              setCollapsedSections((prev) => ({ ...prev, [sec.id]: false }));
+                              setInlineSecAddId(sec.id);
+                              setInlineSecTitle('');
+                            }}
+                          >
+                            + Tarefa
+                          </button>
+                          <button
+                            type="button"
+                            className="section-mini-btn danger"
+                            onClick={() => handleDeleteSection(sec.id, sec.name)}
+                            title="Excluir seção"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+
+                      {!isCollapsed && (
+                        <>
+                          {secTasks.length === 0 && inlineSecAddId !== sec.id ? (
+                            <div className="section-empty-drop">Arraste tarefas para esta seção</div>
+                          ) : (
+                            <div className="card-stack">{secTasks.map((t) => renderTaskCard(t, secTasks))}</div>
+                          )}
+
+                          {inlineSecAddId === sec.id && (
+                            <form
+                              className="inline-sec-form"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                if (!inlineSecTitle.trim()) return;
+                                createTaskFromQuickText(inlineSecTitle, sec.id);
+                                setInlineSecTitle('');
+                                setInlineSecAddId(null);
+                              }}
+                            >
+                              <input
+                                type="text"
+                                autoFocus
+                                value={inlineSecTitle}
+                                onChange={(e) => setInlineSecTitle(e.target.value)}
+                                placeholder={`Nova tarefa em ${sec.name}...`}
+                              />
+                              <button type="submit" className="qa-submit">
+                                Salvar
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-secondary"
+                                onClick={() => setInlineSecAddId(null)}
+                              >
+                                Cancelar
+                              </button>
+                            </form>
+                          )}
+                        </>
+                      )}
+                    </section>
+                  );
+                })}
+                {projTasks.length === 0 && sections.length === 0 && projCompleted.length === 0 && (
+                  <div className="empty-state">Lista vazia. Adicione a primeira tarefa acima.</div>
+                )}
+
+                {projCompleted.length > 0 && (
+                  <>
+                    <button type="button" className="completed-pill" onClick={() => setShowCompleted((v) => !v)}>
+                      ✓ {showCompleted ? 'Ocultar' : 'Mostrar'} {projCompleted.length} concluídas
+                    </button>
+                    {showCompleted && (
+                      <div className="card-stack">{projCompleted.map((t) => renderTaskCard(t, projCompleted))}</div>
+                    )}
+                  </>
+                )}
+
+                <form
+                  onSubmit={(e) => handleCreateSection(e, currentProject.id)}
+                  style={{ display: 'flex', gap: 8, marginTop: 8 }}
+                >
+                  <input
+                    type="text"
+                    value={newSectionName}
+                    onChange={(e) => setNewSectionName(e.target.value)}
+                    placeholder="+ Nova seção (ex: Hortifrúti, Despensa)"
+                    style={{
+                      background: 'var(--bg-header)',
+                      border: '1px solid rgba(255,255,255,0.18)',
+                      borderRadius: 9,
+                      padding: '8px 12px',
+                      color: '#fff',
+                      fontSize: 13,
+                      flex: 1,
+                    }}
+                  />
+                  {newSectionName.trim() && (
+                    <button type="submit" className="qa-submit">
+                      Criar seção
+                    </button>
+                  )}
+                </form>
+              </>
+            );
+          })()}
+        </div>
+      </main>
+
+      {selectedTask && (
+        <TaskDrawer
+          task={selectedTask}
+          projects={projects}
+          sections={localState.sections}
+          onClose={() => setSelectedTaskId(null)}
+          onUpdate={(patch) => handleUpdateTask(selectedTask, patch)}
+          onDelete={() => handleDeleteTask(selectedTask.id)}
+        />
+      )}
+
+      <nav className="mobile-tabbar" aria-label="Navegação principal">
+        <button
+          type="button"
+          className={`mobile-tab ${!mobileListsOpen && activeView.kind === 'today' ? 'active' : ''}`}
+          onClick={() => {
+            setMobileListsOpen(false);
+            setActiveView({ kind: 'today' });
+          }}
+        >
+          <span>☀</span>
+          Hoje
+        </button>
+        <button
+          type="button"
+          className={`mobile-tab ${!mobileListsOpen && activeView.kind === 'upcoming' ? 'active' : ''}`}
+          onClick={() => {
+            setMobileListsOpen(false);
+            setActiveView({ kind: 'upcoming' });
+          }}
+        >
+          <span>▦</span>
+          Em breve
+        </button>
+        <button
+          type="button"
+          className={`mobile-tab ${mobileListsOpen || activeView.kind === 'project' || activeView.kind === 'inbox' ? 'active' : ''}`}
+          onClick={() => setMobileListsOpen((v) => !v)}
+        >
+          <span>☰</span>
+          Listas
+        </button>
+      </nav>
+
+      {newProjectModal && (
+        <div className="modal-backdrop" onClick={() => setNewProjectModal(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <h2>Nova lista</h2>
+            <form onSubmit={handleCreateProject}>
+              <div className="form-field">
+                <label htmlFor="proj-name">Nome</label>
+                <input
+                  id="proj-name"
+                  type="text"
+                  required
+                  autoFocus
+                  value={newProjName}
+                  onChange={(e) => setNewProjName(e.target.value)}
+                  placeholder="Ex: Mercado, Casa, Trabalho"
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="proj-vis">Visibilidade</label>
+                <select
+                  id="proj-vis"
+                  value={newProjVis}
+                  onChange={(e) => setNewProjVis(e.target.value as ProjectVisibility)}
+                >
+                  <option value="shared">Compartilhada (todos os membros)</option>
+                  <option value="personal">Pessoal (só eu)</option>
+                </select>
+              </div>
+              <div className="form-field">
+                <label>Cor</label>
+                <div className="color-swatch-grid" role="radiogroup" aria-label="Cor da lista">
+                  {PROJECT_COLORS.map((c) => (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      role="radio"
+                      aria-checked={newProjColor === c.hex}
+                      className={`color-swatch-btn ${newProjColor === c.hex ? 'selected' : ''}`}
+                      onClick={() => setNewProjColor(c.hex)}
+                    >
+                      <span className="color-swatch-dot" style={{ background: c.hex }} />
+                      <span>{c.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="modal-actions">
+                <button type="button" className="btn-secondary" onClick={() => setNewProjectModal(false)}>
+                  Cancelar
+                </button>
+                <button type="submit" className="btn-primary" style={{ width: 'auto', marginTop: 0 }}>
+                  Criar lista
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {activeDrag && (
+        <div
+          ref={overlayRef}
+          className="drag-overlay-card"
+          style={{ width: activeDrag.width }}
+        >
+          <span className="drag-handle" aria-hidden="true">
+            ⋮⋮
+          </span>
+          <span className="checkbox" aria-hidden="true" />
+          <div className="task-main">
+            <div className="task-title">{activeDrag.task.title}</div>
+            {activeDrag.task.due_date && (
+              <div className="task-meta">
+                <span>{formatDueLabel(activeDrag.task.due_date, activeDrag.task.due_time, today)}</span>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className="undo-toast" role="status" aria-live="polite">
+          <span>{toast.message}</span>
+          {toast.onUndo && (
+            <button
+              type="button"
+              className="undo-toast-btn"
+              onClick={() => {
+                const fn = toast.onUndo;
+                setToast(null);
+                fn?.();
+              }}
+            >
+              Desfazer
+            </button>
+          )}
+        </div>
+      )}
+
+      {editingProject && (
+        <div className="modal-backdrop" onClick={() => setEditingProject(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <h2>Editar lista</h2>
+            <form onSubmit={handleSaveProjectEdit}>
+              <div className="form-field">
+                <label htmlFor="edit-proj-name">Nome</label>
+                <input
+                  id="edit-proj-name"
+                  type="text"
+                  required
+                  autoFocus
+                  value={editingProject.name}
+                  onChange={(e) => setEditingProject({ ...editingProject, name: e.target.value })}
+                />
+              </div>
+              <div className="form-field">
+                <label htmlFor="edit-proj-vis">Visibilidade</label>
+                <select
+                  id="edit-proj-vis"
+                  value={editingProject.visibility}
+                  onChange={(e) =>
+                    setEditingProject({ ...editingProject, visibility: e.target.value as ProjectVisibility })
+                  }
+                >
+                  <option value="shared">Compartilhada (todos os membros)</option>
+                  <option value="personal">Pessoal (só eu)</option>
+                </select>
+              </div>
+              <div className="form-field">
+                <label>Cor</label>
+                <div className="color-swatch-grid" role="radiogroup" aria-label="Cor da lista">
+                  {PROJECT_COLORS.map((c) => (
+                    <button
+                      key={c.hex}
+                      type="button"
+                      role="radio"
+                      aria-checked={editingProject.color === c.hex}
+                      className={`color-swatch-btn ${editingProject.color === c.hex ? 'selected' : ''}`}
+                      onClick={() => setEditingProject({ ...editingProject, color: c.hex })}
+                    >
+                      <span className="color-swatch-dot" style={{ background: c.hex }} />
+                      <span>{c.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="modal-actions" style={{ justifyContent: 'space-between' }}>
+                <button
+                  type="button"
+                  className="danger-btn"
+                  onClick={() => handleDeleteProject(editingProject)}
+                >
+                  Excluir lista
+                </button>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button type="button" className="btn-secondary" onClick={() => setEditingProject(null)}>
+                    Cancelar
+                  </button>
+                  <button type="submit" className="btn-primary" style={{ width: 'auto', marginTop: 0 }}>
+                    Salvar
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {settingsOpen && (() => {
+        const support = getPushSupportInfo();
+        return (
+          <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
+            <div className="modal-card settings-modal" onClick={(e) => e.stopPropagation()}>
+              <h2>Configurações</h2>
+
+              <div className="settings-section">
+                <div className="settings-heading">Aparência & Som</div>
+                <div className="settings-row">
+                  <span>Tema</span>
+                  <div className="segmented">
+                    {(['dark', 'light', 'system'] as ThemePreference[]).map((pref) => (
+                      <button
+                        key={pref}
+                        type="button"
+                        className={`seg-btn ${themePref === pref ? 'active' : ''}`}
+                        onClick={() => setThemePref(pref)}
+                      >
+                        {pref === 'dark' ? 'Lavanda' : pref === 'light' ? 'Ametista' : 'Sistema'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="settings-row">
+                  <span>Som ao concluir tarefa</span>
+                  <button
+                    type="button"
+                    className={`seg-btn ${soundEnabled ? 'active' : ''}`}
+                    onClick={() => setSoundEnabled((v) => !v)}
+                  >
+                    {soundEnabled ? 'Ligado' : 'Mudo'}
+                  </button>
+                </div>
+              </div>
+
+              <div className="settings-section">
+                <div className="settings-heading">Notificações Web Push</div>
+                {support.needsIOSInstall ? (
+                  <p className="auth-sub" style={{ marginBottom: 0 }}>
+                    No iPhone, abra o Feitin no Safari, toque em <strong>Compartilhar → Adicionar à Tela de Início</strong> e abra pelo ícone instalado para ativar notificações.
+                  </p>
+                ) : !support.supported ? (
+                  <p className="auth-sub" style={{ marginBottom: 0 }}>
+                    Este navegador não suporta Web Push (requer HTTPS ou localhost).
+                  </p>
+                ) : !pushVapidEnabled ? (
+                  <p className="auth-sub" style={{ marginBottom: 0 }}>
+                    Chaves VAPID não configuradas no servidor. Gere com <code>feitin gen-vapid</code> e adicione ao <code>.env</code>.
+                  </p>
+                ) : (
+                  <div className="settings-row">
+                    <span>Status: <strong>{pushSubscribed ? 'Ativado' : 'Desativado'}</strong></span>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      {!pushSubscribed ? (
+                        <button
+                          type="button"
+                          className="seg-btn active"
+                          disabled={pushBusy}
+                          onClick={() => void handleEnablePush()}
+                        >
+                          Ativar
+                        </button>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="seg-btn active"
+                            disabled={pushBusy}
+                            onClick={() => void handleSendTestPush()}
+                          >
+                            Testar
+                          </button>
+                          <button
+                            type="button"
+                            className="seg-btn"
+                            disabled={pushBusy}
+                            onClick={() => void handleDisablePush()}
+                          >
+                            Desativar
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {pushFeedback && <p className="auth-sub" style={{ marginTop: 8, marginBottom: 0, color: 'var(--cyan)' }}>{pushFeedback}</p>}
+              </div>
+
+              <div className="settings-section">
+                <div className="settings-heading">Dados & Conta</div>
+                <div className="settings-actions">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      setImportPreview([]);
+                      setImportModalOpen(true);
+                    }}
+                  >
+                    Importar do Todoist (CSV)
+                  </button>
+                  {user.role === 'admin' && (
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      onClick={() => {
+                        setSettingsOpen(false);
+                        void handleCreateInvite();
+                      }}
+                    >
+                      Gerar link de convite
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-secondary danger-outline"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      void handleLogout();
+                    }}
+                  >
+                    Sair da conta ({user.email})
+                  </button>
+                </div>
+              </div>
+
+              <div className="modal-actions">
+                <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(false)}>
+                  Fechar
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {importModalOpen && (
+        <div className="modal-backdrop" onClick={() => setImportModalOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <h2>Importar do Todoist (CSV)</h2>
+            <p className="auth-sub">
+              No Todoist, abra um projeto e clique em <strong>Exportar como modelo → CSV</strong>. Você pode selecionar um ou vários arquivos <code>.csv</code> de uma vez.
+            </p>
+            <div className="form-field">
+              <label htmlFor="todoist-csv-files">Arquivos CSV</label>
+              <input
+                id="todoist-csv-files"
+                type="file"
+                accept=".csv,text/csv"
+                multiple
+                onChange={(e) => void handleSelectTodoistFiles(e.target.files)}
+              />
+            </div>
+            <div className="form-field">
+              <label htmlFor="import-vis">Visibilidade das listas importadas</label>
+              <select
+                id="import-vis"
+                value={importVis}
+                onChange={(e) => setImportVis(e.target.value as ProjectVisibility)}
+              >
+                <option value="personal">Pessoal (só eu)</option>
+                <option value="shared">Compartilhada (todos os membros)</option>
+              </select>
+            </div>
+            {importPreview.length > 0 && (
+              <div className="invite-box" style={{ fontFamily: 'inherit' }}>
+                {importPreview.map((p) => (
+                  <div key={p.name}>
+                    <strong>{p.name}</strong>: {p.tasks.length} tarefas, {p.sections.length} seções
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="modal-actions">
+              <button type="button" className="btn-secondary" onClick={() => setImportModalOpen(false)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ width: 'auto', marginTop: 0 }}
+                disabled={importPreview.length === 0}
+                onClick={handleConfirmTodoistImport}
+              >
+                Importar ({importPreview.reduce((acc, p) => acc + p.tasks.length, 0)})
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {inviteModal && (
+        <div className="modal-backdrop" onClick={() => setInviteModal(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <h2>Link de convite (uso único)</h2>
+            <p className="auth-sub">Envie este link para convidar outra pessoa para esta instância:</p>
+            <div className="invite-box">
+              {`${window.location.origin}/?invite=${encodeURIComponent(inviteModal.token)}`}
+            </div>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() =>
+                  void navigator.clipboard?.writeText(
+                    `${window.location.origin}/?invite=${encodeURIComponent(inviteModal.token)}`,
+                  )
+                }
+              >
+                Copiar link
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ width: 'auto', marginTop: 0 }}
+                onClick={() => setInviteModal(null)}
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

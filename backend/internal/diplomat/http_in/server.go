@@ -1,0 +1,420 @@
+package httpin
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/squiter/feitin/backend/internal/components"
+	"github.com/squiter/feitin/backend/internal/controllers"
+	domainerrors "github.com/squiter/feitin/backend/internal/errors"
+	"github.com/squiter/feitin/backend/internal/logic"
+	"github.com/squiter/feitin/backend/internal/models"
+)
+
+const (
+	SessionCookieName = "feitin_session"
+	maxJSONBodyBytes  = 64 * 1024
+)
+
+// RateLimiter checks whether an incoming auth request is within its configured quota.
+type RateLimiter interface {
+	Allow(key string) bool
+}
+
+// ServerOptions configures HTTP boundary security and routing.
+type ServerOptions struct {
+	PublicURL   string
+	SessionTTL  time.Duration
+	WebDistDir  string
+	AuthDeps    controllers.AuthDeps
+	TaskDeps     controllers.TaskDeps
+	SyncDeps     controllers.SyncDeps
+	ReminderDeps controllers.ReminderDeps
+	SyncBroker   *components.SyncBroker
+	RateLimiter RateLimiter
+	Logger      *slog.Logger
+}
+
+// Server is the HTTP diplomat adapter exposing Feitin's REST API.
+type Server struct {
+	opts ServerOptions
+	mux  *http.ServeMux
+}
+
+type contextKey string
+
+const userContextKey contextKey = "authenticated_user"
+
+// NewServer builds the HTTP handler tree with security headers and CSRF origin protection.
+func NewServer(opts ServerOptions) *Server {
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
+	}
+	s := &Server{
+		opts: opts,
+		mux:  http.NewServeMux(),
+	}
+
+	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+	s.mux.HandleFunc("GET /api/v1/auth/status", s.handleAuthStatus)
+	s.mux.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
+	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
+	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
+	s.mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleMe))
+	s.mux.HandleFunc("POST /api/v1/auth/invites", s.requireAuth(s.handleCreateInvite))
+
+	if opts.TaskDeps.Store != nil {
+		s.registerTaskRoutes()
+	}
+	if opts.SyncDeps.SyncStore != nil {
+		s.registerSyncRoutes()
+	}
+	if opts.ReminderDeps.Store != nil {
+		s.registerReminderRoutes()
+	}
+	if strings.TrimSpace(opts.WebDistDir) != "" {
+		s.mux.Handle("/", spaFileHandler(opts.WebDistDir))
+	}
+
+	return s
+}
+
+func spaFileHandler(distDir string) http.Handler {
+	cleanDir := filepath.Clean(distDir)
+	fileServer := http.FileServer(http.Dir(cleanDir))
+	indexPath := filepath.Join(cleanDir, "index.html")
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			http.NotFound(w, r)
+			return
+		}
+		rel := strings.TrimPrefix(filepath.Clean(r.URL.Path), "/")
+		if rel != "" && rel != "." {
+			candidate := filepath.Join(cleanDir, rel)
+			if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+				fileServer.ServeHTTP(w, r)
+				return
+			}
+		}
+		http.ServeFile(w, r, indexPath)
+	})
+}
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "same-origin")
+
+	if isStateChangingMethod(r.Method) {
+		if !logic.IsOriginAllowed(r.Header.Get("Origin"), s.opts.PublicURL) {
+			writeError(w, domainerrors.Wrap(domainerrors.ErrForbidden, "invalid request origin"), s.opts.Logger)
+			return
+		}
+	}
+
+	s.mux.ServeHTTP(w, r)
+}
+
+type userWire struct {
+	ID          string `json:"id"`
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name"`
+	Role        string `json:"role"`
+	CreatedAt   string `json:"created_at"`
+}
+
+type authResponseWire struct {
+	User userWire `json:"user"`
+}
+
+type authStatusWire struct {
+	NeedsBootstrap   bool   `json:"needs_bootstrap"`
+	RegistrationMode string `json:"registration_mode"`
+}
+
+type registerRequestWire struct {
+	Email       string  `json:"email"`
+	DisplayName string  `json:"display_name"`
+	Password    string  `json:"password"`
+	InviteToken *string `json:"invite_token,omitempty"`
+}
+
+type loginRequestWire struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
+}
+
+type inviteResponseWire struct {
+	ID        string `json:"id"`
+	Token     string `json:"token"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+type errorWire struct {
+	Error string `json:"error"`
+}
+
+func (s *Server) handleHealthz(w http.ResponseWriter, r *http.Request) {
+	if err := controllers.CheckHealth(r.Context(), s.opts.AuthDeps); err != nil {
+		s.opts.Logger.Error("healthz check failed", "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (s *Server) handleAuthStatus(w http.ResponseWriter, r *http.Request) {
+	status, err := controllers.GetRegistrationStatus(r.Context(), s.opts.AuthDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	writeJSON(w, http.StatusOK, authStatusWire{
+		NeedsBootstrap:   status.NeedsBootstrap,
+		RegistrationMode: string(status.RegistrationMode),
+	})
+}
+
+func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
+	if !s.allowRateLimit("register:ip:" + clientIP(r)) {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrRateLimited, "too many attempts, try again later"), s.opts.Logger)
+		return
+	}
+
+	var req registerRequestWire
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+
+	result, err := controllers.Register(r.Context(), models.RegisterInput{
+		Email:            req.Email,
+		DisplayName:      req.DisplayName,
+		Password:         req.Password,
+		MaybeInviteToken: req.InviteToken,
+	}, s.opts.AuthDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+
+	s.setSessionCookie(w, result.RawToken)
+	writeJSON(w, http.StatusCreated, authResponseWire{User: userModelToWire(result.User)})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
+	if !s.allowRateLimit("login:ip:" + clientIP(r)) {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrRateLimited, "too many attempts, try again later"), s.opts.Logger)
+		return
+	}
+
+	var req loginRequestWire
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+
+	if emailKey := strings.ToLower(strings.TrimSpace(req.Email)); emailKey != "" {
+		if !s.allowRateLimit("login:email:" + emailKey) {
+			writeError(w, domainerrors.Wrap(domainerrors.ErrRateLimited, "too many attempts, try again later"), s.opts.Logger)
+			return
+		}
+	}
+
+	result, err := controllers.Login(r.Context(), models.LoginInput{
+		Email:    req.Email,
+		Password: req.Password,
+	}, s.opts.AuthDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+
+	s.setSessionCookie(w, result.RawToken)
+	writeJSON(w, http.StatusOK, authResponseWire{User: userModelToWire(result.User)})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if cookie, err := r.Cookie(SessionCookieName); err == nil {
+		if err := controllers.Logout(r.Context(), cookie.Value, s.opts.AuthDeps); err != nil {
+			writeError(w, err, s.opts.Logger)
+			return
+		}
+	}
+	s.clearSessionCookie(w)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
+	user, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	writeJSON(w, http.StatusOK, authResponseWire{User: userModelToWire(user)})
+}
+
+func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+
+	created, err := controllers.CreateInvite(r.Context(), actor, s.opts.AuthDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+
+	writeJSON(w, http.StatusCreated, inviteResponseWire{
+		ID:        created.Invite.ID,
+		Token:     created.RawToken,
+		ExpiresAt: created.Invite.ExpiresAt.UTC().Format(time.RFC3339),
+	})
+}
+
+func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		cookie, err := r.Cookie(SessionCookieName)
+		if err != nil {
+			writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+			return
+		}
+
+		user, err := controllers.AuthenticateSession(r.Context(), cookie.Value, s.opts.AuthDeps)
+		if err != nil {
+			writeError(w, err, s.opts.Logger)
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), userContextKey, user)
+		next(w, r.WithContext(ctx))
+	}
+}
+
+func userFromContext(ctx context.Context) (models.User, bool) {
+	user, ok := ctx.Value(userContextKey).(models.User)
+	return user, ok
+}
+
+func (s *Server) setSessionCookie(w http.ResponseWriter, rawToken string) {
+	maxAge := int(s.opts.SessionTTL.Seconds())
+	if maxAge <= 0 {
+		maxAge = int((30 * 24 * time.Hour).Seconds())
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    rawToken,
+		Path:     "/",
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   logic.IsHTTPSURL(s.opts.PublicURL),
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Server) clearSessionCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     SessionCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		Secure:   logic.IsHTTPSURL(s.opts.PublicURL),
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
+func (s *Server) allowRateLimit(key string) bool {
+	if s.opts.RateLimiter == nil {
+		return true
+	}
+	return s.opts.RateLimiter.Allow(key)
+}
+
+func userModelToWire(user models.User) userWire {
+	return userWire{
+		ID:          user.ID,
+		Email:       user.Email,
+		DisplayName: user.DisplayName,
+		Role:        string(user.Role),
+		CreatedAt:   user.CreatedAt.UTC().Format(time.RFC3339),
+	}
+}
+
+func decodeJSONBody(r *http.Request, dst any) error {
+	limited := io.LimitReader(r.Body, maxJSONBodyBytes+1)
+	dec := json.NewDecoder(limited)
+	dec.DisallowUnknownFields()
+
+	if err := dec.Decode(dst); err != nil {
+		return domainerrors.Wrap(domainerrors.ErrInvalidInput, "invalid JSON request body")
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return domainerrors.Wrap(domainerrors.ErrInvalidInput, "request body must contain a single JSON object")
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, status int, payload any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(payload)
+}
+
+// Central domain error -> HTTP status mapping (central-error-mapping).
+func writeError(w http.ResponseWriter, err error, logger *slog.Logger) {
+	status, fallback := mapDomainError(err)
+	if status == http.StatusInternalServerError && logger != nil {
+		logger.Error("unhandled server error", "error", err)
+	}
+	writeJSON(w, status, errorWire{Error: domainerrors.PublicMessage(err, fallback)})
+}
+
+func mapDomainError(err error) (int, string) {
+	switch {
+	case errors.Is(err, domainerrors.ErrInvalidInput):
+		return http.StatusBadRequest, "invalid request"
+	case errors.Is(err, domainerrors.ErrUnauthorized):
+		return http.StatusUnauthorized, "unauthorized"
+	case errors.Is(err, domainerrors.ErrForbidden):
+		return http.StatusForbidden, "forbidden"
+	case errors.Is(err, domainerrors.ErrNotFound):
+		return http.StatusNotFound, "not found"
+	case errors.Is(err, domainerrors.ErrConflict):
+		return http.StatusConflict, "conflict"
+	case errors.Is(err, domainerrors.ErrRateLimited):
+		return http.StatusTooManyRequests, "too many requests"
+	default:
+		return http.StatusInternalServerError, "internal server error"
+	}
+}
+
+func isStateChangingMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	default:
+		return false
+	}
+}
+
+func clientIP(r *http.Request) string {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+	if err == nil && host != "" {
+		return host
+	}
+	return strings.TrimSpace(r.RemoteAddr)
+}

@@ -1,0 +1,141 @@
+package models
+
+import "time"
+
+// ProjectVisibility defines whether a project is private to its owner or shared with the household.
+type ProjectVisibility string
+
+const (
+	ProjectVisibilityPersonal ProjectVisibility = "personal"
+	ProjectVisibilityShared   ProjectVisibility = "shared"
+)
+
+// RecurrenceMode defines whether the next due date is anchored to the scheduled date or completion date.
+type RecurrenceMode string
+
+const (
+	RecurrenceModeFixed           RecurrenceMode = "fixed"
+	RecurrenceModeAfterCompletion RecurrenceMode = "after_completion"
+)
+
+// RecurrenceUnit defines the calendar unit for a repeating task.
+type RecurrenceUnit string
+
+const (
+	RecurrenceUnitDay   RecurrenceUnit = "day"
+	RecurrenceUnitWeek  RecurrenceUnit = "week"
+	RecurrenceUnitMonth RecurrenceUnit = "month"
+	RecurrenceUnitYear  RecurrenceUnit = "year"
+)
+
+// RecurrenceRule describes how a task repeats upon completion.
+type RecurrenceRule struct {
+	Mode            RecurrenceMode
+	Unit            RecurrenceUnit
+	Interval        int
+	MaybeDayOfMonth *int
+	Weekdays        []time.Weekday
+}
+
+// Project groups related tasks and defines visibility (personal vs. shared).
+type Project struct {
+	ID             string
+	OwnerUserID    string
+	Name           string
+	Visibility     ProjectVisibility
+	IsInbox        bool
+	Color          string
+	SortOrder      int
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	MaybeDeletedAt *time.Time
+}
+
+// Section is a collapsible grouping of tasks inside a Project.
+type Section struct {
+	ID             string
+	ProjectID      string
+	Name           string
+	SortOrder      int
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	MaybeDeletedAt *time.Time
+}
+
+// Task is the core actionable item in Feitin.
+type Task struct {
+	ID               string
+	ProjectID        string
+	MaybeSectionID   *string
+	CreatedByUserID  string
+	Title            string
+	MaybeDueDate     *string // YYYY-MM-DD in user calendar date
+	MaybeDueTime     *string // HH:MM (24h), valid only when MaybeDueDate is set
+	MaybeRecurrence  *RecurrenceRule
+	MaybeCompletedAt *time.Time
+	SortOrder        int
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	MaybeDeletedAt   *time.Time
+}
+
+// CreateProjectInput carries fields for creating a project.
+type CreateProjectInput struct {
+	Name       string
+	Visibility ProjectVisibility
+	Color      string
+	SortOrder  int
+}
+
+// UpdateProjectInput carries partial updates for a project.
+type UpdateProjectInput struct {
+	MaybeName       *string
+	MaybeVisibility *ProjectVisibility
+	MaybeColor      *string
+	MaybeSortOrder  *int
+}
+
+// CreateSectionInput carries fields for creating a section inside a project.
+type CreateSectionInput struct {
+	ProjectID string
+	Name      string
+	SortOrder int
+}
+
+// UpdateSectionInput carries partial updates for a section.
+type UpdateSectionInput struct {
+	MaybeName      *string
+	MaybeSortOrder *int
+}
+
+// CreateTaskInput carries fields for creating a task.
+type CreateTaskInput struct {
+	MaybeProjectID  *string // nil defaults to the user's Inbox
+	MaybeSectionID  *string
+	Title           string
+	MaybeDueDate    *string
+	MaybeDueTime    *string
+	MaybeRecurrence *RecurrenceRule
+	SortOrder       int
+}
+
+// UpdateTaskInput carries partial updates for a task.
+type UpdateTaskInput struct {
+	MaybeProjectID   *string
+	MaybeSectionID   *string
+	ClearSection     bool
+	MaybeTitle       *string
+	MaybeDueDate     *string
+	MaybeDueTime     *string
+	ClearDue         bool
+	MaybeRecurrence  *RecurrenceRule
+	ClearRecurrence  bool
+	MaybeSortOrder   *int
+}
+
+// ListTasksFilter scopes task queries by project, view, or completion status.
+type ListTasksFilter struct {
+	MaybeProjectID   *string
+	View             string // "", "inbox", "today", "upcoming"
+	IncludeCompleted bool
+}

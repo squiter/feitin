@@ -1,0 +1,203 @@
+import type { LocalState, Project, RecurrenceRule, Section, SyncPullResponse, Task } from './types';
+
+export function todayISO(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function addDaysISO(baseISO: string, days: number): string {
+  const [y, m, d] = baseISO.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + days);
+  return todayISO(dt);
+}
+
+export function nextSaturdayISO(baseISO: string): string {
+  const [y, m, d] = baseISO.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  const dow = dt.getDay(); // 0=Sun..6=Sat
+  const delta = dow === 6 ? 7 : 6 - dow;
+  return addDaysISO(baseISO, delta);
+}
+
+export function formatDateDMY(isoDate: string): string {
+  const parts = isoDate.split('-');
+  if (parts.length !== 3) return isoDate;
+  return `${parts[2]}-${parts[1]}-${parts[0]}`;
+}
+
+export function formatDueLabel(dueDate?: string, dueTime?: string, today: string = todayISO()): string {
+  if (!dueDate) return '';
+  const tomorrow = addDaysISO(today, 1);
+  const yesterday = addDaysISO(today, -1);
+
+  let dayPart = formatDateDMY(dueDate);
+  if (dueDate === today) {
+    dayPart = 'Hoje';
+  } else if (dueDate === tomorrow) {
+    dayPart = 'Amanhã';
+  } else if (dueDate === yesterday) {
+    dayPart = 'Ontem';
+  }
+
+  return dueTime ? `${dayPart}, ${dueTime}` : dayPart;
+}
+
+const WEEKDAY_SHORT_PT = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+
+export function formatRecurrenceLabel(rule?: RecurrenceRule): string {
+  if (!rule) return '';
+  const prefix = rule.mode === 'after_completion' ? 'após concluir · ' : '';
+  if (rule.unit === 'week' && rule.weekdays && rule.weekdays.length > 0) {
+    const key = rule.weekdays.join(',');
+    if (key === '1,2,3,4,5') return `${prefix}dias úteis`;
+    if (key === '0,6') return `${prefix}fins de semana`;
+    const names = rule.weekdays.map((d) => WEEKDAY_SHORT_PT[d] ?? String(d)).join(', ');
+    return `${prefix}toda ${names}`;
+  }
+  if (rule.interval === 1) {
+    switch (rule.unit) {
+      case 'day':
+        return `${prefix}todo dia`;
+      case 'week':
+        return `${prefix}toda semana`;
+      case 'month':
+        return rule.day_of_month ? `${prefix}todo dia ${rule.day_of_month}` : `${prefix}todo mês`;
+      case 'year':
+        return `${prefix}todo ano`;
+    }
+  }
+  const plural = { day: 'dias', week: 'sem', month: 'meses', year: 'anos' }[rule.unit];
+  return `${prefix}a cada ${rule.interval} ${plural}`;
+}
+
+export function isOverdue(task: Task, today: string = todayISO()): boolean {
+  return !task.completed_at && Boolean(task.due_date && task.due_date < today);
+}
+
+export function isDueToday(task: Task, today: string = todayISO()): boolean {
+  return !task.completed_at && task.due_date === today;
+}
+
+export function activeProjects(projects: Project[]): Project[] {
+  return projects
+    .filter((p) => !p.deleted_at)
+    .sort((a, b) => Number(b.is_inbox) - Number(a.is_inbox) || a.sort_order - b.sort_order || a.name.localeCompare(b.name));
+}
+
+export function activeSectionsForProject(sections: Section[], projectId: string): Section[] {
+  return sections
+    .filter((s) => !s.deleted_at && s.project_id === projectId)
+    .sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
+}
+
+export function activeTasks(tasks: Task[]): Task[] {
+  return tasks.filter((t) => !t.deleted_at);
+}
+
+export function sortTasks(tasks: Task[]): Task[] {
+  return [...tasks].sort((a, b) => {
+    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+    const aTime = a.due_time ?? '99:99';
+    const bTime = b.due_time ?? '99:99';
+    if (aTime !== bTime) return aTime.localeCompare(bTime);
+    return a.created_at.localeCompare(b.created_at);
+  });
+}
+
+export function sortTasksByDateThenOrder(tasks: Task[]): Task[] {
+  return [...tasks].sort((a, b) => {
+    const aDue = a.due_date ?? '9999-12-31';
+    const bDue = b.due_date ?? '9999-12-31';
+    if (aDue !== bDue) return aDue.localeCompare(bDue);
+    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+    const aTime = a.due_time ?? '99:99';
+    const bTime = b.due_time ?? '99:99';
+    if (aTime !== bTime) return aTime.localeCompare(bTime);
+    return a.created_at.localeCompare(b.created_at);
+  });
+}
+
+export function nextSortOrder(tasks: Task[]): number {
+  let max = -1;
+  for (const t of tasks) {
+    if (!t.deleted_at && t.sort_order > max) {
+      max = t.sort_order;
+    }
+  }
+  return max + 1;
+}
+
+export function computeReorderedIds(
+  orderedIds: string[],
+  draggedId: string,
+  targetId: string,
+  position: 'before' | 'after' = 'before',
+): string[] {
+  const without = orderedIds.filter((id) => id !== draggedId);
+  const targetIdx = without.indexOf(targetId);
+  if (targetIdx === -1) {
+    return [...without, draggedId];
+  }
+  const insertIdx = position === 'after' ? targetIdx + 1 : targetIdx;
+  const next = [...without];
+  next.splice(insertIdx, 0, draggedId);
+  return next;
+}
+
+export function splitTodayView(tasks: Task[], today: string = todayISO()): {
+  overdue: Task[];
+  todayTasks: Task[];
+  completedToday: Task[];
+} {
+  const open = activeTasks(tasks).filter((t) => !t.completed_at);
+  const completed = activeTasks(tasks).filter((t) => Boolean(t.completed_at && t.completed_at.startsWith(today)));
+  return {
+    overdue: sortTasksByDateThenOrder(open.filter((t) => Boolean(t.due_date && t.due_date < today))),
+    todayTasks: sortTasks(open.filter((t) => t.due_date === today)),
+    completedToday: sortTasks(completed),
+  };
+}
+
+export function groupUpcomingTasks(tasks: Task[], today: string = todayISO()): Array<{ date: string; tasks: Task[] }> {
+  const scheduled = sortTasksByDateThenOrder(
+    activeTasks(tasks).filter((t) => !t.completed_at && Boolean(t.due_date && t.due_date >= today)),
+  );
+  const map = new Map<string, Task[]>();
+  for (const t of scheduled) {
+    const key = t.due_date!;
+    const list = map.get(key) ?? [];
+    list.push(t);
+    map.set(key, list);
+  }
+  return Array.from(map.entries()).map(([date, list]) => ({ date, tasks: list }));
+}
+
+export function mergePullIntoState(state: LocalState, delta: SyncPullResponse): LocalState {
+  const pendingEntityIds = new Set(state.outbox.map((m) => m.entity_id));
+  const revokedSet = new Set(delta.revoked_project_ids ?? []);
+
+  const mergeById = <T extends { id: string }>(existing: T[], incoming: T[]): T[] => {
+    const map = new Map<string, T>();
+    for (const item of existing) map.set(item.id, item);
+    for (const item of incoming) {
+      // Never clobber local optimistic edits that still have unsent mutations in the outbox.
+      if (pendingEntityIds.has(item.id) && map.has(item.id)) continue;
+      map.set(item.id, item);
+    }
+    return Array.from(map.values());
+  };
+
+  const projects = mergeById(state.projects, delta.projects).filter((p) => !revokedSet.has(p.id));
+  const sections = mergeById(state.sections, delta.sections).filter((s) => !revokedSet.has(s.project_id));
+  const tasks = mergeById(state.tasks, delta.tasks).filter((t) => !revokedSet.has(t.project_id));
+
+  return {
+    cursor: Math.max(state.cursor, delta.cursor),
+    projects,
+    sections,
+    tasks,
+    outbox: state.outbox,
+  };
+}

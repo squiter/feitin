@@ -1,0 +1,239 @@
+package logic
+
+import (
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	domainerrors "github.com/squiter/feitin/backend/internal/errors"
+	"github.com/squiter/feitin/backend/internal/models"
+)
+
+const (
+	MaxProjectNameLength = 100
+	MaxSectionNameLength = 100
+	MaxTaskTitleLength   = 500
+	DefaultInboxName     = "Inbox"
+)
+
+// CanAccessProject reports whether userID is permitted to read or mutate project.
+func CanAccessProject(project models.Project, userID string) bool {
+	if project.MaybeDeletedAt != nil {
+		return false
+	}
+	if project.Visibility == models.ProjectVisibilityShared {
+		return true
+	}
+	return project.OwnerUserID == userID
+}
+
+// CanChangeProjectVisibility enforces that only the project owner can change visibility, and Inbox stays personal.
+func CanChangeProjectVisibility(project models.Project, userID string, next models.ProjectVisibility) error {
+	if !CanAccessProject(project, userID) {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
+	}
+	if project.IsInbox && next != models.ProjectVisibilityPersonal {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "inbox project must remain personal")
+	}
+	if project.Visibility != next && project.OwnerUserID != userID {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "only the project owner can change project visibility")
+	}
+	return nil
+}
+
+// CanDeleteProject enforces that Inbox projects cannot be deleted and only the owner may delete a project.
+func CanDeleteProject(project models.Project, userID string) error {
+	if !CanAccessProject(project, userID) {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
+	}
+	if project.IsInbox {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "inbox project cannot be deleted")
+	}
+	if project.OwnerUserID != userID {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "only the project owner can delete this project")
+	}
+	return nil
+}
+
+// ValidateProjectName trims and validates a project name.
+func ValidateProjectName(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(trimmed)
+	if n == 0 {
+		return "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "project name is required")
+	}
+	if n > MaxProjectNameLength {
+		return "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "project name must be at most 100 characters")
+	}
+	return trimmed, nil
+}
+
+// ValidateProjectVisibility checks that visibility is personal or shared.
+func ValidateProjectVisibility(vis models.ProjectVisibility) (models.ProjectVisibility, error) {
+	switch vis {
+	case models.ProjectVisibilityPersonal, models.ProjectVisibilityShared:
+		return vis, nil
+	case "":
+		return models.ProjectVisibilityPersonal, nil
+	default:
+		return "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "visibility must be 'personal' or 'shared'")
+	}
+}
+
+// ValidateSectionName trims and validates a section name.
+func ValidateSectionName(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(trimmed)
+	if n == 0 {
+		return "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "section name is required")
+	}
+	if n > MaxSectionNameLength {
+		return "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "section name must be at most 100 characters")
+	}
+	return trimmed, nil
+}
+
+// ValidateTaskTitle trims and validates a task title.
+func ValidateTaskTitle(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	n := utf8.RuneCountInString(trimmed)
+	if n == 0 {
+		return "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "task title is required")
+	}
+	if n > MaxTaskTitleLength {
+		return "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "task title must be at most 500 characters")
+	}
+	return trimmed, nil
+}
+
+// ValidateDueDateAndTime validates optional YYYY-MM-DD due date and HH:MM due time.
+// due_time requires due_date to be present.
+func ValidateDueDateAndTime(maybeDueDate, maybeDueTime *string) (*string, *string, error) {
+	var cleanDate *string
+	if maybeDueDate != nil && strings.TrimSpace(*maybeDueDate) != "" {
+		raw := strings.TrimSpace(*maybeDueDate)
+		parsed, err := time.Parse(time.DateOnly, raw)
+		if err != nil || parsed.Format(time.DateOnly) != raw {
+			return nil, nil, domainerrors.Wrap(domainerrors.ErrInvalidInput, "due_date must be YYYY-MM-DD")
+		}
+		cleanDate = &raw
+	}
+
+	var cleanTime *string
+	if maybeDueTime != nil && strings.TrimSpace(*maybeDueTime) != "" {
+		if cleanDate == nil {
+			return nil, nil, domainerrors.Wrap(domainerrors.ErrInvalidInput, "due_time requires due_date")
+		}
+		raw := strings.TrimSpace(*maybeDueTime)
+		parsed, err := time.Parse("15:04", raw)
+		if err != nil || parsed.Format("15:04") != raw {
+			return nil, nil, domainerrors.Wrap(domainerrors.ErrInvalidInput, "due_time must be HH:MM (24-hour)")
+		}
+		cleanTime = &raw
+	}
+
+	return cleanDate, cleanTime, nil
+}
+
+// NewInboxProject constructs a user's default personal Inbox project.
+func NewInboxProject(id, ownerUserID string, now time.Time) models.Project {
+	utcNow := now.UTC()
+	return models.Project{
+		ID:          id,
+		OwnerUserID: ownerUserID,
+		Name:        DefaultInboxName,
+		Visibility:  models.ProjectVisibilityPersonal,
+		IsInbox:     true,
+		SortOrder:   0,
+		CreatedAt:   utcNow,
+		UpdatedAt:   utcNow,
+	}
+}
+
+// NewProject constructs a validated domain Project.
+func NewProject(
+	id string,
+	ownerUserID string,
+	name string,
+	visibility models.ProjectVisibility,
+	color string,
+	sortOrder int,
+	now time.Time,
+) models.Project {
+	utcNow := now.UTC()
+	return models.Project{
+		ID:          id,
+		OwnerUserID: ownerUserID,
+		Name:        name,
+		Visibility:  visibility,
+		IsInbox:     false,
+		Color:       strings.TrimSpace(color),
+		SortOrder:   sortOrder,
+		CreatedAt:   utcNow,
+		UpdatedAt:   utcNow,
+	}
+}
+
+// NewSection constructs a validated domain Section.
+func NewSection(id, projectID, name string, sortOrder int, now time.Time) models.Section {
+	utcNow := now.UTC()
+	return models.Section{
+		ID:        id,
+		ProjectID: projectID,
+		Name:      name,
+		SortOrder: sortOrder,
+		CreatedAt: utcNow,
+		UpdatedAt: utcNow,
+	}
+}
+
+// NewTask constructs a validated domain Task.
+func NewTask(
+	id string,
+	projectID string,
+	maybeSectionID *string,
+	createdByUserID string,
+	title string,
+	maybeDueDate *string,
+	maybeDueTime *string,
+	maybeRecurrence *models.RecurrenceRule,
+	sortOrder int,
+	now time.Time,
+) models.Task {
+	utcNow := now.UTC()
+	return models.Task{
+		ID:              id,
+		ProjectID:       projectID,
+		MaybeSectionID:  maybeSectionID,
+		CreatedByUserID: createdByUserID,
+		Title:           title,
+		MaybeDueDate:    maybeDueDate,
+		MaybeDueTime:    maybeDueTime,
+		MaybeRecurrence: maybeRecurrence,
+		SortOrder:       sortOrder,
+		CreatedAt:       utcNow,
+		UpdatedAt:       utcNow,
+	}
+}
+
+// ApplyTaskCompletion returns the updated Task after completing it at completedAt.
+// Non-recurring tasks get MaybeCompletedAt stamped.
+// Recurring tasks advance MaybeDueDate to the next occurrence and remain open (MaybeCompletedAt == nil).
+func ApplyTaskCompletion(task models.Task, completedAt time.Time) (models.Task, error) {
+	utcNow := completedAt.UTC()
+	updated := task
+	updated.UpdatedAt = utcNow
+
+	if task.MaybeRecurrence == nil {
+		updated.MaybeCompletedAt = &utcNow
+		return updated, nil
+	}
+
+	nextDate, err := ComputeNextDueDate(*task.MaybeRecurrence, task.MaybeDueDate, utcNow)
+	if err != nil {
+		return models.Task{}, err
+	}
+	updated.MaybeDueDate = &nextDate
+	updated.MaybeCompletedAt = nil
+	return updated, nil
+}

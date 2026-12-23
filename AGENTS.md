@@ -1,0 +1,25 @@
+# Feitin Agent Notes
+
+Feitin is an open-source, self-hosted, offline-first task manager: a single **Go + SQLite** monolith (`backend/`) paired with a **TypeScript PWA** (`web/`), packaged in one Docker container.
+
+This repository is built with AI coding agents under human architectural direction. Follow these repository-owned documents instead of rediscovering rules:
+
+- [Product delivery ledger](docs/implementation-plan.md) — authoritative `shipped`, `in-progress`, `planned`, `deferred`, and `declined` status for every slice and feature.
+- [Architecture](docs/architecture.md) — system boundaries, sync protocol, auth model, Web Push reminders, and privacy rules.
+- [Go standards](docs/go-standards.md) — strict monolith layering (`diplomat -> adapters -> controllers -> logic / db`), naming, SQLite, and testing rules.
+- [Code review](docs/code-review.md) — five-sweep semantic review procedure, severity tags, and handoff checklist.
+- [Testing](docs/testing.md) — verification tiers (`make check-fast`, `make check-affected`, `make check`), test matrix, and completion evidence format.
+- [Security & privacy](docs/security.md) — public-repo hygiene, secret scanning, auth threat model, and deployment boundary.
+- [Change workflow skill](.agents/skills/feitin-change/SKILL.md) — standard end-to-end workflow for implementing changes.
+- [Review skill](.agents/skills/feitin-review/SKILL.md) — structured five-sweep diff review against repository standards.
+
+## Non-Negotiable Boundaries
+
+1. **Single monolith, zero vendor lock-in.** Keep Feitin deployable as one Docker container + one SQLite file. Do not introduce microservices, external message brokers, or mandatory third-party cloud SaaS dependencies.
+2. **Strict Go layering.** Respect `diplomat -> adapters -> controllers -> logic / db` in `backend/internal/`. Business rules live in pure `logic/` functions; wire and DB row structs stop at `diplomat/` and `adapters/`.
+3. **Public open-source hygiene.** Never commit `.env`, SQLite files, personal task data, VAPID keys, private domains, LAN IPs, NAS hostnames, personal machine paths, or unrelated third-party/employer references.
+4. **Offline-first & idempotent sync.** Every client mutation carries an idempotency key (`mutation_id`) and must survive retries and offline replay without duplicating or corrupting state.
+5. **Vertical slices.** Ship small, end-to-end slices aligned with `docs/implementation-plan.md`. Update the ledger when slice status changes; never silently implement `deferred` or `declined` items.
+6. **Verify before handoff.** Run the tier matching your change (`make check-fast` while iterating, `make check-affected` or `make check` before handoff) and report exact commands and results.
+7. **External actions require explicit approval.** Passing local checks never grants authority to commit, tag, push, publish images, or touch a real deployment/database without explicit user approval.
+8. **Collaborative UI design gate.** Before implementing any user-facing UI (starting at Slice 4), define the visual direction, layout, palette, typography, and component ergonomics together with the user — never decide the app's appearance unilaterally.

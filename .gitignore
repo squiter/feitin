@@ -1,0 +1,43 @@
+# Environment & local secrets (never commit real deployment values)
+.env
+.env.*
+!.env.example
+
+# Local deployment overrides (keep NAS/VPS host specifics out of Git)
+docker-compose.override.yml
+compose.override.yml
+
+# SQLite databases & runtime data
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# Certificates & private keys
+*.pem
+*.key
+*.p12
+*.crt
+
+# Build & tool artifacts
+bin/
+dist/
+build/
+coverage.out
+.artifacts/
+
+# Node / Web
+web/node_modules/
+web/dist/
+web/.vite/
+web/playwright-report/
+web/test-results/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/

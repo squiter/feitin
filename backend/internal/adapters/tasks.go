@@ -1,0 +1,235 @@
+package adapters
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	tasksdb "github.com/squiter/feitin/backend/internal/db/tasks"
+	"github.com/squiter/feitin/backend/internal/logic"
+	"github.com/squiter/feitin/backend/internal/models"
+)
+
+// ProjectRowToModel converts a SQLite ProjectRow to a domain Project.
+func ProjectRowToModel(row tasksdb.ProjectRow) (models.Project, error) {
+	createdAt, err := time.Parse(time.RFC3339, row.CreatedAt)
+	if err != nil {
+		return models.Project{}, fmt.Errorf("parse project created_at: %w", err)
+	}
+	updatedAt, err := time.Parse(time.RFC3339, row.UpdatedAt)
+	if err != nil {
+		return models.Project{}, fmt.Errorf("parse project updated_at: %w", err)
+	}
+	maybeDeletedAt, err := parseOptionalRFC3339(row.MaybeDeletedAt)
+	if err != nil {
+		return models.Project{}, fmt.Errorf("parse project deleted_at: %w", err)
+	}
+	return models.Project{
+		ID:             row.ID,
+		OwnerUserID:    row.OwnerUserID,
+		Name:           row.Name,
+		Visibility:     models.ProjectVisibility(row.Visibility),
+		IsInbox:        row.IsInbox == 1,
+		Color:          row.Color,
+		SortOrder:      row.SortOrder,
+		CreatedAt:      createdAt.UTC(),
+		UpdatedAt:      updatedAt.UTC(),
+		MaybeDeletedAt: maybeDeletedAt,
+	}, nil
+}
+
+// ProjectModelToRow converts a domain Project to a SQLite ProjectRow.
+func ProjectModelToRow(p models.Project) tasksdb.ProjectRow {
+	isInbox := 0
+	if p.IsInbox {
+		isInbox = 1
+	}
+	return tasksdb.ProjectRow{
+		ID:             p.ID,
+		OwnerUserID:    p.OwnerUserID,
+		Name:           p.Name,
+		Visibility:     string(p.Visibility),
+		IsInbox:        isInbox,
+		Color:          p.Color,
+		SortOrder:      p.SortOrder,
+		CreatedAt:      p.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:      p.UpdatedAt.UTC().Format(time.RFC3339),
+		MaybeDeletedAt: formatOptionalRFC3339(p.MaybeDeletedAt),
+	}
+}
+
+// SectionRowToModel converts a SQLite SectionRow to a domain Section.
+func SectionRowToModel(row tasksdb.SectionRow) (models.Section, error) {
+	createdAt, err := time.Parse(time.RFC3339, row.CreatedAt)
+	if err != nil {
+		return models.Section{}, fmt.Errorf("parse section created_at: %w", err)
+	}
+	updatedAt, err := time.Parse(time.RFC3339, row.UpdatedAt)
+	if err != nil {
+		return models.Section{}, fmt.Errorf("parse section updated_at: %w", err)
+	}
+	maybeDeletedAt, err := parseOptionalRFC3339(row.MaybeDeletedAt)
+	if err != nil {
+		return models.Section{}, fmt.Errorf("parse section deleted_at: %w", err)
+	}
+	return models.Section{
+		ID:             row.ID,
+		ProjectID:      row.ProjectID,
+		Name:           row.Name,
+		SortOrder:      row.SortOrder,
+		CreatedAt:      createdAt.UTC(),
+		UpdatedAt:      updatedAt.UTC(),
+		MaybeDeletedAt: maybeDeletedAt,
+	}, nil
+}
+
+// SectionModelToRow converts a domain Section to a SQLite SectionRow.
+func SectionModelToRow(s models.Section) tasksdb.SectionRow {
+	return tasksdb.SectionRow{
+		ID:             s.ID,
+		ProjectID:      s.ProjectID,
+		Name:           s.Name,
+		SortOrder:      s.SortOrder,
+		CreatedAt:      s.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:      s.UpdatedAt.UTC().Format(time.RFC3339),
+		MaybeDeletedAt: formatOptionalRFC3339(s.MaybeDeletedAt),
+	}
+}
+
+// TaskRowToModel converts a SQLite TaskRow to a domain Task.
+func TaskRowToModel(row tasksdb.TaskRow) (models.Task, error) {
+	createdAt, err := time.Parse(time.RFC3339, row.CreatedAt)
+	if err != nil {
+		return models.Task{}, fmt.Errorf("parse task created_at: %w", err)
+	}
+	updatedAt, err := time.Parse(time.RFC3339, row.UpdatedAt)
+	if err != nil {
+		return models.Task{}, fmt.Errorf("parse task updated_at: %w", err)
+	}
+	maybeCompletedAt, err := parseOptionalRFC3339(row.MaybeCompletedAt)
+	if err != nil {
+		return models.Task{}, fmt.Errorf("parse task completed_at: %w", err)
+	}
+	maybeDeletedAt, err := parseOptionalRFC3339(row.MaybeDeletedAt)
+	if err != nil {
+		return models.Task{}, fmt.Errorf("parse task deleted_at: %w", err)
+	}
+
+	var maybeRecurrence *models.RecurrenceRule
+	if row.MaybeRecurrenceMode != nil && row.MaybeRecurrenceUnit != nil && row.MaybeRecurrenceInterval != nil {
+		weekdays, err := parseWeekdaysCSV(row.MaybeRecurrenceWeekdays)
+		if err != nil {
+			return models.Task{}, err
+		}
+		rule := models.RecurrenceRule{
+			Mode:            models.RecurrenceMode(*row.MaybeRecurrenceMode),
+			Unit:            models.RecurrenceUnit(*row.MaybeRecurrenceUnit),
+			Interval:        *row.MaybeRecurrenceInterval,
+			MaybeDayOfMonth: cloneIntPtr(row.MaybeRecurrenceDay),
+			Weekdays:        weekdays,
+		}
+		maybeRecurrence = &rule
+	}
+
+	return models.Task{
+		ID:               row.ID,
+		ProjectID:        row.ProjectID,
+		MaybeSectionID:   cloneStringPtr(row.MaybeSectionID),
+		CreatedByUserID:  row.CreatedByUserID,
+		Title:            row.Title,
+		MaybeDueDate:     cloneStringPtr(row.MaybeDueDate),
+		MaybeDueTime:     cloneStringPtr(row.MaybeDueTime),
+		MaybeRecurrence:  maybeRecurrence,
+		MaybeCompletedAt: maybeCompletedAt,
+		SortOrder:        row.SortOrder,
+		CreatedAt:        createdAt.UTC(),
+		UpdatedAt:        updatedAt.UTC(),
+		MaybeDeletedAt:   maybeDeletedAt,
+	}, nil
+}
+
+// TaskModelToRow converts a domain Task to a SQLite TaskRow.
+func TaskModelToRow(t models.Task) tasksdb.TaskRow {
+	row := tasksdb.TaskRow{
+		ID:               t.ID,
+		ProjectID:        t.ProjectID,
+		MaybeSectionID:   cloneStringPtr(t.MaybeSectionID),
+		CreatedByUserID:  t.CreatedByUserID,
+		Title:            t.Title,
+		MaybeDueDate:     cloneStringPtr(t.MaybeDueDate),
+		MaybeDueTime:     cloneStringPtr(t.MaybeDueTime),
+		MaybeCompletedAt: formatOptionalRFC3339(t.MaybeCompletedAt),
+		SortOrder:        t.SortOrder,
+		CreatedAt:        t.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:        t.UpdatedAt.UTC().Format(time.RFC3339),
+		MaybeDeletedAt:   formatOptionalRFC3339(t.MaybeDeletedAt),
+	}
+
+	if t.MaybeRecurrence != nil {
+		mode := string(t.MaybeRecurrence.Mode)
+		unit := string(t.MaybeRecurrence.Unit)
+		interval := t.MaybeRecurrence.Interval
+		row.MaybeRecurrenceMode = &mode
+		row.MaybeRecurrenceUnit = &unit
+		row.MaybeRecurrenceInterval = &interval
+		row.MaybeRecurrenceDay = cloneIntPtr(t.MaybeRecurrence.MaybeDayOfMonth)
+		if csv := logic.FormatWeekdaysCSV(t.MaybeRecurrence.Weekdays); csv != "" {
+			row.MaybeRecurrenceWeekdays = &csv
+		}
+	}
+
+	return row
+}
+
+func parseOptionalRFC3339(maybe *string) (*time.Time, error) {
+	if maybe == nil || *maybe == "" {
+		return nil, nil
+	}
+	parsed, err := time.Parse(time.RFC3339, *maybe)
+	if err != nil {
+		return nil, err
+	}
+	utc := parsed.UTC()
+	return &utc, nil
+}
+
+func formatOptionalRFC3339(maybe *time.Time) *string {
+	if maybe == nil {
+		return nil
+	}
+	formatted := maybe.UTC().Format(time.RFC3339)
+	return &formatted
+}
+
+func parseWeekdaysCSV(maybeCSV *string) ([]time.Weekday, error) {
+	if maybeCSV == nil || strings.TrimSpace(*maybeCSV) == "" {
+		return nil, nil
+	}
+	parts := strings.Split(*maybeCSV, ",")
+	out := make([]time.Weekday, 0, len(parts))
+	for _, p := range parts {
+		n, err := strconv.Atoi(strings.TrimSpace(p))
+		if err != nil || n < int(time.Sunday) || n > int(time.Saturday) {
+			return nil, fmt.Errorf("invalid weekday value %q", p)
+		}
+		out = append(out, time.Weekday(n))
+	}
+	return out, nil
+}
+
+func cloneStringPtr(p *string) *string {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneIntPtr(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}

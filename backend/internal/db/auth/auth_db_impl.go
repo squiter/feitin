@@ -1,0 +1,332 @@
+package authdb
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+
+	domainerrors "github.com/squiter/feitin/backend/internal/errors"
+)
+
+// SQLiteStore implements Store backed by a single SQLite database handle.
+type SQLiteStore struct {
+	db *sql.DB
+}
+
+// NewSQLiteStore constructs an auth Store using db.
+func NewSQLiteStore(db *sql.DB) *SQLiteStore {
+	return &SQLiteStore{db: db}
+}
+
+func (s *SQLiteStore) Ping(ctx context.Context) error {
+	return s.db.PingContext(ctx)
+}
+
+func (s *SQLiteStore) CountUsers(ctx context.Context) (int, error) {
+	var count int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count users: %w", err)
+	}
+	return count, nil
+}
+
+func (s *SQLiteStore) GetUserByID(ctx context.Context, userID string) (UserRow, error) {
+	var row UserRow
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, email, display_name, password_hash, role, created_at, updated_at
+		 FROM users WHERE id = ?`,
+		userID,
+	).Scan(
+		&row.ID,
+		&row.Email,
+		&row.DisplayName,
+		&row.PasswordHash,
+		&row.Role,
+		&row.CreatedAt,
+		&row.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return UserRow{}, domainerrors.Wrap(domainerrors.ErrNotFound, "user not found")
+	}
+	if err != nil {
+		return UserRow{}, fmt.Errorf("get user by id: %w", err)
+	}
+	return row, nil
+}
+
+func (s *SQLiteStore) MaybeGetUserByEmail(ctx context.Context, normalizedEmail string) (*UserRow, error) {
+	var row UserRow
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, email, display_name, password_hash, role, created_at, updated_at
+		 FROM users WHERE email = ?`,
+		normalizedEmail,
+	).Scan(
+		&row.ID,
+		&row.Email,
+		&row.DisplayName,
+		&row.PasswordHash,
+		&row.Role,
+		&row.CreatedAt,
+		&row.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get user by email: %w", err)
+	}
+	return &row, nil
+}
+
+func (s *SQLiteStore) CreateBootstrapUserAndSession(ctx context.Context, user UserRow, session SessionRow) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin bootstrap tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var count int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&count); err != nil {
+		return fmt.Errorf("count users in bootstrap tx: %w", err)
+	}
+	if count > 0 {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "an invite token is required")
+	}
+
+	if err := insertUserTx(ctx, tx, user); err != nil {
+		return err
+	}
+	if err := insertSessionTx(ctx, tx, session); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit bootstrap tx: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) RedeemInviteAndCreateUserAndSession(
+	ctx context.Context,
+	inviteTokenHash string,
+	nowRFC3339 string,
+	user UserRow,
+	session SessionRow,
+) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin redeem invite tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := insertUserTx(ctx, tx, user); err != nil {
+		return err
+	}
+
+	res, err := tx.ExecContext(
+		ctx,
+		`UPDATE invites
+		 SET used_by_user_id = ?, used_at = ?
+		 WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`,
+		user.ID,
+		nowRFC3339,
+		inviteTokenHash,
+		nowRFC3339,
+	)
+	if err != nil {
+		return fmt.Errorf("consume invite: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("invite rows affected: %w", err)
+	}
+	if affected != 1 {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "invite is invalid, expired, or already used")
+	}
+
+	if err := insertSessionTx(ctx, tx, session); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit redeem invite tx: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) CreateSession(ctx context.Context, session SessionRow) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin create session tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	if err := insertSessionTx(ctx, tx, session); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit create session tx: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) MaybeGetSessionByTokenHash(ctx context.Context, tokenHash string) (*SessionRow, error) {
+	var row SessionRow
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, user_id, token_hash, expires_at, created_at, last_seen_at
+		 FROM sessions WHERE token_hash = ?`,
+		tokenHash,
+	).Scan(
+		&row.ID,
+		&row.UserID,
+		&row.TokenHash,
+		&row.ExpiresAt,
+		&row.CreatedAt,
+		&row.LastSeenAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get session by token hash: %w", err)
+	}
+	return &row, nil
+}
+
+func (s *SQLiteStore) TouchSession(ctx context.Context, sessionID string, lastSeenAtRFC3339 string) error {
+	if _, err := s.db.ExecContext(
+		ctx,
+		`UPDATE sessions SET last_seen_at = ? WHERE id = ?`,
+		lastSeenAtRFC3339,
+		sessionID,
+	); err != nil {
+		return fmt.Errorf("touch session: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash = ?`, tokenHash); err != nil {
+		return fmt.Errorf("delete session: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) CreateInvite(ctx context.Context, invite InviteRow) error {
+	_, err := s.db.ExecContext(
+		ctx,
+		`INSERT INTO invites (id, token_hash, created_by_user_id, expires_at, used_by_user_id, used_at, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		invite.ID,
+		invite.TokenHash,
+		invite.CreatedByUserID,
+		invite.ExpiresAt,
+		nullableString(invite.MaybeUsedByUserID),
+		nullableString(invite.MaybeUsedAt),
+		invite.CreatedAt,
+	)
+	if err != nil {
+		if isUniqueConstraintError(err) {
+			return domainerrors.Wrap(domainerrors.ErrConflict, "invite already exists")
+		}
+		return fmt.Errorf("insert invite: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) MaybeGetInviteByTokenHash(ctx context.Context, tokenHash string) (*InviteRow, error) {
+	var (
+		row        InviteRow
+		usedByUser sql.NullString
+		usedAt     sql.NullString
+	)
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, token_hash, created_by_user_id, expires_at, used_by_user_id, used_at, created_at
+		 FROM invites WHERE token_hash = ?`,
+		tokenHash,
+	).Scan(
+		&row.ID,
+		&row.TokenHash,
+		&row.CreatedByUserID,
+		&row.ExpiresAt,
+		&usedByUser,
+		&usedAt,
+		&row.CreatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get invite by token hash: %w", err)
+	}
+	if usedByUser.Valid {
+		v := usedByUser.String
+		row.MaybeUsedByUserID = &v
+	}
+	if usedAt.Valid {
+		v := usedAt.String
+		row.MaybeUsedAt = &v
+	}
+	return &row, nil
+}
+
+func nullableString(maybe *string) sql.NullString {
+	if maybe == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *maybe, Valid: true}
+}
+
+func insertUserTx(ctx context.Context, tx *sql.Tx, user UserRow) error {
+	_, err := tx.ExecContext(
+		ctx,
+		`INSERT INTO users (id, email, display_name, password_hash, role, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		user.ID,
+		user.Email,
+		user.DisplayName,
+		user.PasswordHash,
+		user.Role,
+		user.CreatedAt,
+		user.UpdatedAt,
+	)
+	if err != nil {
+		if isUniqueConstraintError(err) {
+			return domainerrors.Wrap(domainerrors.ErrConflict, "an account with this email already exists")
+		}
+		return fmt.Errorf("insert user: %w", err)
+	}
+	return nil
+}
+
+func insertSessionTx(ctx context.Context, tx *sql.Tx, session SessionRow) error {
+	_, err := tx.ExecContext(
+		ctx,
+		`INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at, last_seen_at)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		session.ID,
+		session.UserID,
+		session.TokenHash,
+		session.ExpiresAt,
+		session.CreatedAt,
+		session.LastSeenAt,
+	)
+	if err != nil {
+		return fmt.Errorf("insert session: %w", err)
+	}
+	return nil
+}
+
+func isUniqueConstraintError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "UNIQUE constraint failed") || strings.Contains(msg, "constraint failed: UNIQUE")
+}

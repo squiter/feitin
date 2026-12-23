@@ -1,0 +1,19 @@
+# Changelog
+
+All notable changes to Feitin will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+
+- Initial repository scaffold, architecture specification, product delivery ledger, and AI-engineering harness.
+- Slice 1: Go monolith foundation (`cmd/feitin`), multi-stage `Dockerfile`, SQLite WAL + forward-only migrations, Argon2id authentication, DB-backed `HttpOnly` session cookies, `Origin` CSRF protection, sliding-window login/register rate limiting, and first-user admin + single-use invite onboarding with full unit and SQLite integration tests.
+- Slice 2: Core task domain (`0002_tasks_domain.sql`), personal vs. shared projects with auto-provisioned per-user Inbox, sections, tasks with due date/time, fixed and completion-relative recurrence engine (`todo` / `todo!`), `inbox`/`today`/`upcoming` views, reschedule, complete/reopen, soft deletes, and full unit + SQLite integration tests.
+- Slice 3: Offline-first sync engine (`0003_sync_engine.sql`), monotonic `sync_seq` cursor, idempotent `POST /api/v1/sync/push` (`mutation_id`), visibility-scoped `GET /api/v1/sync/pull` with tombstones, and real-time visibility-scoped SSE nudges (`GET /api/v1/sync/events`).
+- Slice 4: Installable TypeScript PWA (`web/`) styled after classic Wunderlist × Shades of Purple (`Lavanda` dark + `Ametista` light themes), IndexedDB local mirror + offline mutation outbox + live SSE sync, Auth/Invite onboarding, Inbox/Today/Upcoming/Project views with sections and quick reschedule, Web Audio completion chime, and single-container multi-stage Docker build.
+- Slice 5: Bilingual PT-BR + EN natural-language Quick Add parser (relative & named dates, 24h & am/pm times, day periods, fixed & completion-relative recurrence, multi-weekdays, weekdays/weekends, `every other` / `dia sim, dia não`, `starting` / `a partir de`, multi-word `#Project` & `#Project/Section`) with interactive `#` autocomplete dropdown and dismissible live preview chips; recurrence editor in TaskDrawer; project edit/delete modal; collapsible sections with inline `+ Tarefa` and section delete; and `Esc` keyboard shortcut.
+- Slice 6: Time-based task reminders (`0004_reminders_push.sql`), self-hosted W3C Web Push (VAPID) delivery (`diplomat/push_out`, `feitin gen-vapid`, 30s background scheduler, idempotent `sent_at` claiming, automatic `404`/`410` endpoint pruning), Service Worker `push` + `notificationclick` handlers, TaskDrawer reminder scheduler, and PWA Push setup modal with iOS Home Screen detection.
+- Concurrency & integrity hardening (`0005_concurrency_hardening.sql`): user-scoped `(user_id, mutation_id)` idempotency, atomic `PushSync` and partial update serialization (eliminating TOCTOU double-recurrence and lost updates), owner-only visibility changes and project deletion, `shared -> personal` revocation propagation (`revoked_project_ids`) with client cache eviction, orphan-proof `CreateTask`, `UNIQUE -> ErrConflict` mapping, SSE `SetWriteDeadline(zero)` fix, REST->SSE nudges, and `BroadcastChannel` cross-tab sync.
+- Slice 7 (v0 complete): Todoist multi-file CSV importer (`web/src/domain/todoistImport.ts` + `Importar` modal) preserving projects, sections, due dates, and PT-BR/EN recurrence rules, plus complete generic Docker self-hosting & SQLite backup guide (`docs/self-hosting.md`).

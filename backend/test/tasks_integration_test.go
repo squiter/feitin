@@ -1,0 +1,400 @@
+package test_test
+
+import (
+	"net/http"
+	"testing"
+	"time"
+)
+
+type projectJSON struct {
+	ID          string `json:"id"`
+	OwnerUserID string `json:"owner_user_id"`
+	Name        string `json:"name"`
+	Visibility  string `json:"visibility"`
+	IsInbox     bool   `json:"is_inbox"`
+	Color       string `json:"color"`
+	SortOrder   int    `json:"sort_order"`
+}
+
+type sectionJSON struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	Name      string `json:"name"`
+	SortOrder int    `json:"sort_order"`
+}
+
+type recurrenceJSON struct {
+	Mode       string `json:"mode"`
+	Unit       string `json:"unit"`
+	Interval   int    `json:"interval"`
+	DayOfMonth *int   `json:"day_of_month,omitempty"`
+	Weekdays   []int  `json:"weekdays,omitempty"`
+}
+
+type taskJSON struct {
+	ID              string          `json:"id"`
+	ProjectID       string          `json:"project_id"`
+	SectionID       *string         `json:"section_id,omitempty"`
+	CreatedByUserID string          `json:"created_by_user_id"`
+	Title           string          `json:"title"`
+	DueDate         *string         `json:"due_date,omitempty"`
+	DueTime         *string         `json:"due_time,omitempty"`
+	Recurrence      *recurrenceJSON `json:"recurrence,omitempty"`
+	CompletedAt     *string         `json:"completed_at,omitempty"`
+	SortOrder       int             `json:"sort_order"`
+}
+
+func setupTwoUsers(t *testing.T, app *testApp) (*http.Client, *http.Client) {
+	t.Helper()
+	userA := newBrowserClient(t)
+	userB := newBrowserClient(t)
+
+	regA := app.doJSON(t, userA, http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"email":        "user-a@example.com",
+		"display_name": "User A",
+		"password":     "correct-horse-battery",
+	}, app.publicURL)
+	if regA.StatusCode != http.StatusCreated {
+		t.Fatalf("register user A status = %d, want 201", regA.StatusCode)
+	}
+	_ = regA.Body.Close()
+
+	invRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/auth/invites", nil, app.publicURL)
+	if invRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create invite status = %d, want 201", invRes.StatusCode)
+	}
+	inv := decodeBody[inviteResp](t, invRes)
+
+	regB := app.doJSON(t, userB, http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"email":        "user-b@example.com",
+		"display_name": "User B",
+		"password":     "another-horse-battery",
+		"invite_token": inv.Token,
+	}, app.publicURL)
+	if regB.StatusCode != http.StatusCreated {
+		t.Fatalf("register user B status = %d, want 201", regB.StatusCode)
+	}
+	_ = regB.Body.Close()
+
+	return userA, userB
+}
+
+func TestPersonalVsSharedProjectVisibilityIsolation(t *testing.T) {
+	t.Parallel()
+
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	userA, userB := setupTwoUsers(t, app)
+
+	// User A creates one personal project and one shared project.
+	resPersonal := app.doJSON(t, userA, http.MethodPost, "/api/v1/projects", map[string]any{
+		"name":       "Work Private",
+		"visibility": "personal",
+		"color":      "#3366ff",
+	}, app.publicURL)
+	if resPersonal.StatusCode != http.StatusCreated {
+		t.Fatalf("create personal project status = %d, want 201", resPersonal.StatusCode)
+	}
+	personalProj := decodeBody[struct{ Project projectJSON }](t, resPersonal).Project
+
+	resShared := app.doJSON(t, userA, http.MethodPost, "/api/v1/projects", map[string]any{
+		"name":       "Groceries",
+		"visibility": "shared",
+		"color":      "#22aa66",
+	}, app.publicURL)
+	if resShared.StatusCode != http.StatusCreated {
+		t.Fatalf("create shared project status = %d, want 201", resShared.StatusCode)
+	}
+	sharedProj := decodeBody[struct{ Project projectJSON }](t, resShared).Project
+
+	// User A adds a task to each project.
+	resPrivTask := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"project_id": personalProj.ID,
+		"title":      "Prepare quarterly review",
+		"due_date":   "2026-06-15",
+	}, app.publicURL)
+	if resPrivTask.StatusCode != http.StatusCreated {
+		t.Fatalf("create personal task status = %d, want 201", resPrivTask.StatusCode)
+	}
+	privTask := decodeBody[struct{ Task taskJSON }](t, resPrivTask).Task
+
+	resSharedTask := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"project_id": sharedProj.ID,
+		"title":      "Buy coffee beans",
+		"due_date":   "2026-06-15",
+	}, app.publicURL)
+	if resSharedTask.StatusCode != http.StatusCreated {
+		t.Fatalf("create shared task status = %d, want 201", resSharedTask.StatusCode)
+	}
+	sharedTask := decodeBody[struct{ Task taskJSON }](t, resSharedTask).Task
+
+	// User B lists projects: sees their own Inbox + Groceries, NEVER User A's personal project or Inbox.
+	listBProjRes := app.doJSON(t, userB, http.MethodGet, "/api/v1/projects", nil, "")
+	if listBProjRes.StatusCode != http.StatusOK {
+		t.Fatalf("user B list projects status = %d, want 200", listBProjRes.StatusCode)
+	}
+	bProjects := decodeBody[struct{ Projects []projectJSON }](t, listBProjRes).Projects
+	if len(bProjects) != 2 {
+		t.Fatalf("user B projects count = %d, want 2 (own Inbox + Groceries): %+v", len(bProjects), bProjects)
+	}
+	for _, p := range bProjects {
+		if p.ID == personalProj.ID {
+			t.Fatal("user B must never see user A's personal project")
+		}
+	}
+
+	// User B cannot fetch, update, or delete User A's personal task (all return 404).
+	getPrivRes := app.doJSON(t, userB, http.MethodGet, "/api/v1/tasks/"+privTask.ID, nil, "")
+	if getPrivRes.StatusCode != http.StatusNotFound {
+		t.Fatalf("user B GET personal task status = %d, want 404", getPrivRes.StatusCode)
+	}
+	_ = getPrivRes.Body.Close()
+
+	delPrivRes := app.doJSON(t, userB, http.MethodDelete, "/api/v1/tasks/"+privTask.ID, nil, app.publicURL)
+	if delPrivRes.StatusCode != http.StatusNotFound {
+		t.Fatalf("user B DELETE personal task status = %d, want 404", delPrivRes.StatusCode)
+	}
+	_ = delPrivRes.Body.Close()
+
+	// User B's Today view returns only the shared task.
+	todayBRes := app.doJSON(t, userB, http.MethodGet, "/api/v1/tasks?view=today", nil, "")
+	if todayBRes.StatusCode != http.StatusOK {
+		t.Fatalf("user B today view status = %d, want 200", todayBRes.StatusCode)
+	}
+	todayBTasks := decodeBody[struct{ Tasks []taskJSON }](t, todayBRes).Tasks
+	if len(todayBTasks) != 1 || todayBTasks[0].ID != sharedTask.ID {
+		t.Fatalf("user B today tasks = %+v, want only shared task %s", todayBTasks, sharedTask.ID)
+	}
+
+	// User B CAN complete the shared task, and User A observes it via fresh read.
+	compRes := app.doJSON(t, userB, http.MethodPost, "/api/v1/tasks/"+sharedTask.ID+"/complete", nil, app.publicURL)
+	if compRes.StatusCode != http.StatusOK {
+		t.Fatalf("user B complete shared task status = %d, want 200", compRes.StatusCode)
+	}
+	_ = compRes.Body.Close()
+
+	freshShared := app.doJSON(t, userA, http.MethodGet, "/api/v1/tasks/"+sharedTask.ID, nil, "")
+	if freshShared.StatusCode != http.StatusOK {
+		t.Fatalf("user A fresh read shared task status = %d, want 200", freshShared.StatusCode)
+	}
+	gotShared := decodeBody[struct{ Task taskJSON }](t, freshShared).Task
+	if gotShared.CompletedAt == nil {
+		t.Fatal("expected shared task to be completed after user B completed it")
+	}
+
+	// User A cannot delete their own Inbox (403).
+	listAProjRes := app.doJSON(t, userA, http.MethodGet, "/api/v1/projects", nil, "")
+	aProjects := decodeBody[struct{ Projects []projectJSON }](t, listAProjRes).Projects
+	var inboxID string
+	for _, p := range aProjects {
+		if p.IsInbox {
+			inboxID = p.ID
+		}
+	}
+	if inboxID == "" {
+		t.Fatal("expected user A to have an Inbox project")
+	}
+	delInboxRes := app.doJSON(t, userA, http.MethodDelete, "/api/v1/projects/"+inboxID, nil, app.publicURL)
+	if delInboxRes.StatusCode != http.StatusForbidden {
+		t.Fatalf("DELETE inbox status = %d, want 403", delInboxRes.StatusCode)
+	}
+	_ = delInboxRes.Body.Close()
+}
+
+func TestSectionsAndTaskViewsAndReschedule(t *testing.T) {
+	t.Parallel()
+
+	// Fake clock is at 2026-06-15 10:00 UTC.
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	userA, _ := setupTwoUsers(t, app)
+
+	// Create project + section.
+	projRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/projects", map[string]any{
+		"name":       "Home",
+		"visibility": "shared",
+	}, app.publicURL)
+	proj := decodeBody[struct{ Project projectJSON }](t, projRes).Project
+
+	secRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/projects/"+proj.ID+"/sections", map[string]any{
+		"name": "Kitchen",
+	}, app.publicURL)
+	if secRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create section status = %d, want 201", secRes.StatusCode)
+	}
+	sec := decodeBody[struct{ Section sectionJSON }](t, secRes).Section
+
+	// Create 4 tasks: Inbox (no due), Overdue (2026-06-14), Today (2026-06-15), Upcoming (2026-06-20).
+	inboxTaskRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"title": "Unscheduled inbox note",
+	}, app.publicURL)
+	if inboxTaskRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create inbox task status = %d, want 201", inboxTaskRes.StatusCode)
+	}
+	inboxTask := decodeBody[struct{ Task taskJSON }](t, inboxTaskRes).Task
+
+	overdueRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"project_id": proj.ID,
+		"section_id": sec.ID,
+		"title":      "Clean coffee grinder",
+		"due_date":   "2026-06-14",
+	}, app.publicURL)
+	overdueTask := decodeBody[struct{ Task taskJSON }](t, overdueRes).Task
+
+	todayRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"project_id": proj.ID,
+		"title":      "Pay water bill",
+		"due_date":   "2026-06-15",
+		"due_time":   "15:00",
+	}, app.publicURL)
+	_ = todayRes.Body.Close()
+
+	futureRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"project_id": proj.ID,
+		"title":      "Dentist appointment",
+		"due_date":   "2026-06-20",
+	}, app.publicURL)
+	_ = futureRes.Body.Close()
+
+	// Inbox view returns only the unscheduled inbox task.
+	inboxViewRes := app.doJSON(t, userA, http.MethodGet, "/api/v1/tasks?view=inbox", nil, "")
+	inboxTasks := decodeBody[struct{ Tasks []taskJSON }](t, inboxViewRes).Tasks
+	if len(inboxTasks) != 1 || inboxTasks[0].ID != inboxTask.ID {
+		t.Fatalf("inbox view = %+v, want only %s", inboxTasks, inboxTask.ID)
+	}
+
+	// Today view returns Overdue + Today (2 tasks), ordered by due_date ascending.
+	todayViewRes := app.doJSON(t, userA, http.MethodGet, "/api/v1/tasks?view=today", nil, "")
+	todayTasks := decodeBody[struct{ Tasks []taskJSON }](t, todayViewRes).Tasks
+	if len(todayTasks) != 2 || todayTasks[0].ID != overdueTask.ID {
+		t.Fatalf("today view = %+v, want 2 tasks starting with overdue", todayTasks)
+	}
+
+	// Upcoming view returns all 3 scheduled tasks.
+	upcomingRes := app.doJSON(t, userA, http.MethodGet, "/api/v1/tasks?view=upcoming", nil, "")
+	upcomingTasks := decodeBody[struct{ Tasks []taskJSON }](t, upcomingRes).Tasks
+	if len(upcomingTasks) != 3 {
+		t.Fatalf("upcoming view count = %d, want 3", len(upcomingTasks))
+	}
+
+	// Deleting the section detaches overdueTask from the section without deleting the task.
+	delSecRes := app.doJSON(t, userA, http.MethodDelete, "/api/v1/sections/"+sec.ID, nil, app.publicURL)
+	if delSecRes.StatusCode != http.StatusNoContent {
+		t.Fatalf("delete section status = %d, want 204", delSecRes.StatusCode)
+	}
+	_ = delSecRes.Body.Close()
+
+	freshOverdue := decodeBody[struct{ Task taskJSON }](t, app.doJSON(t, userA, http.MethodGet, "/api/v1/tasks/"+overdueTask.ID, nil, "")).Task
+	if freshOverdue.SectionID != nil {
+		t.Fatalf("expected section_id to be nil after section deletion, got %v", *freshOverdue.SectionID)
+	}
+
+	// Reschedule overdueTask to tomorrow and confirm it leaves the Today view.
+	patchRes := app.doJSON(t, userA, http.MethodPatch, "/api/v1/tasks/"+overdueTask.ID, map[string]any{
+		"due_date": "2026-06-16",
+	}, app.publicURL)
+	if patchRes.StatusCode != http.StatusOK {
+		t.Fatalf("reschedule PATCH status = %d, want 200", patchRes.StatusCode)
+	}
+	_ = patchRes.Body.Close()
+
+	todayAfterReschedule := decodeBody[struct{ Tasks []taskJSON }](t, app.doJSON(t, userA, http.MethodGet, "/api/v1/tasks?view=today", nil, "")).Tasks
+	if len(todayAfterReschedule) != 1 {
+		t.Fatalf("today view after reschedule count = %d, want 1", len(todayAfterReschedule))
+	}
+}
+
+func TestRecurringTaskCompletionFixedAndAfterCompletion(t *testing.T) {
+	t.Parallel()
+
+	// Fake clock starts at 2026-06-15 10:00 UTC.
+	app := newTestApp(t, appOptions{
+		publicURL:  "http://localhost:8080",
+		sessionTTL: 7 * 24 * time.Hour,
+	})
+	userA, _ := setupTwoUsers(t, app)
+
+	// 1. Fixed monthly task ("todo dia 10"), overdue on 2026-06-10.
+	day10 := 10
+	fixedRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"title":    "Pay electricity bill",
+		"due_date": "2026-06-10",
+		"recurrence": map[string]any{
+			"mode":         "fixed",
+			"unit":         "month",
+			"interval":     1,
+			"day_of_month": day10,
+		},
+	}, app.publicURL)
+	if fixedRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create fixed recurring task status = %d, want 201", fixedRes.StatusCode)
+	}
+	fixedTask := decodeBody[struct{ Task taskJSON }](t, fixedRes).Task
+
+	compFixedRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks/"+fixedTask.ID+"/complete", nil, app.publicURL)
+	if compFixedRes.StatusCode != http.StatusOK {
+		t.Fatalf("complete fixed recurring task status = %d, want 200", compFixedRes.StatusCode)
+	}
+	_ = compFixedRes.Body.Close()
+
+	// Fresh read verifies task stayed open and advanced to 2026-07-10.
+	gotFixed := decodeBody[struct{ Task taskJSON }](t, app.doJSON(t, userA, http.MethodGet, "/api/v1/tasks/"+fixedTask.ID, nil, "")).Task
+	if gotFixed.CompletedAt != nil {
+		t.Fatal("recurring task must remain open after completion")
+	}
+	if gotFixed.DueDate == nil || *gotFixed.DueDate != "2026-07-10" {
+		t.Fatalf("fixed recurring next due_date = %v, want 2026-07-10", gotFixed.DueDate)
+	}
+
+	// 2. Completion-relative task ("todo! 2 semanas"), originally due 2026-06-01, completed on 2026-06-15 -> 2026-06-29.
+	relRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"title":    "Change water filter",
+		"due_date": "2026-06-01",
+		"recurrence": map[string]any{
+			"mode":     "after_completion",
+			"unit":     "week",
+			"interval": 2,
+		},
+	}, app.publicURL)
+	if relRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create relative recurring task status = %d, want 201", relRes.StatusCode)
+	}
+	relTask := decodeBody[struct{ Task taskJSON }](t, relRes).Task
+
+	// Advance clock by 2 days (now 2026-06-17) and complete -> next due must be 2026-07-01.
+	app.clock.Advance(48 * time.Hour)
+	compRelRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks/"+relTask.ID+"/complete", nil, app.publicURL)
+	if compRelRes.StatusCode != http.StatusOK {
+		t.Fatalf("complete relative recurring task status = %d, want 200", compRelRes.StatusCode)
+	}
+	_ = compRelRes.Body.Close()
+
+	gotRel := decodeBody[struct{ Task taskJSON }](t, app.doJSON(t, userA, http.MethodGet, "/api/v1/tasks/"+relTask.ID, nil, "")).Task
+	if gotRel.CompletedAt != nil {
+		t.Fatal("relative recurring task must remain open after completion")
+	}
+	if gotRel.DueDate == nil || *gotRel.DueDate != "2026-07-01" {
+		t.Fatalf("relative recurring next due_date = %v, want 2026-07-01", gotRel.DueDate)
+	}
+
+	// 3. Non-recurring task completes and reopens cleanly.
+	oneOffRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"title": "Mail package",
+	}, app.publicURL)
+	oneOff := decodeBody[struct{ Task taskJSON }](t, oneOffRes).Task
+
+	_ = app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks/"+oneOff.ID+"/complete", nil, app.publicURL).Body.Close()
+	afterComp := decodeBody[struct{ Task taskJSON }](t, app.doJSON(t, userA, http.MethodGet, "/api/v1/tasks/"+oneOff.ID, nil, "")).Task
+	if afterComp.CompletedAt == nil {
+		t.Fatal("expected non-recurring task to have completed_at set")
+	}
+
+	reopenRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks/"+oneOff.ID+"/reopen", nil, app.publicURL)
+	if reopenRes.StatusCode != http.StatusOK {
+		t.Fatalf("reopen status = %d, want 200", reopenRes.StatusCode)
+	}
+	_ = reopenRes.Body.Close()
+
+	afterReopen := decodeBody[struct{ Task taskJSON }](t, app.doJSON(t, userA, http.MethodGet, "/api/v1/tasks/"+oneOff.ID, nil, "")).Task
+	if afterReopen.CompletedAt != nil {
+		t.Fatal("expected reopened task to have nil completed_at")
+	}
+}

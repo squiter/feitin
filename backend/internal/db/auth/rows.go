@@ -1,0 +1,33 @@
+package authdb
+
+// UserRow represents a persisted record in the users table.
+type UserRow struct {
+	ID           string
+	Email        string
+	DisplayName  string
+	PasswordHash string
+	Role         string
+	CreatedAt    string
+	UpdatedAt    string
+}
+
+// SessionRow represents a persisted record in the sessions table.
+type SessionRow struct {
+	ID         string
+	UserID     string
+	TokenHash  string
+	ExpiresAt  string
+	CreatedAt  string
+	LastSeenAt string
+}
+
+// InviteRow represents a persisted record in the invites table.
+type InviteRow struct {
+	ID                string
+	TokenHash         string
+	CreatedByUserID   string
+	ExpiresAt         string
+	MaybeUsedByUserID *string
+	MaybeUsedAt       *string
+	CreatedAt         string
+}

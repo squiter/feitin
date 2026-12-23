@@ -1,0 +1,68 @@
+# Feitin Product Delivery Ledger
+
+Authoritative source of truth for what is **shipped**, **in-progress**, **planned**, **deferred**, and **declined**. Update this file whenever a vertical slice changes status. Do not silently implement deferred or declined items.
+
+Status values: `planned` | `in-progress` | `shipped` | `deferred` | `declined`.
+
+---
+
+## v0 — Daily-Driver Release (Docker on Home Server/NAS + PWA)
+
+Goal: smallest reliable vertical product that replaces a paid Todoist subscription for two people across browser, desktop, and iOS PWA.
+
+| Slice | Scope | Status |
+|---|---|---|
+| **Slice 0: Repo & Harness** | Public repo scaffold, `AGENTS.md`, Go/review/testing/security standards, `Makefile`, boundary checker, Docker template, CI workflows | `shipped` |
+| **Slice 1: Backend Foundation & Auth** | Go monolith skeleton (`cmd/feitin`, layered `internal/`), SQLite WAL + forward-only migrations, healthcheck, Argon2id auth, DB-backed `HttpOnly` sessions, `Origin` CSRF guard, login rate limit, first-user admin + single-use invite flow | `shipped` |
+| **Slice 2: Core Task Domain & CRUD** | Personal vs. shared Projects, Inbox (per user), Sections, Tasks (title, due date/time, fixed recurrence `todo ...` & completion-relative recurrence `todo! ...`), completion/reopen, reschedule, full SQLite integration tests | `shipped` |
+| **Slice 3: Offline-First Sync Engine** | Monotonic `sync_seq`, idempotent `POST /api/v1/sync/push` (`mutation_id`), visibility-scoped `GET /api/v1/sync/pull`, tombstones (`deleted_at`), SSE real-time nudge (`GET /api/v1/sync/events`) | `shipped` |
+| **Slice 4: PWA Shell & Core Views** | TypeScript PWA (`web/`), served by the Go monolith for single-container deploy, IndexedDB local store + offline mutation outbox + SSE sync, Auth/Invite screens, **Inbox**, **Today** (with Overdue + one-click reschedule), **Upcoming**, and **Project** (with Sections) views, Wunderlist × Shades of Purple dark/light themes (`docs/ui-design.md`) | `shipped` |
+| **Slice 5: Quick Add (Natural Language)** | Fast Quick Add input with bilingual PT-BR + EN natural-language parser (relative/named dates, 24h & am/pm times, periods, fixed & completion-relative recurrence, multi-weekday, weekdays/weekends, `every other`, `starting`, `#Project/Section` autocomplete + dismissible live chips) + basic UI parity (recurrence editor in drawer, project edit/delete, collapsible sections, inline section add, `Esc` shortcut) | `shipped` |
+| **Slice 6: Reminders & Web Push** | Time-based reminders per task, VAPID Web Push delivery from Go monolith scheduler (`feitin gen-vapid` + 30s ticker + automatic 404/410 pruning), subscription management, iOS Home Screen PWA install & notification permission flow | `shipped` |
+| **Slice 7: Todoist Importer & Self-Host Guide** | RFC-4180 Todoist CSV importer (`Importar` modal supporting multi-file `.csv` upload, preserving projects, sections, ISO & PT-BR/EN due dates, and recurrence) + generic Docker self-hosting & SQLite backup guide (`docs/self-hosting.md`) | `shipped` |
+
+---
+
+## v1 — Power-User & Deployment Expansion
+
+Explicitly deferred until v0 is in daily use.
+
+| Feature | Status | Notes |
+|---|---|---|
+| Priorities (`P1`–`P4`), Markdown descriptions, and subtasks | `deferred` | Moved from v0 to keep v0 small and ship faster |
+| Labels (`@tags`) | `deferred` | Moved from v0 |
+| Task assignees and comments on shared projects | `deferred` | Moved from v0 |
+| Saved filters (custom query language) & sidebar favorites | `deferred` | — |
+| Global search (`Cmd+K`) & completed task history | `deferred` | — |
+| Full keyboard shortcuts (`q`, `j/k`, `e`, etc.) | `deferred` | — |
+| Deadlines (separate from scheduled due dates) & task duration | `deferred` | — |
+| Passkeys (WebAuthn — Face ID / Touch ID) | `deferred` | Reuses the same DB session model |
+| Cloud VPS deployment guide (e.g., Hetzner) + automated off-site backup to NAS | `deferred` | v1 hosting target after validating v0 on NAS |
+
+---
+
+## Future Ideas (Unscheduled)
+
+| Feature | Status | Notes |
+|---|---|---|
+| Bulk editing (multi-select tasks to set due dates, move lists/sections, complete, or delete) | `deferred` | Batch actions across multiple selected tasks |
+| Task text descriptions (plain text notes on tasks) | `deferred` | Lightweight text body on tasks (can expand into v1 Markdown descriptions) |
+| Recurrence end dates (`até 31/12` / `until dec 31`) | `deferred` | Requires adding `recurrence_until` column and stopping rule in backend recurrence engine |
+| Monthly ordinal recurrence (`toda primeira segunda do mês` / `última sexta` / `every last friday`) | `deferred` | Requires extending backend `RecurrenceRule` with ordinal weekday-of-month semantics |
+| File attachments (images/PDFs in comments stored on Docker volume) | `deferred` | Revisit after comments land in v1 |
+| Native iOS companion app (Swift) | `deferred` | Adds Widgets, Siri/Shortcuts, Share Sheet, geofencing, and offline local notifications on top of the same backend API |
+| Desktop wrapper (Tauri) with global Quick Add shortcut | `deferred` | Evaluate only if installed PWA feels insufficient on desktop |
+
+---
+
+## Declined (Out of Scope)
+
+Do not build these unless the user explicitly reverses the decision here.
+
+| Feature | Status | Reason |
+|---|---|---|
+| Kanban board layout | `declined` | Not needed for household workflow |
+| Project templates | `declined` | Not needed |
+| Karma, streaks, and gamification | `declined` | Noise; no value for daily use |
+| Calendar timeblocking & two-way Google/Apple Calendar sync | `declined` | High maintenance cost, low value here |
+| Email-to-task ingestion | `declined` | Not needed |

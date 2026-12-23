@@ -1,0 +1,193 @@
+package logic_test
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	domainerrors "github.com/squiter/feitin/backend/internal/errors"
+	"github.com/squiter/feitin/backend/internal/logic"
+	"github.com/squiter/feitin/backend/internal/models"
+)
+
+func strPtr(s string) *string { return &s }
+func intPtr(i int) *int       { return &i }
+
+func TestComputeNextDueDate(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name        string
+		rule        models.RecurrenceRule
+		currentDue  *string
+		completedOn time.Time
+		want        string
+		wantErr     error
+	}{
+		{
+			name:        "fixed daily on time",
+			rule:        models.RecurrenceRule{Mode: models.RecurrenceModeFixed, Unit: models.RecurrenceUnitDay, Interval: 1},
+			currentDue:  strPtr("2026-06-15"),
+			completedOn: time.Date(2026, 6, 15, 14, 0, 0, 0, time.UTC),
+			want:        "2026-06-16",
+		},
+		{
+			name:        "fixed daily catches up when overdue",
+			rule:        models.RecurrenceRule{Mode: models.RecurrenceModeFixed, Unit: models.RecurrenceUnitDay, Interval: 2},
+			currentDue:  strPtr("2026-06-10"),
+			completedOn: time.Date(2026, 6, 15, 14, 0, 0, 0, time.UTC),
+			want:        "2026-06-16",
+		},
+		{
+			name:        "after_completion every 2 weeks anchors on completion date",
+			rule:        models.RecurrenceRule{Mode: models.RecurrenceModeAfterCompletion, Unit: models.RecurrenceUnitWeek, Interval: 2},
+			currentDue:  strPtr("2026-06-01"),
+			completedOn: time.Date(2026, 6, 15, 14, 0, 0, 0, time.UTC),
+			want:        "2026-06-29",
+		},
+		{
+			name:        "fixed monthly day 31 clamps to Feb 28 on non-leap year",
+			rule:        models.RecurrenceRule{Mode: models.RecurrenceModeFixed, Unit: models.RecurrenceUnitMonth, Interval: 1, MaybeDayOfMonth: intPtr(31)},
+			currentDue:  strPtr("2026-01-31"),
+			completedOn: time.Date(2026, 1, 31, 9, 0, 0, 0, time.UTC),
+			want:        "2026-02-28",
+		},
+		{
+			name:        "fixed monthly day 31 clamps to Feb 29 on leap year",
+			rule:        models.RecurrenceRule{Mode: models.RecurrenceModeFixed, Unit: models.RecurrenceUnitMonth, Interval: 1, MaybeDayOfMonth: intPtr(31)},
+			currentDue:  strPtr("2028-01-31"),
+			completedOn: time.Date(2028, 1, 31, 9, 0, 0, 0, time.UTC),
+			want:        "2028-02-29",
+		},
+		{
+			name:        "fixed monthly day 31 recovers to Mar 31 from Feb 28",
+			rule:        models.RecurrenceRule{Mode: models.RecurrenceModeFixed, Unit: models.RecurrenceUnitMonth, Interval: 1, MaybeDayOfMonth: intPtr(31)},
+			currentDue:  strPtr("2026-02-28"),
+			completedOn: time.Date(2026, 2, 28, 9, 0, 0, 0, time.UTC),
+			want:        "2026-03-31",
+		},
+		{
+			name:        "fixed yearly leap day clamps to Feb 28 next year",
+			rule:        models.RecurrenceRule{Mode: models.RecurrenceModeFixed, Unit: models.RecurrenceUnitYear, Interval: 1},
+			currentDue:  strPtr("2028-02-29"),
+			completedOn: time.Date(2028, 2, 29, 9, 0, 0, 0, time.UTC),
+			want:        "2029-02-28",
+		},
+		{
+			name: "fixed weekly specific weekdays (Mon/Wed/Fri) advances within same week",
+			rule: models.RecurrenceRule{
+				Mode:     models.RecurrenceModeFixed,
+				Unit:     models.RecurrenceUnitWeek,
+				Interval: 1,
+				Weekdays: []time.Weekday{time.Friday, time.Monday, time.Wednesday},
+			},
+			currentDue:  strPtr("2026-06-15"), // Monday
+			completedOn: time.Date(2026, 6, 15, 9, 0, 0, 0, time.UTC),
+			want:        "2026-06-17", // Wednesday
+		},
+		{
+			name: "fixed weekly specific weekdays wraps to next interval week",
+			rule: models.RecurrenceRule{
+				Mode:     models.RecurrenceModeFixed,
+				Unit:     models.RecurrenceUnitWeek,
+				Interval: 2,
+				Weekdays: []time.Weekday{time.Monday, time.Friday},
+			},
+			currentDue:  strPtr("2026-06-19"), // Friday
+			completedOn: time.Date(2026, 6, 19, 9, 0, 0, 0, time.UTC),
+			want:        "2026-06-29", // Monday two weeks after week of Jun 14
+		},
+		{
+			name:        "invalid interval rejected",
+			rule:        models.RecurrenceRule{Mode: models.RecurrenceModeFixed, Unit: models.RecurrenceUnitDay, Interval: 0},
+			completedOn: time.Date(2026, 6, 15, 9, 0, 0, 0, time.UTC),
+			wantErr:     domainerrors.ErrInvalidInput,
+		},
+		{
+			name:        "day_of_month on weekly unit rejected",
+			rule:        models.RecurrenceRule{Mode: models.RecurrenceModeFixed, Unit: models.RecurrenceUnitWeek, Interval: 1, MaybeDayOfMonth: intPtr(10)},
+			completedOn: time.Date(2026, 6, 15, 9, 0, 0, 0, time.UTC),
+			wantErr:     domainerrors.ErrInvalidInput,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := logic.ComputeNextDueDate(tc.rule, tc.currentDue, tc.completedOn)
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) {
+					t.Fatalf("ComputeNextDueDate err = %v, want %v", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("ComputeNextDueDate unexpected err: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("ComputeNextDueDate = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidateDueDateAndTime(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name    string
+		date    *string
+		timeStr *string
+		wantErr error
+	}{
+		{name: "both nil allowed"},
+		{name: "date only allowed", date: strPtr("2026-06-15")},
+		{name: "date and time allowed", date: strPtr("2026-06-15"), timeStr: strPtr("14:30")},
+		{name: "time without date rejected", timeStr: strPtr("14:30"), wantErr: domainerrors.ErrInvalidInput},
+		{name: "invalid date format rejected", date: strPtr("15/06/2026"), wantErr: domainerrors.ErrInvalidInput},
+		{name: "invalid calendar date rejected", date: strPtr("2026-02-30"), wantErr: domainerrors.ErrInvalidInput},
+		{name: "invalid time format rejected", date: strPtr("2026-06-15"), timeStr: strPtr("25:00"), wantErr: domainerrors.ErrInvalidInput},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, _, err := logic.ValidateDueDateAndTime(tc.date, tc.timeStr)
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("ValidateDueDateAndTime err = %v, want %v", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestCanAccessAndDeleteProject(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	personal := models.Project{ID: "p1", OwnerUserID: "u1", Visibility: models.ProjectVisibilityPersonal}
+	inbox := models.Project{ID: "p2", OwnerUserID: "u1", Visibility: models.ProjectVisibilityPersonal, IsInbox: true}
+	shared := models.Project{ID: "p3", OwnerUserID: "u1", Visibility: models.ProjectVisibilityShared}
+	deleted := models.Project{ID: "p4", OwnerUserID: "u1", Visibility: models.ProjectVisibilityShared, MaybeDeletedAt: &now}
+
+	if !logic.CanAccessProject(personal, "u1") {
+		t.Fatal("owner should access personal project")
+	}
+	if logic.CanAccessProject(personal, "u2") {
+		t.Fatal("other user must not access personal project")
+	}
+	if !logic.CanAccessProject(shared, "u2") {
+		t.Fatal("household member should access shared project")
+	}
+	if logic.CanAccessProject(deleted, "u1") {
+		t.Fatal("deleted project must not be accessible")
+	}
+	if err := logic.CanDeleteProject(inbox, "u1"); !errors.Is(err, domainerrors.ErrForbidden) {
+		t.Fatalf("deleting inbox err = %v, want ErrForbidden", err)
+	}
+	if err := logic.CanDeleteProject(personal, "u2"); !errors.Is(err, domainerrors.ErrNotFound) {
+		t.Fatalf("deleting other user's personal project err = %v, want ErrNotFound", err)
+	}
+	if err := logic.CanDeleteProject(personal, "u1"); err != nil {
+		t.Fatalf("owner deleting personal project unexpected err: %v", err)
+	}
+}

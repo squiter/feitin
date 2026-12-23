@@ -1,0 +1,25 @@
+package authdb
+
+import "context"
+
+// Store defines SQLite persistence operations for authentication, sessions, and invites.
+type Store interface {
+	Ping(ctx context.Context) error
+	CountUsers(ctx context.Context) (int, error)
+	GetUserByID(ctx context.Context, userID string) (UserRow, error)
+	MaybeGetUserByEmail(ctx context.Context, normalizedEmail string) (*UserRow, error)
+	CreateBootstrapUserAndSession(ctx context.Context, user UserRow, session SessionRow) error
+	RedeemInviteAndCreateUserAndSession(
+		ctx context.Context,
+		inviteTokenHash string,
+		nowRFC3339 string,
+		user UserRow,
+		session SessionRow,
+	) error
+	CreateSession(ctx context.Context, session SessionRow) error
+	MaybeGetSessionByTokenHash(ctx context.Context, tokenHash string) (*SessionRow, error)
+	TouchSession(ctx context.Context, sessionID string, lastSeenAtRFC3339 string) error
+	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
+	CreateInvite(ctx context.Context, invite InviteRow) error
+	MaybeGetInviteByTokenHash(ctx context.Context, tokenHash string) (*InviteRow, error)
+}

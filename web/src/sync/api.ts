@@ -1,0 +1,131 @@
+import type {
+  AuthStatus,
+  Reminder,
+  SyncMutation,
+  SyncPullResponse,
+  SyncPushResponse,
+  User,
+  VAPIDKeyInfo,
+} from '../domain/types';
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function requestJSON<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await fetch(path, {
+    credentials: 'include',
+    headers: {
+      ...(init.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(init.headers ?? {}),
+    },
+    ...init,
+  });
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  let data: Record<string, unknown> = {};
+  try {
+    data = (await res.json()) as Record<string, unknown>;
+  } catch {
+    // Non-JSON error body
+  }
+
+  if (!res.ok) {
+    const msg = typeof data.error === 'string' ? data.error : `Erro HTTP ${res.status}`;
+    throw new ApiError(res.status, msg);
+  }
+  return data as T;
+}
+
+export const api = {
+  getAuthStatus(): Promise<AuthStatus> {
+    return requestJSON<AuthStatus>('/api/v1/auth/status');
+  },
+
+  getMe(): Promise<{ user: User }> {
+    return requestJSON<{ user: User }>('/api/v1/auth/me');
+  },
+
+  register(payload: { email: string; display_name: string; password: string; invite_token?: string }): Promise<{ user: User }> {
+    return requestJSON<{ user: User }>('/api/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  login(payload: { email: string; password: string }): Promise<{ user: User }> {
+    return requestJSON<{ user: User }>('/api/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  logout(): Promise<void> {
+    return requestJSON<void>('/api/v1/auth/logout', { method: 'POST' });
+  },
+
+  createInvite(): Promise<{ id: string; token: string; expires_at: string }> {
+    return requestJSON<{ id: string; token: string; expires_at: string }>('/api/v1/auth/invites', {
+      method: 'POST',
+    });
+  },
+
+  syncPull(since: number): Promise<SyncPullResponse> {
+    return requestJSON<SyncPullResponse>(`/api/v1/sync/pull?since=${since}`);
+  },
+
+  syncPush(mutations: SyncMutation[]): Promise<SyncPushResponse> {
+    return requestJSON<SyncPushResponse>('/api/v1/sync/push', {
+      method: 'POST',
+      body: JSON.stringify({ mutations }),
+    });
+  },
+
+  getVAPIDPublicKey(): Promise<VAPIDKeyInfo> {
+    return requestJSON<VAPIDKeyInfo>('/api/v1/push/vapid-public-key');
+  },
+
+  subscribePush(payload: { endpoint: string; keys: { p256dh: string; auth: string } }): Promise<void> {
+    return requestJSON<void>('/api/v1/push/subscriptions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  unsubscribePush(endpoint: string): Promise<void> {
+    return requestJSON<void>('/api/v1/push/subscriptions', {
+      method: 'DELETE',
+      body: JSON.stringify({ endpoint }),
+    });
+  },
+
+  sendTestPush(): Promise<{ sent: number; pruned_endpoints: number; failed: number }> {
+    return requestJSON<{ sent: number; pruned_endpoints: number; failed: number }>('/api/v1/push/test', {
+      method: 'POST',
+    });
+  },
+
+  listTaskReminders(taskId: string): Promise<{ reminders: Reminder[] }> {
+    return requestJSON<{ reminders: Reminder[] }>(`/api/v1/tasks/${encodeURIComponent(taskId)}/reminders`);
+  },
+
+  createTaskReminder(taskId: string, remindAtRFC3339: string): Promise<{ reminder: Reminder }> {
+    return requestJSON<{ reminder: Reminder }>(`/api/v1/tasks/${encodeURIComponent(taskId)}/reminders`, {
+      method: 'POST',
+      body: JSON.stringify({ remind_at: remindAtRFC3339 }),
+    });
+  },
+
+  deleteReminder(reminderId: string): Promise<void> {
+    return requestJSON<void>(`/api/v1/reminders/${encodeURIComponent(reminderId)}`, {
+      method: 'DELETE',
+    });
+  },
+};
