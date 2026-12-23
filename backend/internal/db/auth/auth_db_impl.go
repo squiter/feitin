@@ -547,11 +547,11 @@ func (s *SQLiteStore) TouchAPIToken(ctx context.Context, tokenID string, lastUse
 	return nil
 }
 
-func (s *SQLiteStore) RevokeAPIToken(ctx context.Context, userID string, tokenID string, revokedAtRFC3339 string) error {
+func (s *SQLiteStore) RevokeAPIToken(ctx context.Context, userID string, tokenID string, revokedAt string) error {
 	res, err := s.db.ExecContext(
 		ctx,
 		`UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND user_id = ? AND revoked_at IS NULL`,
-		revokedAtRFC3339,
+		revokedAt,
 		tokenID,
 		userID,
 	)
