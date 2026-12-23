@@ -51,7 +51,7 @@ Explicitly deferred until v0 is in daily use.
 | Feitin CLI (`feitin-cli` / subcommands) | `deferred` | List Today/Inbox/Projects, add tasks with NL Quick Add, complete, reschedule from terminal |
 | Feitin MCP server | `deferred` | Expose safe read/write task & project tools to AI coding agents via PAT |
 | Todoist API Token one-click importer | `deferred` | Optional direct API import (full-backup `.zip` upload already shipped in Slice 7) |
-| Isolated guest invites (multi-household / non-shared accounts) | `deferred` | Invite external users to share the same Feitin server with their own isolated account that cannot see the host's `shared` projects (stepping stone to per-project/group sharing) |
+| Isolated guest invites (multi-household / non-shared accounts) | `shipped` | Shipped in `v0.3.0` (`0007_account_scope.sql`, `household` collaborator vs `isolated` independent user invites across REST, sync pull/push, reminders, SSE, and Settings UI) |
 | Data backup & restore (in-app export/import & snapshot restore) | `deferred` | Export and restore user data (projects, sections, tasks, recurrence, reminders) via portable versioned JSON/ZIP backup from Settings, plus admin full SQLite online backup/restore workflow |
 
 ---

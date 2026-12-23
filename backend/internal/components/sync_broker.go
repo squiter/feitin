@@ -15,6 +15,7 @@ type SyncEvent struct {
 
 type syncSubscriber struct {
 	userID string
+	scope  models.AccountScope
 	ch     chan SyncEvent
 }
 
@@ -32,13 +33,16 @@ func NewSyncBroker() *SyncBroker {
 	}
 }
 
-// Subscribe registers a listener for userID and returns an event channel plus an unsubscribe func.
-func (b *SyncBroker) Subscribe(userID string) (<-chan SyncEvent, func()) {
+// Subscribe registers a listener for userID/scope and returns an event channel plus an unsubscribe func.
+func (b *SyncBroker) Subscribe(userID string, scope models.AccountScope) (<-chan SyncEvent, func()) {
+	if scope == "" {
+		scope = models.AccountScopeHousehold
+	}
 	b.mu.Lock()
 	b.nextID++
 	id := b.nextID
 	ch := make(chan SyncEvent, 8)
-	b.subscribers[id] = syncSubscriber{userID: userID, ch: ch}
+	b.subscribers[id] = syncSubscriber{userID: userID, scope: scope, ch: ch}
 	b.mu.Unlock()
 
 	var once sync.Once
@@ -65,8 +69,10 @@ func (b *SyncBroker) Publish(event SyncEvent) {
 	defer b.mu.RUnlock()
 
 	for _, sub := range b.subscribers {
-		if event.Visibility != models.ProjectVisibilityShared && sub.userID != event.OwnerUserID {
-			continue
+		if sub.userID != event.OwnerUserID {
+			if event.Visibility != models.ProjectVisibilityShared || sub.scope != models.AccountScopeHousehold {
+				continue
+			}
 		}
 		select {
 		case sub.ch <- event:

@@ -8,7 +8,7 @@ type Store interface {
 	MaybeGetInboxProject(ctx context.Context, ownerUserID string) (*ProjectRow, error)
 	CreateProject(ctx context.Context, row ProjectRow) error
 	GetProjectByID(ctx context.Context, projectID string) (ProjectRow, error)
-	ListVisibleProjects(ctx context.Context, userID string) ([]ProjectRow, error)
+	ListVisibleProjects(ctx context.Context, userID string, includeShared bool) ([]ProjectRow, error)
 	UpdateProject(ctx context.Context, row ProjectRow) error
 	SoftDeleteProject(ctx context.Context, projectID string, deletedAtRFC3339 string) error
 
@@ -25,6 +25,7 @@ type Store interface {
 	ListVisibleTasks(
 		ctx context.Context,
 		userID string,
+		includeShared bool,
 		maybeProjectID *string,
 		maybeMaxDueDate *string,
 		onlyWithDueDate bool,

@@ -241,7 +241,7 @@ func (s *Server) handleSyncEvents(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprintf(w, "event: ready\ndata: {\"status\":\"connected\"}\n\n")
 	flusher.Flush()
 
-	events, unsubscribe := s.opts.SyncBroker.Subscribe(actor.ID)
+	events, unsubscribe := s.opts.SyncBroker.Subscribe(actor.ID, actor.Scope)
 	defer unsubscribe()
 
 	keepalive := time.NewTicker(25 * time.Second)

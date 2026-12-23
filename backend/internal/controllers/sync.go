@@ -39,7 +39,7 @@ func PullSync(ctx context.Context, actor models.User, sinceSeq int64, deps SyncD
 		}
 	}
 
-	delta, err := deps.SyncStore.PullVisibleChanges(ctx, actor.ID, sinceSeq)
+	delta, err := deps.SyncStore.PullVisibleChanges(ctx, actor.ID, logic.CanAccessSharedProjects(actor), sinceSeq)
 	if err != nil {
 		return models.SyncPullResult{}, err
 	}
@@ -190,7 +190,7 @@ func applyOneSyncMutation(
 ) (models.ProjectVisibility, string, string, error) {
 	switch m.Type {
 	case models.SyncMutationProjectUpsert:
-		existing, err := getAccessibleProject(ctx, actor.ID, m.EntityID, deps.TaskDeps)
+		existing, err := getAccessibleProject(ctx, actor, m.EntityID, deps.TaskDeps)
 		if err == nil {
 			prevVis := existing.Visibility
 			updated, err := UpdateProject(ctx, actor, existing.ID, models.UpdateProjectInput{
@@ -247,7 +247,7 @@ func applyOneSyncMutation(
 		return created.Visibility, created.OwnerUserID, "project", nil
 
 	case models.SyncMutationProjectDelete:
-		proj, err := getAccessibleProject(ctx, actor.ID, m.EntityID, deps.TaskDeps)
+		proj, err := getAccessibleProject(ctx, actor, m.EntityID, deps.TaskDeps)
 		if err != nil {
 			return "", "", "", err
 		}
@@ -257,9 +257,9 @@ func applyOneSyncMutation(
 		return proj.Visibility, proj.OwnerUserID, "project", nil
 
 	case models.SyncMutationSectionUpsert:
-		existing, err := getAccessibleSection(ctx, actor.ID, m.EntityID, deps.TaskDeps)
+		existing, err := getAccessibleSection(ctx, actor, m.EntityID, deps.TaskDeps)
 		if err == nil {
-			proj, err := getAccessibleProject(ctx, actor.ID, existing.ProjectID, deps.TaskDeps)
+			proj, err := getAccessibleProject(ctx, actor, existing.ProjectID, deps.TaskDeps)
 			if err != nil {
 				return "", "", "", err
 			}
@@ -277,7 +277,7 @@ func applyOneSyncMutation(
 		if m.MaybeSectionProjectID == nil || strings.TrimSpace(*m.MaybeSectionProjectID) == "" {
 			return "", "", "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "project_id is required for section creation")
 		}
-		proj, err := getAccessibleProject(ctx, actor.ID, strings.TrimSpace(*m.MaybeSectionProjectID), deps.TaskDeps)
+		proj, err := getAccessibleProject(ctx, actor, strings.TrimSpace(*m.MaybeSectionProjectID), deps.TaskDeps)
 		if err != nil {
 			return "", "", "", err
 		}
@@ -301,11 +301,11 @@ func applyOneSyncMutation(
 		return proj.Visibility, proj.OwnerUserID, "section", nil
 
 	case models.SyncMutationSectionDelete:
-		sec, err := getAccessibleSection(ctx, actor.ID, m.EntityID, deps.TaskDeps)
+		sec, err := getAccessibleSection(ctx, actor, m.EntityID, deps.TaskDeps)
 		if err != nil {
 			return "", "", "", err
 		}
-		proj, err := getAccessibleProject(ctx, actor.ID, sec.ProjectID, deps.TaskDeps)
+		proj, err := getAccessibleProject(ctx, actor, sec.ProjectID, deps.TaskDeps)
 		if err != nil {
 			return "", "", "", err
 		}
@@ -315,7 +315,7 @@ func applyOneSyncMutation(
 		return proj.Visibility, proj.OwnerUserID, "section", nil
 
 	case models.SyncMutationTaskUpsert:
-		existing, err := getAccessibleTask(ctx, actor.ID, m.EntityID, deps.TaskDeps)
+		existing, err := getAccessibleTask(ctx, actor, m.EntityID, deps.TaskDeps)
 		if err == nil {
 			updated, err := UpdateTask(ctx, actor, existing.ID, models.UpdateTaskInput{
 				MaybeProjectID:  m.MaybeTaskProjectID,
@@ -334,7 +334,7 @@ func applyOneSyncMutation(
 			if err != nil {
 				return "", "", "", err
 			}
-			proj, err := getAccessibleProject(ctx, actor.ID, updated.ProjectID, deps.TaskDeps)
+			proj, err := getAccessibleProject(ctx, actor, updated.ProjectID, deps.TaskDeps)
 			if err != nil {
 				return "", "", "", err
 			}
@@ -380,7 +380,7 @@ func applyOneSyncMutation(
 		if err != nil {
 			return "", "", "", err
 		}
-		proj, err := getAccessibleProject(ctx, actor.ID, created.ProjectID, deps.TaskDeps)
+		proj, err := getAccessibleProject(ctx, actor, created.ProjectID, deps.TaskDeps)
 		if err != nil {
 			return "", "", "", err
 		}
@@ -391,7 +391,7 @@ func applyOneSyncMutation(
 		if err != nil {
 			return "", "", "", err
 		}
-		proj, err := getAccessibleProject(ctx, actor.ID, updated.ProjectID, deps.TaskDeps)
+		proj, err := getAccessibleProject(ctx, actor, updated.ProjectID, deps.TaskDeps)
 		if err != nil {
 			return "", "", "", err
 		}
@@ -402,18 +402,18 @@ func applyOneSyncMutation(
 		if err != nil {
 			return "", "", "", err
 		}
-		proj, err := getAccessibleProject(ctx, actor.ID, updated.ProjectID, deps.TaskDeps)
+		proj, err := getAccessibleProject(ctx, actor, updated.ProjectID, deps.TaskDeps)
 		if err != nil {
 			return "", "", "", err
 		}
 		return proj.Visibility, proj.OwnerUserID, "task", nil
 
 	case models.SyncMutationTaskDelete:
-		task, err := getAccessibleTask(ctx, actor.ID, m.EntityID, deps.TaskDeps)
+		task, err := getAccessibleTask(ctx, actor, m.EntityID, deps.TaskDeps)
 		if err != nil {
 			return "", "", "", err
 		}
-		proj, err := getAccessibleProject(ctx, actor.ID, task.ProjectID, deps.TaskDeps)
+		proj, err := getAccessibleProject(ctx, actor, task.ProjectID, deps.TaskDeps)
 		if err != nil {
 			return "", "", "", err
 		}

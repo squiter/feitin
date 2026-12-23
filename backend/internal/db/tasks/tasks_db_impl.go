@@ -102,12 +102,16 @@ func (s *SQLiteStore) GetProjectByID(ctx context.Context, projectID string) (Pro
 	return row, nil
 }
 
-func (s *SQLiteStore) ListVisibleProjects(ctx context.Context, userID string) ([]ProjectRow, error) {
+func (s *SQLiteStore) ListVisibleProjects(ctx context.Context, userID string, includeShared bool) ([]ProjectRow, error) {
+	visClause := "owner_user_id = ?"
+	if includeShared {
+		visClause = "(visibility = 'shared' OR owner_user_id = ?)"
+	}
 	rows, err := s.db.QueryContext(
 		ctx,
 		`SELECT id, owner_user_id, name, visibility, is_inbox, color, sort_order, created_at, updated_at, deleted_at
 		 FROM projects
-		 WHERE deleted_at IS NULL AND (visibility = 'shared' OR owner_user_id = ?)
+		 WHERE deleted_at IS NULL AND `+visClause+`
 		 ORDER BY is_inbox DESC, sort_order ASC, created_at ASC`,
 		userID,
 	)
@@ -529,6 +533,7 @@ func (s *SQLiteStore) GetTaskByID(ctx context.Context, taskID string) (TaskRow, 
 func (s *SQLiteStore) ListVisibleTasks(
 	ctx context.Context,
 	userID string,
+	includeShared bool,
 	maybeProjectID *string,
 	maybeMaxDueDate *string,
 	onlyWithDueDate bool,
@@ -537,7 +542,11 @@ func (s *SQLiteStore) ListVisibleTasks(
 	var where []string
 	var args []any
 
-	where = append(where, "t.deleted_at IS NULL", "p.deleted_at IS NULL", "(p.visibility = 'shared' OR p.owner_user_id = ?)")
+	visClause := "p.owner_user_id = ?"
+	if includeShared {
+		visClause = "(p.visibility = 'shared' OR p.owner_user_id = ?)"
+	}
+	where = append(where, "t.deleted_at IS NULL", "p.deleted_at IS NULL", visClause)
 	args = append(args, userID)
 
 	if maybeProjectID != nil {

@@ -553,3 +553,252 @@ func TestTaskPriorityAndLabelsCRUDAndSync(t *testing.T) {
 		t.Fatalf("task %s not found in sync pull", created.ID)
 	}
 }
+
+func TestIsolatedUserInviteCannotSeeSharedProjectsOrTasks(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	admin, collaborator := setupTwoUsers(t, app)
+
+	// Admin creates a shared project + task and a personal project + task.
+	sharedProjRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/projects", map[string]any{
+		"name":       "Mercado Compartilhado",
+		"visibility": "shared",
+	}, app.publicURL)
+	if sharedProjRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create shared project status = %d, want 201", sharedProjRes.StatusCode)
+	}
+	sharedProj := decodeBody[struct {
+		Project projectJSON `json:"project"`
+	}](t, sharedProjRes).Project
+
+	sharedTaskRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"project_id": sharedProj.ID,
+		"title":      "Comprar leite",
+	}, app.publicURL)
+	if sharedTaskRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create shared task status = %d, want 201", sharedTaskRes.StatusCode)
+	}
+	sharedTask := decodeBody[struct {
+		Task taskJSON `json:"task"`
+	}](t, sharedTaskRes).Task
+
+	// Collaborator (household) MUST see Admin's shared project and task.
+	collabProjRes := app.doJSON(t, collaborator, http.MethodGet, "/api/v1/projects", nil, "")
+	collabProjs := decodeBody[struct {
+		Projects []projectJSON `json:"projects"`
+	}](t, collabProjRes).Projects
+	collabSawShared := false
+	for _, p := range collabProjs {
+		if p.ID == sharedProj.ID {
+			collabSawShared = true
+		}
+	}
+	if !collabSawShared {
+		t.Fatalf("household collaborator should see shared project %s", sharedProj.ID)
+	}
+
+	// Admin creates an ISOLATED invite for an independent guest account.
+	isoInvRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/auth/invites", map[string]any{
+		"scope": "isolated",
+	}, app.publicURL)
+	if isoInvRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create isolated invite status = %d, want 201", isoInvRes.StatusCode)
+	}
+	isoInv := decodeBody[struct {
+		Token string `json:"token"`
+		Scope string `json:"scope"`
+	}](t, isoInvRes)
+	if isoInv.Scope != "isolated" {
+		t.Fatalf("invite scope = %q, want isolated", isoInv.Scope)
+	}
+
+	guest := newBrowserClient(t)
+	regRes := app.doJSON(t, guest, http.MethodPost, "/api/v1/auth/register", map[string]any{
+		"email":        "guest@example.com",
+		"display_name": "Guest",
+		"password":     "guest-secure-passphrase",
+		"invite_token": isoInv.Token,
+	}, app.publicURL)
+	if regRes.StatusCode != http.StatusCreated {
+		t.Fatalf("register isolated guest status = %d, want 201", regRes.StatusCode)
+	}
+	regBody := decodeBody[struct {
+		User struct {
+			Scope string `json:"scope"`
+		} `json:"user"`
+	}](t, regRes)
+	if regBody.User.Scope != "isolated" {
+		t.Fatalf("guest user scope = %q, want isolated", regBody.User.Scope)
+	}
+
+	// Guest lists projects -> must see ONLY their own Inbox, NEVER Admin's shared project.
+	guestProjRes := app.doJSON(t, guest, http.MethodGet, "/api/v1/projects", nil, "")
+	guestProjs := decodeBody[struct {
+		Projects []projectJSON `json:"projects"`
+	}](t, guestProjRes).Projects
+	if len(guestProjs) != 1 || !guestProjs[0].IsInbox {
+		t.Fatalf("isolated guest projects = %+v, want only their own Inbox", guestProjs)
+	}
+
+	// Guest lists tasks -> 0 tasks from Admin.
+	guestTasksRes := app.doJSON(t, guest, http.MethodGet, "/api/v1/tasks", nil, "")
+	guestTasks := decodeBody[struct {
+		Tasks []taskJSON `json:"tasks"`
+	}](t, guestTasksRes).Tasks
+	if len(guestTasks) != 0 {
+		t.Fatalf("isolated guest tasks = %+v, want 0", guestTasks)
+	}
+
+	// Guest direct GET on Admin's shared task -> 404.
+	directRes := app.doJSON(t, guest, http.MethodGet, "/api/v1/tasks/"+sharedTask.ID, nil, "")
+	if directRes.StatusCode != http.StatusNotFound {
+		t.Fatalf("isolated guest direct GET shared task status = %d, want 404", directRes.StatusCode)
+	}
+	_ = directRes.Body.Close()
+
+	// Guest sync pull -> must see ONLY their own Inbox and 0 Admin tasks/projects.
+	pullRes := app.doJSON(t, guest, http.MethodGet, "/api/v1/sync/pull?since=0", nil, "")
+	pull := decodeBody[syncPullResp](t, pullRes)
+	if len(pull.Projects) != 1 || !pull.Projects[0].IsInbox || len(pull.Tasks) != 0 || len(pull.RevokedProjectIDs) != 0 {
+		t.Fatalf("isolated guest sync pull leaked data: %+v", pull)
+	}
+
+	// Guest CANNOT create a shared project -> 403 Forbidden.
+	forbidCreateRes := app.doJSON(t, guest, http.MethodPost, "/api/v1/projects", map[string]any{
+		"name":       "Attempt Shared",
+		"visibility": "shared",
+	}, app.publicURL)
+	if forbidCreateRes.StatusCode != http.StatusForbidden {
+		t.Fatalf("isolated guest create shared project status = %d, want 403", forbidCreateRes.StatusCode)
+	}
+	_ = forbidCreateRes.Body.Close()
+
+	// Guest creates a personal project + task -> Admin cannot see it either.
+	guestOwnProjRes := app.doJSON(t, guest, http.MethodPost, "/api/v1/projects", map[string]any{
+		"name":       "Guest Private",
+		"visibility": "personal",
+	}, app.publicURL)
+	if guestOwnProjRes.StatusCode != http.StatusCreated {
+		t.Fatalf("guest create personal project status = %d, want 201", guestOwnProjRes.StatusCode)
+	}
+	guestOwnProj := decodeBody[struct {
+		Project projectJSON `json:"project"`
+	}](t, guestOwnProjRes).Project
+
+	// Guest CANNOT promote personal project to shared -> 403 Forbidden.
+	forbidPatchRes := app.doJSON(t, guest, http.MethodPatch, "/api/v1/projects/"+guestOwnProj.ID, map[string]any{
+		"visibility": "shared",
+	}, app.publicURL)
+	if forbidPatchRes.StatusCode != http.StatusForbidden {
+		t.Fatalf("isolated guest promote project to shared status = %d, want 403", forbidPatchRes.StatusCode)
+	}
+	_ = forbidPatchRes.Body.Close()
+
+	// Admin cannot see Guest's personal project.
+	adminProjRes := app.doJSON(t, admin, http.MethodGet, "/api/v1/projects", nil, "")
+	adminProjs := decodeBody[struct {
+		Projects []projectJSON `json:"projects"`
+	}](t, adminProjRes).Projects
+	for _, p := range adminProjs {
+		if p.ID == guestOwnProj.ID {
+			t.Fatalf("admin should not see isolated guest project %s", guestOwnProj.ID)
+		}
+	}
+}
+
+func TestAdminUsersListResetPasswordAndDelete(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	admin, member := setupTwoUsers(t, app)
+
+	// Non-admin cannot list users -> 403.
+	memberListRes := app.doJSON(t, member, http.MethodGet, "/api/v1/admin/users", nil, "")
+	if memberListRes.StatusCode != http.StatusForbidden {
+		t.Fatalf("member GET /api/v1/admin/users status = %d, want 403", memberListRes.StatusCode)
+	}
+	_ = memberListRes.Body.Close()
+
+	// Admin lists users -> sees both admin and member.
+	listRes := app.doJSON(t, admin, http.MethodGet, "/api/v1/admin/users", nil, "")
+	if listRes.StatusCode != http.StatusOK {
+		t.Fatalf("admin GET /api/v1/admin/users status = %d, want 200", listRes.StatusCode)
+	}
+	listed := decodeBody[struct {
+		Users []struct {
+			ID    string `json:"id"`
+			Email string `json:"email"`
+			Role  string `json:"role"`
+		} `json:"users"`
+	}](t, listRes).Users
+	if len(listed) != 2 {
+		t.Fatalf("listed users = %d, want 2", len(listed))
+	}
+
+	var adminID, memberID string
+	for _, u := range listed {
+		if u.Role == "admin" {
+			adminID = u.ID
+		} else {
+			memberID = u.ID
+		}
+	}
+
+	// Admin cannot delete themselves -> 403.
+	selfDelRes := app.doJSON(t, admin, http.MethodDelete, "/api/v1/admin/users/"+adminID, nil, app.publicURL)
+	if selfDelRes.StatusCode != http.StatusForbidden {
+		t.Fatalf("admin self-delete status = %d, want 403", selfDelRes.StatusCode)
+	}
+	_ = selfDelRes.Body.Close()
+
+	// Admin issues password reset token for member.
+	resetIssueRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/admin/users/"+memberID+"/reset-password", nil, app.publicURL)
+	if resetIssueRes.StatusCode != http.StatusCreated {
+		t.Fatalf("issue password reset status = %d, want 201", resetIssueRes.StatusCode)
+	}
+	resetTok := decodeBody[struct {
+		Token string `json:"token"`
+	}](t, resetIssueRes).Token
+
+	// Member redeems reset token on a fresh browser client -> sets new password & logs in.
+	freshClient := newBrowserClient(t)
+	redeemRes := app.doJSON(t, freshClient, http.MethodPost, "/api/v1/auth/reset-password", map[string]any{
+		"token":    resetTok,
+		"password": "brand-new-strong-password-123",
+	}, app.publicURL)
+	if redeemRes.StatusCode != http.StatusOK {
+		t.Fatalf("redeem password reset status = %d, want 200", redeemRes.StatusCode)
+	}
+	_ = redeemRes.Body.Close()
+
+	// Reusing the same reset token fails -> 403.
+	reuseRes := app.doJSON(t, freshClient, http.MethodPost, "/api/v1/auth/reset-password", map[string]any{
+		"token":    resetTok,
+		"password": "another-strong-password-456",
+	}, app.publicURL)
+	if reuseRes.StatusCode != http.StatusForbidden {
+		t.Fatalf("reusing password reset token status = %d, want 403", reuseRes.StatusCode)
+	}
+	_ = reuseRes.Body.Close()
+
+	// Old member session was revoked -> 401.
+	oldMeRes := app.doJSON(t, member, http.MethodGet, "/api/v1/auth/me", nil, "")
+	if oldMeRes.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("old member session after reset status = %d, want 401", oldMeRes.StatusCode)
+	}
+	_ = oldMeRes.Body.Close()
+
+	// Admin deletes member -> 204, and user list now has 1 user.
+	delRes := app.doJSON(t, admin, http.MethodDelete, "/api/v1/admin/users/"+memberID, nil, app.publicURL)
+	if delRes.StatusCode != http.StatusNoContent {
+		t.Fatalf("admin delete member status = %d, want 204", delRes.StatusCode)
+	}
+	_ = delRes.Body.Close()
+
+	listAfterRes := app.doJSON(t, admin, http.MethodGet, "/api/v1/admin/users", nil, "")
+	listedAfter := decodeBody[struct {
+		Users []struct{ ID string `json:"id"` } `json:"users"`
+	}](t, listAfterRes).Users
+	if len(listedAfter) != 1 {
+		t.Fatalf("listed users after delete = %d, want 1", len(listedAfter))
+	}
+}

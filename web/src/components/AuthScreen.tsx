@@ -5,14 +5,19 @@ import { api, ApiError } from '../sync/api';
 interface AuthScreenProps {
   status: AuthStatus;
   initialInviteToken?: string;
+  initialResetToken?: string;
   onAuthenticated: (user: User) => void;
 }
 
-export function AuthScreen({ status, initialInviteToken, onAuthenticated }: AuthScreenProps) {
-  const defaultMode: 'login' | 'register' =
-    status.needs_bootstrap || Boolean(initialInviteToken) ? 'register' : 'login';
+export function AuthScreen({ status, initialInviteToken, initialResetToken, onAuthenticated }: AuthScreenProps) {
+  const defaultMode: 'login' | 'register' | 'reset' = initialResetToken
+    ? 'reset'
+    : status.needs_bootstrap || Boolean(initialInviteToken)
+      ? 'register'
+      : 'login';
 
-  const [mode, setMode] = useState<'login' | 'register'>(defaultMode);
+  const [mode, setMode] = useState<'login' | 'register' | 'reset'>(defaultMode);
+  const [resetToken] = useState(initialResetToken ?? '');
   const [email, setEmail] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -25,7 +30,11 @@ export function AuthScreen({ status, initialInviteToken, onAuthenticated }: Auth
     setError(null);
     setSubmitting(true);
     try {
-      if (mode === 'register') {
+      if (mode === 'reset') {
+        const res = await api.resetPassword({ token: resetToken.trim(), password });
+        window.history.replaceState({}, '', '/');
+        onAuthenticated(res.user);
+      } else if (mode === 'register') {
         const res = await api.register({
           email,
           display_name: displayName,
@@ -53,28 +62,32 @@ export function AuthScreen({ status, initialInviteToken, onAuthenticated }: Auth
         </div>
 
         <p className="auth-sub">
-          {status.needs_bootstrap
-            ? 'Crie a primeira conta (administrador) desta instância do Feitin.'
-            : mode === 'register'
-              ? 'Use o código de convite para criar sua conta.'
-              : 'Entre para sincronizar suas listas e tarefas.'}
+          {mode === 'reset'
+            ? 'Defina sua nova senha para voltar a acessar sua conta.'
+            : status.needs_bootstrap
+              ? 'Crie a primeira conta (administrador) desta instância do Feitin.'
+              : mode === 'register'
+                ? 'Use o código de convite para criar sua conta.'
+                : 'Entre para sincronizar suas listas e tarefas.'}
         </p>
 
         {error && <div className="error-banner">{error}</div>}
 
         <form onSubmit={handleSubmit}>
-          <div className="form-field">
-            <label htmlFor="auth-email">E-mail</label>
-            <input
-              id="auth-email"
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="voce@exemplo.com"
-            />
-          </div>
+          {mode !== 'reset' && (
+            <div className="form-field">
+              <label htmlFor="auth-email">E-mail</label>
+              <input
+                id="auth-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="voce@exemplo.com"
+              />
+            </div>
+          )}
 
           {mode === 'register' && (
             <div className="form-field">

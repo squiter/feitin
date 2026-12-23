@@ -164,30 +164,43 @@ func TestCanAccessAndDeleteProject(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2026, 6, 15, 10, 0, 0, 0, time.UTC)
+	owner := models.User{ID: "u1", Scope: models.AccountScopeHousehold}
+	collaborator := models.User{ID: "u2", Scope: models.AccountScopeHousehold}
+	isolated := models.User{ID: "u3", Scope: models.AccountScopeIsolated}
+
 	personal := models.Project{ID: "p1", OwnerUserID: "u1", Visibility: models.ProjectVisibilityPersonal}
 	inbox := models.Project{ID: "p2", OwnerUserID: "u1", Visibility: models.ProjectVisibilityPersonal, IsInbox: true}
 	shared := models.Project{ID: "p3", OwnerUserID: "u1", Visibility: models.ProjectVisibilityShared}
 	deleted := models.Project{ID: "p4", OwnerUserID: "u1", Visibility: models.ProjectVisibilityShared, MaybeDeletedAt: &now}
 
-	if !logic.CanAccessProject(personal, "u1") {
+	if !logic.CanAccessProject(personal, owner) {
 		t.Fatal("owner should access personal project")
 	}
-	if logic.CanAccessProject(personal, "u2") {
+	if logic.CanAccessProject(personal, collaborator) {
 		t.Fatal("other user must not access personal project")
 	}
-	if !logic.CanAccessProject(shared, "u2") {
+	if !logic.CanAccessProject(shared, collaborator) {
 		t.Fatal("household member should access shared project")
 	}
-	if logic.CanAccessProject(deleted, "u1") {
+	if logic.CanAccessProject(shared, isolated) {
+		t.Fatal("isolated user must not access household shared project")
+	}
+	if logic.CanAccessProject(deleted, owner) {
 		t.Fatal("deleted project must not be accessible")
 	}
-	if err := logic.CanDeleteProject(inbox, "u1"); !errors.Is(err, domainerrors.ErrForbidden) {
+	if err := logic.CanCreateProjectWithVisibility(isolated, models.ProjectVisibilityShared); !errors.Is(err, domainerrors.ErrForbidden) {
+		t.Fatalf("isolated creating shared project err = %v, want ErrForbidden", err)
+	}
+	if err := logic.CanCreateProjectWithVisibility(isolated, models.ProjectVisibilityPersonal); err != nil {
+		t.Fatalf("isolated creating personal project unexpected err: %v", err)
+	}
+	if err := logic.CanDeleteProject(inbox, owner); !errors.Is(err, domainerrors.ErrForbidden) {
 		t.Fatalf("deleting inbox err = %v, want ErrForbidden", err)
 	}
-	if err := logic.CanDeleteProject(personal, "u2"); !errors.Is(err, domainerrors.ErrNotFound) {
+	if err := logic.CanDeleteProject(personal, collaborator); !errors.Is(err, domainerrors.ErrNotFound) {
 		t.Fatalf("deleting other user's personal project err = %v, want ErrNotFound", err)
 	}
-	if err := logic.CanDeleteProject(personal, "u1"); err != nil {
+	if err := logic.CanDeleteProject(personal, owner); err != nil {
 		t.Fatalf("owner deleting personal project unexpected err: %v", err)
 	}
 }

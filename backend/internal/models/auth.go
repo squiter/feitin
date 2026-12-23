@@ -10,6 +10,15 @@ const (
 	UserRoleMember UserRole = "member"
 )
 
+// AccountScope controls whether a user participates in the household's shared projects
+// or operates as a fully isolated independent account on the same server.
+type AccountScope string
+
+const (
+	AccountScopeHousehold AccountScope = "household"
+	AccountScopeIsolated  AccountScope = "isolated"
+)
+
 // RegistrationMode controls who may create an account on the instance.
 type RegistrationMode string
 
@@ -25,6 +34,7 @@ type User struct {
 	DisplayName  string
 	PasswordHash string
 	Role         UserRole
+	Scope        AccountScope
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
@@ -44,6 +54,7 @@ type Invite struct {
 	ID              string
 	TokenHash       string
 	CreatedByUserID string
+	Scope           AccountScope
 	ExpiresAt       time.Time
 	MaybeUsedByID   *string
 	MaybeUsedAt     *time.Time
@@ -74,6 +85,23 @@ type AuthResult struct {
 // CreatedInvite bundles a persisted invite record with the raw single-use token returned once.
 type CreatedInvite struct {
 	Invite   Invite
+	RawToken string
+}
+
+// PasswordReset represents an admin-issued single-use password reset token.
+type PasswordReset struct {
+	ID              string
+	UserID          string
+	TokenHash       string
+	CreatedByUserID string
+	ExpiresAt       time.Time
+	MaybeUsedAt     *time.Time
+	CreatedAt       time.Time
+}
+
+// CreatedPasswordReset bundles a persisted reset record with the raw single-use token returned once.
+type CreatedPasswordReset struct {
+	Reset    PasswordReset
 	RawToken string
 }
 

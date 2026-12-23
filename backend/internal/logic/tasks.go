@@ -16,40 +16,57 @@ const (
 	DefaultInboxName     = "Inbox"
 )
 
-// CanAccessProject reports whether userID is permitted to read or mutate project.
-func CanAccessProject(project models.Project, userID string) bool {
+// CanAccessSharedProjects reports whether actor participates in the household's shared projects.
+func CanAccessSharedProjects(actor models.User) bool {
+	return actor.Scope == "" || actor.Scope == models.AccountScopeHousehold
+}
+
+// CanCreateProjectWithVisibility enforces that isolated accounts can only create personal projects.
+func CanCreateProjectWithVisibility(actor models.User, visibility models.ProjectVisibility) error {
+	if visibility == models.ProjectVisibilityShared && !CanAccessSharedProjects(actor) {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "isolated accounts cannot create shared projects")
+	}
+	return nil
+}
+
+// CanAccessProject reports whether actor is permitted to read or mutate project.
+func CanAccessProject(project models.Project, actor models.User) bool {
 	if project.MaybeDeletedAt != nil {
 		return false
 	}
-	if project.Visibility == models.ProjectVisibilityShared {
+	if project.OwnerUserID == actor.ID {
 		return true
 	}
-	return project.OwnerUserID == userID
+	return project.Visibility == models.ProjectVisibilityShared && CanAccessSharedProjects(actor)
 }
 
-// CanChangeProjectVisibility enforces that only the project owner can change visibility, and Inbox stays personal.
-func CanChangeProjectVisibility(project models.Project, userID string, next models.ProjectVisibility) error {
-	if !CanAccessProject(project, userID) {
+// CanChangeProjectVisibility enforces that only the project owner can change visibility,
+// Inbox stays personal, and isolated accounts cannot promote projects to shared.
+func CanChangeProjectVisibility(project models.Project, actor models.User, next models.ProjectVisibility) error {
+	if !CanAccessProject(project, actor) {
 		return domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
 	}
 	if project.IsInbox && next != models.ProjectVisibilityPersonal {
 		return domainerrors.Wrap(domainerrors.ErrForbidden, "inbox project must remain personal")
 	}
-	if project.Visibility != next && project.OwnerUserID != userID {
+	if next == models.ProjectVisibilityShared && !CanAccessSharedProjects(actor) {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "isolated accounts cannot share projects")
+	}
+	if project.Visibility != next && project.OwnerUserID != actor.ID {
 		return domainerrors.Wrap(domainerrors.ErrForbidden, "only the project owner can change project visibility")
 	}
 	return nil
 }
 
 // CanDeleteProject enforces that Inbox projects cannot be deleted and only the owner may delete a project.
-func CanDeleteProject(project models.Project, userID string) error {
-	if !CanAccessProject(project, userID) {
+func CanDeleteProject(project models.Project, actor models.User) error {
+	if !CanAccessProject(project, actor) {
 		return domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
 	}
 	if project.IsInbox {
 		return domainerrors.Wrap(domainerrors.ErrForbidden, "inbox project cannot be deleted")
 	}
-	if project.OwnerUserID != userID {
+	if project.OwnerUserID != actor.ID {
 		return domainerrors.Wrap(domainerrors.ErrForbidden, "only the project owner can delete this project")
 	}
 	return nil

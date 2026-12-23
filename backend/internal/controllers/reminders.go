@@ -83,7 +83,7 @@ func CreateReminder(
 	deps ReminderDeps,
 ) (models.Reminder, error) {
 	// Authorize access to the task's project before creating a reminder (authz-before-persist).
-	task, err := getAccessibleTask(ctx, actor.ID, taskID, deps.TaskDeps)
+	task, err := getAccessibleTask(ctx, actor, taskID, deps.TaskDeps)
 	if err != nil {
 		return models.Reminder{}, err
 	}
@@ -100,7 +100,7 @@ func CreateReminder(
 
 // ListTaskReminders returns actor's active reminders for an accessible task.
 func ListTaskReminders(ctx context.Context, actor models.User, taskID string, deps ReminderDeps) ([]models.Reminder, error) {
-	if _, err := getAccessibleTask(ctx, actor.ID, taskID, deps.TaskDeps); err != nil {
+	if _, err := getAccessibleTask(ctx, actor, taskID, deps.TaskDeps); err != nil {
 		return nil, err
 	}
 	rows, err := deps.Store.ListRemindersByTask(ctx, taskID, actor.ID)

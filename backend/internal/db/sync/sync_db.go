@@ -30,5 +30,5 @@ type Store interface {
 	GetCurrentSeq(ctx context.Context) (int64, error)
 	MaybeGetAppliedMutation(ctx context.Context, userID string, mutationID string) (*AppliedMutationRow, error)
 	RecordAppliedMutation(ctx context.Context, row AppliedMutationRow) error
-	PullVisibleChanges(ctx context.Context, userID string, sinceSeq int64) (PullDelta, error)
+	PullVisibleChanges(ctx context.Context, userID string, includeShared bool, sinceSeq int64) (PullDelta, error)
 }

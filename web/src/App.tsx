@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import type {
+  AccountScope,
   ActiveView,
   AuthStatus,
   LocalState,
@@ -121,7 +122,10 @@ export function App() {
   const [newProjName, setNewProjName] = useState('');
   const [newProjVis, setNewProjVis] = useState<ProjectVisibility>('shared');
   const [newProjColor, setNewProjColor] = useState('#a5ff90');
-  const [inviteModal, setInviteModal] = useState<{ token: string; expiresAt: string } | null>(null);
+  const [inviteModal, setInviteModal] = useState<{ token: string; scope: AccountScope; expiresAt: string } | null>(null);
+  const [resetLinkModal, setResetLinkModal] = useState<{ email: string; token: string; expiresAt: string } | null>(null);
+  const [adminUsers, setAdminUsers] = useState<User[]>([]);
+  const [adminUsersBusy, setAdminUsersBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pushVapidEnabled, setPushVapidEnabled] = useState(false);
   const [pushVapidKey, setPushVapidKey] = useState('');
@@ -167,6 +171,11 @@ export function App() {
   const initialInviteToken = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('invite') ?? undefined;
+  }, []);
+
+  const initialResetToken = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('reset') ?? undefined;
   }, []);
 
   // Apply theme to document root.
@@ -877,12 +886,13 @@ export function App() {
     if (!name || !user) return;
     const id = newID();
     const nowISO = new Date().toISOString();
+    const vis: ProjectVisibility = canUseSharedLists ? newProjVis : 'personal';
 
     const proj: Project = {
       id,
       owner_user_id: user.id,
       name,
-      visibility: newProjVis,
+      visibility: vis,
       is_inbox: false,
       color: newProjColor,
       sort_order: projects.length,
@@ -896,7 +906,7 @@ export function App() {
         type: 'project.upsert',
         entity_id: id,
         name,
-        visibility: newProjVis,
+        visibility: vis,
         color: newProjColor,
         sort_order: projects.length,
       },
@@ -934,18 +944,51 @@ export function App() {
     setNewSectionName('');
   }
 
-  async function handleCreateInvite() {
+  const canUseSharedLists = (user?.scope ?? 'household') === 'household';
+
+  async function handleCreateInvite(scope: AccountScope) {
     try {
-      const inv = await api.createInvite();
-      setInviteModal({ token: inv.token, expiresAt: inv.expires_at });
+      const inv = await api.createInvite(scope);
+      setInviteModal({ token: inv.token, scope: inv.scope ?? scope, expiresAt: inv.expires_at });
     } catch {
       // Ignore error
+    }
+  }
+
+  async function handleAdminDeleteUser(target: User) {
+    if (!window.confirm(`Excluir permanentemente a conta de ${target.display_name} (${target.email}) e todos os seus dados?`)) {
+      return;
+    }
+    try {
+      await api.deleteAdminUser(target.id);
+      setAdminUsers((prev) => prev.filter((u) => u.id !== target.id));
+      showToast(`Usuário ${target.display_name} excluído`);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Falha ao excluir usuário.');
+    }
+  }
+
+  async function handleAdminResetPassword(target: User) {
+    try {
+      const res = await api.createPasswordResetLink(target.id);
+      setSettingsOpen(false);
+      setResetLinkModal({ email: target.email, token: res.token, expiresAt: res.expires_at });
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Falha ao gerar link de senha.');
     }
   }
 
   async function openSettingsModal() {
     setPushFeedback(null);
     setSettingsOpen(true);
+    if (user?.role === 'admin') {
+      setAdminUsersBusy(true);
+      void api
+        .listAdminUsers()
+        .then((res) => setAdminUsers(res.users))
+        .catch(() => {})
+        .finally(() => setAdminUsersBusy(false));
+    }
     try {
       const [vapid, browserSub] = await Promise.all([api.getVAPIDPublicKey(), getActiveBrowserSubscription()]);
       setPushVapidEnabled(vapid.enabled);
@@ -1234,6 +1277,7 @@ export function App() {
       <AuthScreen
         status={authStatus}
         initialInviteToken={initialInviteToken}
+        initialResetToken={initialResetToken}
         onAuthenticated={(u) => {
           saveCachedUser(u);
           setUser(u);
@@ -1421,6 +1465,7 @@ export function App() {
           </button>
         </div>
 
+        {canUseSharedLists && (
         <div className="nav-group">
           <div className="nav-label">Compartilhados</div>
           {sharedProjects.map((p) => (
@@ -1446,6 +1491,7 @@ export function App() {
             </button>
           ))}
         </div>
+        )}
 
         <div className="nav-group">
           <div className="nav-label">Pessoais</div>
@@ -2012,17 +2058,19 @@ export function App() {
                   placeholder="Ex: Mercado, Casa, Trabalho"
                 />
               </div>
-              <div className="form-field">
-                <label htmlFor="proj-vis">Visibilidade</label>
-                <select
-                  id="proj-vis"
-                  value={newProjVis}
-                  onChange={(e) => setNewProjVis(e.target.value as ProjectVisibility)}
-                >
-                  <option value="shared">Compartilhada (todos os membros)</option>
-                  <option value="personal">Pessoal (só eu)</option>
-                </select>
-              </div>
+              {canUseSharedLists && (
+                <div className="form-field">
+                  <label htmlFor="proj-vis">Visibilidade</label>
+                  <select
+                    id="proj-vis"
+                    value={newProjVis}
+                    onChange={(e) => setNewProjVis(e.target.value as ProjectVisibility)}
+                  >
+                    <option value="shared">Compartilhada (colaboradores)</option>
+                    <option value="personal">Pessoal (só eu)</option>
+                  </select>
+                </div>
+              )}
               <div className="form-field">
                 <label>Cor</label>
                 <div className="color-swatch-grid" role="radiogroup" aria-label="Cor da lista">
@@ -2114,12 +2162,13 @@ export function App() {
                 <label htmlFor="edit-proj-vis">Visibilidade</label>
                 <select
                   id="edit-proj-vis"
-                  value={editingProject.visibility}
+                  value={canUseSharedLists ? editingProject.visibility : 'personal'}
+                  disabled={!canUseSharedLists}
                   onChange={(e) =>
                     setEditingProject({ ...editingProject, visibility: e.target.value as ProjectVisibility })
                   }
                 >
-                  <option value="shared">Compartilhada (todos os membros)</option>
+                  {canUseSharedLists && <option value="shared">Compartilhada (colaboradores)</option>}
                   <option value="personal">Pessoal (só eu)</option>
                 </select>
               </div>
@@ -2392,6 +2441,53 @@ export function App() {
                 {pushFeedback && <p className="auth-sub" style={{ marginTop: 8, marginBottom: 0, color: 'var(--cyan)' }}>{pushFeedback}</p>}
               </div>
 
+              {user.role === 'admin' && (
+                <div className="settings-section">
+                  <div className="settings-heading">Usuários (Admin)</div>
+                  {adminUsersBusy ? (
+                    <p className="auth-sub" style={{ marginBottom: 0 }}>Carregando usuários...</p>
+                  ) : (
+                    <div className="admin-users-list">
+                      {adminUsers.map((u) => (
+                        <div key={u.id} className="admin-user-row">
+                          <div className="admin-user-info">
+                            <span className="admin-user-name">
+                              {u.display_name}{' '}
+                              <span className="admin-user-badge">
+                                {u.role === 'admin'
+                                  ? 'Admin'
+                                  : u.scope === 'isolated'
+                                    ? 'Independente'
+                                    : 'Colaborador'}
+                              </span>
+                            </span>
+                            <span className="admin-user-email">{u.email}</span>
+                          </div>
+                          {u.id !== user.id && (
+                            <div className="admin-user-actions">
+                              <button
+                                type="button"
+                                className="seg-btn"
+                                onClick={() => void handleAdminResetPassword(u)}
+                              >
+                                Resetar senha
+                              </button>
+                              <button
+                                type="button"
+                                className="seg-btn danger-outline"
+                                onClick={() => void handleAdminDeleteUser(u)}
+                              >
+                                Excluir
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="settings-section">
                 <div className="settings-heading">Dados & Conta</div>
                 <div className="settings-actions">
@@ -2408,16 +2504,28 @@ export function App() {
                     Importar do Todoist (Backup .zip ou .csv)
                   </button>
                   {user.role === 'admin' && (
-                    <button
-                      type="button"
-                      className="btn-secondary"
-                      onClick={() => {
-                        setSettingsOpen(false);
-                        void handleCreateInvite();
-                      }}
-                    >
-                      Gerar link de convite
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          void handleCreateInvite('household');
+                        }}
+                      >
+                        Convidar colaborador (vê listas compartilhadas)
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          setSettingsOpen(false);
+                          void handleCreateInvite('isolated');
+                        }}
+                      >
+                        Convidar novo usuário (conta independente)
+                      </button>
+                    </>
                   )}
                   <button
                     type="button"
@@ -2520,7 +2628,7 @@ export function App() {
                         }
                       >
                         <option value="personal">Pessoal</option>
-                        <option value="shared">Compart.</option>
+                        {canUseSharedLists && <option value="shared">Compart.</option>}
                       </select>
                     )}
                   </div>
@@ -2545,11 +2653,54 @@ export function App() {
         </div>
       )}
 
+      {resetLinkModal && (
+        <div className="modal-backdrop" onClick={() => setResetLinkModal(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <h2>Link para redefinir senha</h2>
+            <p className="auth-sub">
+              Envie este link de uso único (válido por 24h) para <strong>{resetLinkModal.email}</strong> definir uma nova senha:
+            </p>
+            <div className="invite-box">
+              {`${window.location.origin}/?reset=${encodeURIComponent(resetLinkModal.token)}`}
+            </div>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() =>
+                  void navigator.clipboard?.writeText(
+                    `${window.location.origin}/?reset=${encodeURIComponent(resetLinkModal.token)}`,
+                  )
+                }
+              >
+                Copiar link
+              </button>
+              <button
+                type="button"
+                className="btn-primary"
+                style={{ width: 'auto', marginTop: 0 }}
+                onClick={() => setResetLinkModal(null)}
+              >
+                Fechar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {inviteModal && (
         <div className="modal-backdrop" onClick={() => setInviteModal(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
-            <h2>Link de convite (uso único)</h2>
-            <p className="auth-sub">Envie este link para convidar outra pessoa para esta instância:</p>
+            <h2>
+              {inviteModal.scope === 'isolated'
+                ? 'Convite — Novo usuário (independente)'
+                : 'Convite — Colaborador'}
+            </h2>
+            <p className="auth-sub">
+              {inviteModal.scope === 'isolated'
+                ? 'Esta pessoa terá uma conta 100% isolada neste servidor e NÃO verá nenhuma das suas listas ou tarefas (nem as compartilhadas).'
+                : 'Esta pessoa entrará como colaboradora e verá todas as suas listas marcadas como Compartilhadas.'}
+            </p>
             <div className="invite-box">
               {`${window.location.origin}/?invite=${encodeURIComponent(inviteModal.token)}`}
             </div>

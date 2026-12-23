@@ -131,7 +131,11 @@ func Register(ctx context.Context, input models.RegisterInput, deps AuthDeps) (m
 		return models.AuthResult{}, err
 	}
 
-	user := logic.NewUser(deps.newID(), email, displayName, passwordHash, role, now)
+	scope := models.AccountScopeHousehold
+	if role != models.UserRoleAdmin && maybeInvite != nil && maybeInvite.Scope != "" {
+		scope = maybeInvite.Scope
+	}
+	user := logic.NewUser(deps.newID(), email, displayName, passwordHash, role, scope, now)
 	session := logic.NewSession(deps.newID(), user.ID, logic.HashToken(rawToken), deps.SessionTTL, now)
 
 	userRow := adapters.UserModelToRow(user)
@@ -252,8 +256,12 @@ func Logout(ctx context.Context, rawToken string, deps AuthDeps) error {
 }
 
 // CreateInvite issues a single-use onboarding token for an authenticated admin.
-func CreateInvite(ctx context.Context, actor models.User, deps AuthDeps) (models.CreatedInvite, error) {
+func CreateInvite(ctx context.Context, actor models.User, rawScope string, deps AuthDeps) (models.CreatedInvite, error) {
 	if err := logic.CanCreateInvite(actor); err != nil {
+		return models.CreatedInvite{}, err
+	}
+	scope, err := logic.ValidateAccountScope(rawScope)
+	if err != nil {
 		return models.CreatedInvite{}, err
 	}
 
@@ -263,7 +271,7 @@ func CreateInvite(ctx context.Context, actor models.User, deps AuthDeps) (models
 	}
 
 	now := deps.now()
-	invite := logic.NewInvite(deps.newID(), actor.ID, logic.HashToken(rawToken), deps.InviteTTL, now)
+	invite := logic.NewInvite(deps.newID(), actor.ID, scope, logic.HashToken(rawToken), deps.InviteTTL, now)
 	if err := deps.Store.CreateInvite(ctx, adapters.InviteModelToRow(invite)); err != nil {
 		return models.CreatedInvite{}, err
 	}
@@ -271,6 +279,117 @@ func CreateInvite(ctx context.Context, actor models.User, deps AuthDeps) (models
 	return models.CreatedInvite{
 		Invite:   invite,
 		RawToken: rawToken,
+	}, nil
+}
+
+// ListUsers returns all accounts on the instance for an authenticated admin.
+func ListUsers(ctx context.Context, actor models.User, deps AuthDeps) ([]models.User, error) {
+	if err := logic.CanManageUsers(actor); err != nil {
+		return nil, err
+	}
+	rows, err := deps.Store.ListUsers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.User, 0, len(rows))
+	for _, row := range rows {
+		u, err := adapters.UserRowToModel(row)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, nil
+}
+
+// DeleteUser deletes a non-self account on behalf of an admin.
+func DeleteUser(ctx context.Context, actor models.User, targetUserID string, deps AuthDeps) error {
+	if err := logic.CanDeleteUser(actor, targetUserID); err != nil {
+		return err
+	}
+	return deps.Store.DeleteUserByID(ctx, targetUserID)
+}
+
+// CreatePasswordReset issues a single-use 24h password reset link token for targetUserID.
+func CreatePasswordReset(ctx context.Context, actor models.User, targetUserID string, deps AuthDeps) (models.CreatedPasswordReset, error) {
+	if err := logic.CanManageUsers(actor); err != nil {
+		return models.CreatedPasswordReset{}, err
+	}
+	if _, err := deps.Store.GetUserByID(ctx, targetUserID); err != nil {
+		return models.CreatedPasswordReset{}, err
+	}
+	rawToken, err := deps.newOpaqueToken()
+	if err != nil {
+		return models.CreatedPasswordReset{}, err
+	}
+	now := deps.now()
+	ttl := 24 * time.Hour
+	reset := models.PasswordReset{
+		ID:              deps.newID(),
+		UserID:          targetUserID,
+		TokenHash:       logic.HashToken(rawToken),
+		CreatedByUserID: actor.ID,
+		ExpiresAt:       now.Add(ttl),
+		CreatedAt:       now,
+	}
+	if err := deps.Store.CreatePasswordReset(ctx, authdb.PasswordResetRow{
+		ID:              reset.ID,
+		UserID:          reset.UserID,
+		TokenHash:       reset.TokenHash,
+		CreatedByUserID: reset.CreatedByUserID,
+		ExpiresAt:       reset.ExpiresAt.UTC().Format(time.RFC3339),
+		CreatedAt:       reset.CreatedAt.UTC().Format(time.RFC3339),
+	}); err != nil {
+		return models.CreatedPasswordReset{}, err
+	}
+	return models.CreatedPasswordReset{
+		Reset:    reset,
+		RawToken: rawToken,
+	}, nil
+}
+
+// ResetPassword redeems a single-use password reset token, updates the password, revokes old sessions, and logs the user in.
+func ResetPassword(ctx context.Context, rawResetToken string, newPassword string, deps AuthDeps) (models.AuthResult, error) {
+	trimmed := strings.TrimSpace(rawResetToken)
+	if trimmed == "" {
+		return models.AuthResult{}, domainerrors.Wrap(domainerrors.ErrInvalidInput, "reset token is required")
+	}
+	if err := logic.ValidatePassword(newPassword); err != nil {
+		return models.AuthResult{}, err
+	}
+	salt, err := deps.randomBytes(logic.PasswordSaltBytes)
+	if err != nil {
+		return models.AuthResult{}, err
+	}
+	passwordHash, err := logic.HashPassword(newPassword, salt, deps.Argon2Params)
+	if err != nil {
+		return models.AuthResult{}, err
+	}
+	rawSessionToken, err := deps.newOpaqueToken()
+	if err != nil {
+		return models.AuthResult{}, err
+	}
+	now := deps.now()
+	session := logic.NewSession(deps.newID(), "", logic.HashToken(rawSessionToken), deps.SessionTTL, now)
+	userRow, err := deps.Store.RedeemPasswordResetAndCreateSession(
+		ctx,
+		logic.HashToken(trimmed),
+		passwordHash,
+		now.UTC().Format(time.RFC3339),
+		adapters.SessionModelToRow(session),
+	)
+	if err != nil {
+		return models.AuthResult{}, err
+	}
+	user, err := adapters.UserRowToModel(userRow)
+	if err != nil {
+		return models.AuthResult{}, err
+	}
+	session.UserID = user.ID
+	return models.AuthResult{
+		User:     user,
+		Session:  session,
+		RawToken: rawSessionToken,
 	}, nil
 }
 

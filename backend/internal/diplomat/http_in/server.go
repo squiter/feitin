@@ -71,6 +71,10 @@ func NewServer(opts ServerOptions) *Server {
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleMe))
 	s.mux.HandleFunc("POST /api/v1/auth/invites", s.requireAuth(s.handleCreateInvite))
+	s.mux.HandleFunc("POST /api/v1/auth/reset-password", s.handleResetPassword)
+	s.mux.HandleFunc("GET /api/v1/admin/users", s.requireAuth(s.handleAdminListUsers))
+	s.mux.HandleFunc("DELETE /api/v1/admin/users/{id}", s.requireAuth(s.handleAdminDeleteUser))
+	s.mux.HandleFunc("POST /api/v1/admin/users/{id}/reset-password", s.requireAuth(s.handleAdminCreatePasswordReset))
 
 	if opts.TaskDeps.Store != nil {
 		s.registerTaskRoutes()
@@ -130,6 +134,7 @@ type userWire struct {
 	Email       string `json:"email"`
 	DisplayName string `json:"display_name"`
 	Role        string `json:"role"`
+	Scope       string `json:"scope"`
 	CreatedAt   string `json:"created_at"`
 }
 
@@ -154,7 +159,23 @@ type loginRequestWire struct {
 	Password string `json:"password"`
 }
 
+type createInviteRequestWire struct {
+	Scope string `json:"scope"`
+}
+
 type inviteResponseWire struct {
+	ID        string `json:"id"`
+	Token     string `json:"token"`
+	Scope     string `json:"scope"`
+	ExpiresAt string `json:"expires_at"`
+}
+
+type resetPasswordRequestWire struct {
+	Token    string `json:"token"`
+	Password string `json:"password"`
+}
+
+type passwordResetResponseWire struct {
 	ID        string `json:"id"`
 	Token     string `json:"token"`
 	ExpiresAt string `json:"expires_at"`
@@ -271,7 +292,18 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created, err := controllers.CreateInvite(r.Context(), actor, s.opts.AuthDeps)
+	var req createInviteRequestWire
+	if r.Body != nil && r.ContentLength != 0 {
+		if err := decodeJSONBody(r, &req); err != nil && !errors.Is(err, io.EOF) {
+			// Allow empty body (legacy clients calling POST /api/v1/auth/invites with no JSON body).
+			if r.ContentLength > 0 {
+				writeError(w, err, s.opts.Logger)
+				return
+			}
+		}
+	}
+
+	created, err := controllers.CreateInvite(r.Context(), actor, req.Scope, s.opts.AuthDeps)
 	if err != nil {
 		writeError(w, err, s.opts.Logger)
 		return
@@ -280,8 +312,79 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, inviteResponseWire{
 		ID:        created.Invite.ID,
 		Token:     created.RawToken,
+		Scope:     string(created.Invite.Scope),
 		ExpiresAt: created.Invite.ExpiresAt.UTC().Format(time.RFC3339),
 	})
+}
+
+func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	users, err := controllers.ListUsers(r.Context(), actor, s.opts.AuthDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	out := make([]userWire, 0, len(users))
+	for _, u := range users {
+		out = append(out, userModelToWire(u))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"users": out})
+}
+
+func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	targetID := strings.TrimSpace(r.PathValue("id"))
+	if err := controllers.DeleteUser(r.Context(), actor, targetID, s.opts.AuthDeps); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleAdminCreatePasswordReset(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	targetID := strings.TrimSpace(r.PathValue("id"))
+	created, err := controllers.CreatePasswordReset(r.Context(), actor, targetID, s.opts.AuthDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	writeJSON(w, http.StatusCreated, passwordResetResponseWire{
+		ID:        created.Reset.ID,
+		Token:     created.RawToken,
+		ExpiresAt: created.Reset.ExpiresAt.UTC().Format(time.RFC3339),
+	})
+}
+
+func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
+	if !s.allowRateLimit("reset:" + clientIP(r)) {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrRateLimited, "too many attempts, try again later"), s.opts.Logger)
+		return
+	}
+	var req resetPasswordRequestWire
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	result, err := controllers.ResetPassword(r.Context(), req.Token, req.Password, s.opts.AuthDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	s.setSessionCookie(w, result.RawToken)
+	writeJSON(w, http.StatusOK, authResponseWire{User: userModelToWire(result.User)})
 }
 
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
@@ -344,11 +447,16 @@ func (s *Server) allowRateLimit(key string) bool {
 }
 
 func userModelToWire(user models.User) userWire {
+	scope := user.Scope
+	if scope == "" {
+		scope = models.AccountScopeHousehold
+	}
 	return userWire{
 		ID:          user.ID,
 		Email:       user.Email,
 		DisplayName: user.DisplayName,
 		Role:        string(user.Role),
+		Scope:       string(scope),
 		CreatedAt:   user.CreatedAt.UTC().Format(time.RFC3339),
 	}
 }

@@ -18,12 +18,17 @@ func UserRowToModel(row authdb.UserRow) (models.User, error) {
 	if err != nil {
 		return models.User{}, fmt.Errorf("parse user updated_at: %w", err)
 	}
+	scope := models.AccountScope(row.Scope)
+	if scope == "" {
+		scope = models.AccountScopeHousehold
+	}
 	return models.User{
 		ID:           row.ID,
 		Email:        row.Email,
 		DisplayName:  row.DisplayName,
 		PasswordHash: row.PasswordHash,
 		Role:         models.UserRole(row.Role),
+		Scope:        scope,
 		CreatedAt:    createdAt.UTC(),
 		UpdatedAt:    updatedAt.UTC(),
 	}, nil
@@ -31,12 +36,17 @@ func UserRowToModel(row authdb.UserRow) (models.User, error) {
 
 // UserModelToRow converts a domain User to a SQLite UserRow.
 func UserModelToRow(user models.User) authdb.UserRow {
+	scope := user.Scope
+	if scope == "" {
+		scope = models.AccountScopeHousehold
+	}
 	return authdb.UserRow{
 		ID:           user.ID,
 		Email:        user.Email,
 		DisplayName:  user.DisplayName,
 		PasswordHash: user.PasswordHash,
 		Role:         string(user.Role),
+		Scope:        string(scope),
 		CreatedAt:    user.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:    user.UpdatedAt.UTC().Format(time.RFC3339),
 	}
@@ -105,10 +115,15 @@ func InviteRowToModel(row authdb.InviteRow) (models.Invite, error) {
 		maybeUsedBy = &v
 	}
 
+	scope := models.AccountScope(row.Scope)
+	if scope == "" {
+		scope = models.AccountScopeHousehold
+	}
 	return models.Invite{
 		ID:              row.ID,
 		TokenHash:       row.TokenHash,
 		CreatedByUserID: row.CreatedByUserID,
+		Scope:           scope,
 		ExpiresAt:       expiresAt.UTC(),
 		MaybeUsedByID:   maybeUsedBy,
 		MaybeUsedAt:     maybeUsedAt,
@@ -130,10 +145,16 @@ func InviteModelToRow(invite models.Invite) authdb.InviteRow {
 		maybeUsedBy = &v
 	}
 
+	scope := invite.Scope
+	if scope == "" {
+		scope = models.AccountScopeHousehold
+	}
+
 	return authdb.InviteRow{
 		ID:                invite.ID,
 		TokenHash:         invite.TokenHash,
 		CreatedByUserID:   invite.CreatedByUserID,
+		Scope:             string(scope),
 		ExpiresAt:         invite.ExpiresAt.UTC().Format(time.RFC3339),
 		MaybeUsedByUserID: maybeUsedBy,
 		MaybeUsedAt:       maybeUsedAt,

@@ -22,4 +22,14 @@ type Store interface {
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
 	CreateInvite(ctx context.Context, invite InviteRow) error
 	MaybeGetInviteByTokenHash(ctx context.Context, tokenHash string) (*InviteRow, error)
+	ListUsers(ctx context.Context) ([]UserRow, error)
+	DeleteUserByID(ctx context.Context, userID string) error
+	CreatePasswordReset(ctx context.Context, reset PasswordResetRow) error
+	RedeemPasswordResetAndCreateSession(
+		ctx context.Context,
+		tokenHash string,
+		newPasswordHash string,
+		nowRFC3339 string,
+		session SessionRow,
+	) (UserRow, error)
 }

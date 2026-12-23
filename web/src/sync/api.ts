@@ -1,4 +1,5 @@
 import type {
+  AccountScope,
   AuthStatus,
   Reminder,
   SyncMutation,
@@ -71,10 +72,35 @@ export const api = {
     return requestJSON<void>('/api/v1/auth/logout', { method: 'POST' });
   },
 
-  createInvite(): Promise<{ id: string; token: string; expires_at: string }> {
-    return requestJSON<{ id: string; token: string; expires_at: string }>('/api/v1/auth/invites', {
+  createInvite(scope: AccountScope = 'household'): Promise<{ id: string; token: string; scope: AccountScope; expires_at: string }> {
+    return requestJSON<{ id: string; token: string; scope: AccountScope; expires_at: string }>('/api/v1/auth/invites', {
       method: 'POST',
+      body: JSON.stringify({ scope }),
     });
+  },
+
+  resetPassword(payload: { token: string; password: string }): Promise<{ user: User }> {
+    return requestJSON<{ user: User }>('/api/v1/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  listAdminUsers(): Promise<{ users: User[] }> {
+    return requestJSON<{ users: User[] }>('/api/v1/admin/users');
+  },
+
+  deleteAdminUser(userId: string): Promise<void> {
+    return requestJSON<void>(`/api/v1/admin/users/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  createPasswordResetLink(userId: string): Promise<{ id: string; token: string; expires_at: string }> {
+    return requestJSON<{ id: string; token: string; expires_at: string }>(
+      `/api/v1/admin/users/${encodeURIComponent(userId)}/reset-password`,
+      { method: 'POST' },
+    );
   },
 
   syncPull(since: number): Promise<SyncPullResponse> {

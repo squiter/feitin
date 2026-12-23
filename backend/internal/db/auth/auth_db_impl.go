@@ -36,7 +36,7 @@ func (s *SQLiteStore) GetUserByID(ctx context.Context, userID string) (UserRow, 
 	var row UserRow
 	err := s.db.QueryRowContext(
 		ctx,
-		`SELECT id, email, display_name, password_hash, role, created_at, updated_at
+		`SELECT id, email, display_name, password_hash, role, scope, created_at, updated_at
 		 FROM users WHERE id = ?`,
 		userID,
 	).Scan(
@@ -45,6 +45,7 @@ func (s *SQLiteStore) GetUserByID(ctx context.Context, userID string) (UserRow, 
 		&row.DisplayName,
 		&row.PasswordHash,
 		&row.Role,
+		&row.Scope,
 		&row.CreatedAt,
 		&row.UpdatedAt,
 	)
@@ -61,7 +62,7 @@ func (s *SQLiteStore) MaybeGetUserByEmail(ctx context.Context, normalizedEmail s
 	var row UserRow
 	err := s.db.QueryRowContext(
 		ctx,
-		`SELECT id, email, display_name, password_hash, role, created_at, updated_at
+		`SELECT id, email, display_name, password_hash, role, scope, created_at, updated_at
 		 FROM users WHERE email = ?`,
 		normalizedEmail,
 	).Scan(
@@ -70,6 +71,7 @@ func (s *SQLiteStore) MaybeGetUserByEmail(ctx context.Context, normalizedEmail s
 		&row.DisplayName,
 		&row.PasswordHash,
 		&row.Role,
+		&row.Scope,
 		&row.CreatedAt,
 		&row.UpdatedAt,
 	)
@@ -220,11 +222,12 @@ func (s *SQLiteStore) DeleteSessionByTokenHash(ctx context.Context, tokenHash st
 func (s *SQLiteStore) CreateInvite(ctx context.Context, invite InviteRow) error {
 	_, err := s.db.ExecContext(
 		ctx,
-		`INSERT INTO invites (id, token_hash, created_by_user_id, expires_at, used_by_user_id, used_at, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO invites (id, token_hash, created_by_user_id, scope, expires_at, used_by_user_id, used_at, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		invite.ID,
 		invite.TokenHash,
 		invite.CreatedByUserID,
+		invite.Scope,
 		invite.ExpiresAt,
 		nullableString(invite.MaybeUsedByUserID),
 		nullableString(invite.MaybeUsedAt),
@@ -247,13 +250,14 @@ func (s *SQLiteStore) MaybeGetInviteByTokenHash(ctx context.Context, tokenHash s
 	)
 	err := s.db.QueryRowContext(
 		ctx,
-		`SELECT id, token_hash, created_by_user_id, expires_at, used_by_user_id, used_at, created_at
+		`SELECT id, token_hash, created_by_user_id, scope, expires_at, used_by_user_id, used_at, created_at
 		 FROM invites WHERE token_hash = ?`,
 		tokenHash,
 	).Scan(
 		&row.ID,
 		&row.TokenHash,
 		&row.CreatedByUserID,
+		&row.Scope,
 		&row.ExpiresAt,
 		&usedByUser,
 		&usedAt,
@@ -276,6 +280,159 @@ func (s *SQLiteStore) MaybeGetInviteByTokenHash(ctx context.Context, tokenHash s
 	return &row, nil
 }
 
+func (s *SQLiteStore) ListUsers(ctx context.Context) ([]UserRow, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT id, email, display_name, password_hash, role, scope, created_at, updated_at
+		 FROM users
+		 ORDER BY created_at ASC`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list users: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []UserRow
+	for rows.Next() {
+		var row UserRow
+		if err := rows.Scan(
+			&row.ID,
+			&row.Email,
+			&row.DisplayName,
+			&row.PasswordHash,
+			&row.Role,
+			&row.Scope,
+			&row.CreatedAt,
+			&row.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf("scan user: %w", err)
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) DeleteUserByID(ctx context.Context, userID string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, userID)
+	if err != nil {
+		return fmt.Errorf("delete user: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete user rows affected: %w", err)
+	}
+	if affected == 0 {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "user not found")
+	}
+	return nil
+}
+
+func (s *SQLiteStore) CreatePasswordReset(ctx context.Context, reset PasswordResetRow) error {
+	_, err := s.db.ExecContext(
+		ctx,
+		`INSERT INTO password_resets (id, user_id, token_hash, created_by_user_id, expires_at, used_at, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		reset.ID,
+		reset.UserID,
+		reset.TokenHash,
+		reset.CreatedByUserID,
+		reset.ExpiresAt,
+		nullableString(reset.MaybeUsedAt),
+		reset.CreatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("insert password reset: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) RedeemPasswordResetAndCreateSession(
+	ctx context.Context,
+	tokenHash string,
+	newPasswordHash string,
+	nowRFC3339 string,
+	session SessionRow,
+) (UserRow, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return UserRow{}, fmt.Errorf("begin password reset tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var resetID, userID string
+	err = tx.QueryRowContext(
+		ctx,
+		`SELECT id, user_id
+		 FROM password_resets
+		 WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`,
+		tokenHash,
+		nowRFC3339,
+	).Scan(&resetID, &userID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return UserRow{}, domainerrors.Wrap(domainerrors.ErrForbidden, "reset link is invalid, expired, or already used")
+	}
+	if err != nil {
+		return UserRow{}, fmt.Errorf("query password reset: %w", err)
+	}
+
+	res, err := tx.ExecContext(
+		ctx,
+		`UPDATE password_resets SET used_at = ? WHERE id = ? AND used_at IS NULL`,
+		nowRFC3339,
+		resetID,
+	)
+	if err != nil {
+		return UserRow{}, fmt.Errorf("consume password reset: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil || affected != 1 {
+		return UserRow{}, domainerrors.Wrap(domainerrors.ErrForbidden, "reset link is invalid, expired, or already used")
+	}
+
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?`,
+		newPasswordHash,
+		nowRFC3339,
+		userID,
+	); err != nil {
+		return UserRow{}, fmt.Errorf("update user password: %w", err)
+	}
+
+	// Revoke all previous sessions for security, then insert the fresh session.
+	if _, err := tx.ExecContext(ctx, `DELETE FROM sessions WHERE user_id = ?`, userID); err != nil {
+		return UserRow{}, fmt.Errorf("revoke old sessions: %w", err)
+	}
+	session.UserID = userID
+	if err := insertSessionTx(ctx, tx, session); err != nil {
+		return UserRow{}, err
+	}
+
+	var row UserRow
+	if err := tx.QueryRowContext(
+		ctx,
+		`SELECT id, email, display_name, password_hash, role, scope, created_at, updated_at
+		 FROM users WHERE id = ?`,
+		userID,
+	).Scan(
+		&row.ID,
+		&row.Email,
+		&row.DisplayName,
+		&row.PasswordHash,
+		&row.Role,
+		&row.Scope,
+		&row.CreatedAt,
+		&row.UpdatedAt,
+	); err != nil {
+		return UserRow{}, fmt.Errorf("reload user after password reset: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return UserRow{}, fmt.Errorf("commit password reset tx: %w", err)
+	}
+	return row, nil
+}
+
 func nullableString(maybe *string) sql.NullString {
 	if maybe == nil {
 		return sql.NullString{}
@@ -286,13 +443,14 @@ func nullableString(maybe *string) sql.NullString {
 func insertUserTx(ctx context.Context, tx *sql.Tx, user UserRow) error {
 	_, err := tx.ExecContext(
 		ctx,
-		`INSERT INTO users (id, email, display_name, password_hash, role, created_at, updated_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO users (id, email, display_name, password_hash, role, scope, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		user.ID,
 		user.Email,
 		user.DisplayName,
 		user.PasswordHash,
 		user.Role,
+		user.Scope,
 		user.CreatedAt,
 		user.UpdatedAt,
 	)

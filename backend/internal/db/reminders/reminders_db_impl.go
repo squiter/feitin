@@ -194,6 +194,7 @@ func (s *SQLiteStore) ListDueReminders(ctx context.Context, nowRFC3339 string, l
 		ctx,
 		`SELECT r.id, r.task_id, r.user_id, r.remind_at, r.sent_at, r.created_at, r.updated_at, r.deleted_at, t.title
 		 FROM reminders r
+		 INNER JOIN users u ON u.id = r.user_id
 		 INNER JOIN tasks t ON t.id = r.task_id
 		 INNER JOIN projects p ON p.id = t.project_id
 		 WHERE r.deleted_at IS NULL
@@ -202,7 +203,7 @@ func (s *SQLiteStore) ListDueReminders(ctx context.Context, nowRFC3339 string, l
 		   AND t.deleted_at IS NULL
 		   AND t.completed_at IS NULL
 		   AND p.deleted_at IS NULL
-		   AND (p.visibility = 'shared' OR p.owner_user_id = r.user_id)
+		   AND (p.owner_user_id = r.user_id OR (p.visibility = 'shared' AND u.scope = 'household'))
 		 ORDER BY r.remind_at ASC
 		 LIMIT ?`,
 		nowRFC3339,

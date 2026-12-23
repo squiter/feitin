@@ -70,7 +70,7 @@ func (s *SQLiteStore) RecordAppliedMutation(ctx context.Context, row AppliedMuta
 	return nil
 }
 
-func (s *SQLiteStore) PullVisibleChanges(ctx context.Context, userID string, sinceSeq int64) (PullDelta, error) {
+func (s *SQLiteStore) PullVisibleChanges(ctx context.Context, userID string, includeShared bool, sinceSeq int64) (PullDelta, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return PullDelta{}, fmt.Errorf("begin pull tx: %w", err)
@@ -82,21 +82,24 @@ func (s *SQLiteStore) PullVisibleChanges(ctx context.Context, userID string, sin
 		return PullDelta{}, fmt.Errorf("read current_seq: %w", err)
 	}
 
-	projects, err := queryDeltaProjects(ctx, tx, userID, sinceSeq)
+	projects, err := queryDeltaProjects(ctx, tx, userID, includeShared, sinceSeq)
 	if err != nil {
 		return PullDelta{}, err
 	}
-	sections, err := queryDeltaSections(ctx, tx, userID, sinceSeq)
+	sections, err := queryDeltaSections(ctx, tx, userID, includeShared, sinceSeq)
 	if err != nil {
 		return PullDelta{}, err
 	}
-	tasks, err := queryDeltaTasks(ctx, tx, userID, sinceSeq)
+	tasks, err := queryDeltaTasks(ctx, tx, userID, includeShared, sinceSeq)
 	if err != nil {
 		return PullDelta{}, err
 	}
-	revokedIDs, err := queryRevokedProjectIDs(ctx, tx, userID, sinceSeq)
-	if err != nil {
-		return PullDelta{}, err
+	var revokedIDs []string
+	if includeShared {
+		revokedIDs, err = queryRevokedProjectIDs(ctx, tx, userID, sinceSeq)
+		if err != nil {
+			return PullDelta{}, err
+		}
 	}
 
 	return PullDelta{
@@ -137,12 +140,16 @@ func queryRevokedProjectIDs(ctx context.Context, tx *sql.Tx, userID string, sinc
 	return out, rows.Err()
 }
 
-func queryDeltaProjects(ctx context.Context, tx *sql.Tx, userID string, sinceSeq int64) ([]tasksdb.ProjectRow, error) {
+func queryDeltaProjects(ctx context.Context, tx *sql.Tx, userID string, includeShared bool, sinceSeq int64) ([]tasksdb.ProjectRow, error) {
+	visClause := "owner_user_id = ?"
+	if includeShared {
+		visClause = "(visibility = 'shared' OR owner_user_id = ?)"
+	}
 	rows, err := tx.QueryContext(
 		ctx,
 		`SELECT id, owner_user_id, name, visibility, is_inbox, color, sort_order, created_at, updated_at, deleted_at
 		 FROM projects
-		 WHERE sync_seq > ? AND (visibility = 'shared' OR owner_user_id = ?)
+		 WHERE sync_seq > ? AND `+visClause+`
 		 ORDER BY sync_seq ASC`,
 		sinceSeq,
 		userID,
@@ -173,13 +180,17 @@ func queryDeltaProjects(ctx context.Context, tx *sql.Tx, userID string, sinceSeq
 	return out, rows.Err()
 }
 
-func queryDeltaSections(ctx context.Context, tx *sql.Tx, userID string, sinceSeq int64) ([]tasksdb.SectionRow, error) {
+func queryDeltaSections(ctx context.Context, tx *sql.Tx, userID string, includeShared bool, sinceSeq int64) ([]tasksdb.SectionRow, error) {
+	visClause := "p.owner_user_id = ?"
+	if includeShared {
+		visClause = "(p.visibility = 'shared' OR p.owner_user_id = ?)"
+	}
 	rows, err := tx.QueryContext(
 		ctx,
 		`SELECT s.id, s.project_id, s.name, s.sort_order, s.created_at, s.updated_at, s.deleted_at
 		 FROM sections s
 		 INNER JOIN projects p ON p.id = s.project_id
-		 WHERE s.sync_seq > ? AND (p.visibility = 'shared' OR p.owner_user_id = ?)
+		 WHERE s.sync_seq > ? AND `+visClause+`
 		 ORDER BY s.sync_seq ASC`,
 		sinceSeq,
 		userID,
@@ -210,7 +221,11 @@ func queryDeltaSections(ctx context.Context, tx *sql.Tx, userID string, sinceSeq
 	return out, rows.Err()
 }
 
-func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, sinceSeq int64) ([]tasksdb.TaskRow, error) {
+func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, includeShared bool, sinceSeq int64) ([]tasksdb.TaskRow, error) {
+	visClause := "p.owner_user_id = ?"
+	if includeShared {
+		visClause = "(p.visibility = 'shared' OR p.owner_user_id = ?)"
+	}
 	rows, err := tx.QueryContext(
 		ctx,
 		`SELECT t.id, t.project_id, t.section_id, t.created_by_user_id, t.title, t.priority, t.labels,
@@ -219,7 +234,7 @@ func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, sinceSeq in
 		        t.completed_at, t.sort_order, t.created_at, t.updated_at, t.deleted_at
 		 FROM tasks t
 		 INNER JOIN projects p ON p.id = t.project_id
-		 WHERE t.sync_seq > ? AND (p.visibility = 'shared' OR p.owner_user_id = ?)
+		 WHERE t.sync_seq > ? AND `+visClause+`
 		 ORDER BY t.sync_seq ASC`,
 		sinceSeq,
 		userID,

@@ -46,6 +46,18 @@ func DefaultArgon2Params() Argon2Params {
 	}
 }
 
+// ValidateAccountScope parses and validates an invite/account scope (empty defaults to household).
+func ValidateAccountScope(raw string) (models.AccountScope, error) {
+	switch models.AccountScope(strings.ToLower(strings.TrimSpace(raw))) {
+	case "", models.AccountScopeHousehold:
+		return models.AccountScopeHousehold, nil
+	case models.AccountScopeIsolated:
+		return models.AccountScopeIsolated, nil
+	default:
+		return "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "scope must be 'household' or 'isolated'")
+	}
+}
+
 // ValidateRegistrationMode parses and validates the configured signup mode.
 func ValidateRegistrationMode(raw string) (models.RegistrationMode, error) {
 	switch models.RegistrationMode(strings.ToLower(strings.TrimSpace(raw))) {
@@ -259,6 +271,28 @@ func CanCreateInvite(actor models.User) error {
 	return nil
 }
 
+// CanManageUsers verifies that only admins can list, delete, or issue password resets for users.
+func CanManageUsers(actor models.User) error {
+	if actor.Role != models.UserRoleAdmin {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "only admins can manage users")
+	}
+	return nil
+}
+
+// CanDeleteUser enforces that only admins may delete accounts and cannot delete themselves.
+func CanDeleteUser(actor models.User, targetUserID string) error {
+	if err := CanManageUsers(actor); err != nil {
+		return err
+	}
+	if strings.TrimSpace(targetUserID) == "" {
+		return domainerrors.Wrap(domainerrors.ErrInvalidInput, "user id is required")
+	}
+	if actor.ID == targetUserID {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "admin cannot delete their own account")
+	}
+	return nil
+}
+
 // IsSessionActive reports whether a session is still valid at now.
 func IsSessionActive(session models.Session, now time.Time) bool {
 	return now.Before(session.ExpiresAt)
@@ -319,15 +353,20 @@ func NewUser(
 	displayName string,
 	passwordHash string,
 	role models.UserRole,
+	scope models.AccountScope,
 	now time.Time,
 ) models.User {
 	utcNow := now.UTC()
+	if scope == "" {
+		scope = models.AccountScopeHousehold
+	}
 	return models.User{
 		ID:           id,
 		Email:        email,
 		DisplayName:  displayName,
 		PasswordHash: passwordHash,
 		Role:         role,
+		Scope:        scope,
 		CreatedAt:    utcNow,
 		UpdatedAt:    utcNow,
 	}
@@ -356,15 +395,20 @@ func NewSession(
 func NewInvite(
 	id string,
 	createdByUserID string,
+	scope models.AccountScope,
 	tokenHash string,
 	ttl time.Duration,
 	now time.Time,
 ) models.Invite {
 	utcNow := now.UTC()
+	if scope == "" {
+		scope = models.AccountScopeHousehold
+	}
 	return models.Invite{
 		ID:              id,
 		TokenHash:       tokenHash,
 		CreatedByUserID: createdByUserID,
+		Scope:           scope,
 		ExpiresAt:       utcNow.Add(ttl),
 		CreatedAt:       utcNow,
 	}

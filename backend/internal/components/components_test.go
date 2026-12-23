@@ -74,3 +74,49 @@ func TestRateLimiterWindowAndIsolation(t *testing.T) {
 		t.Fatal("ip-a should pass after window elapses")
 	}
 }
+
+func TestSyncBrokerIsolatesNonHouseholdSubscribers(t *testing.T) {
+	t.Parallel()
+
+	broker := components.NewSyncBroker()
+	chHousehold, unsubH := broker.Subscribe("u-collab", models.AccountScopeHousehold)
+	defer unsubH()
+	chIsolated, unsubI := broker.Subscribe("u-guest", models.AccountScopeIsolated)
+	defer unsubI()
+
+	broker.Publish(components.SyncEvent{
+		Cursor:      42,
+		Visibility:  models.ProjectVisibilityShared,
+		OwnerUserID: "u-admin",
+	})
+
+	select {
+	case ev := <-chHousehold:
+		if ev.Cursor != 42 {
+			t.Fatalf("household cursor = %d, want 42", ev.Cursor)
+		}
+	default:
+		t.Fatal("household collaborator should receive shared sync event")
+	}
+
+	select {
+	case ev := <-chIsolated:
+		t.Fatalf("isolated account must not receive household shared sync event, got %+v", ev)
+	default:
+	}
+
+	// Isolated user still receives events for their own personal mutations.
+	broker.Publish(components.SyncEvent{
+		Cursor:      43,
+		Visibility:  models.ProjectVisibilityPersonal,
+		OwnerUserID: "u-guest",
+	})
+	select {
+	case ev := <-chIsolated:
+		if ev.Cursor != 43 {
+			t.Fatalf("isolated own cursor = %d, want 43", ev.Cursor)
+		}
+	default:
+		t.Fatal("isolated user should receive own personal sync events")
+	}
+}

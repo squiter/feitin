@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-23
+
+### Added
+
+- **Scoped invites — Collaborator vs. Independent User (`0007_account_scope.sql`):** admins can now generate either a **Collaborator** invite (`scope: "household"`, shares `shared` lists) or an **Independent User** invite (`scope: "isolated"`, completely isolated account on the same server that cannot see any household lists/tasks, receives no shared SSE events, and cannot create or promote projects to `shared`).
+- **Admin Users panel (`0008_password_resets.sql`):** admins can list all accounts (`GET /api/v1/admin/users`), delete non-self accounts (`DELETE /api/v1/admin/users/{id}`), and generate single-use 24h password reset links (`POST /api/v1/admin/users/{id}/reset-password` → `/?reset=<token>` → `POST /api/v1/auth/reset-password`, which revokes old sessions).
+- Settings UI updated with two explicit invite buttons, the Admin Users section, and clear scope descriptions in the generated invite modal; isolated accounts get a clean personal-only UI without shared visibility toggles.
+- Bumped Service Worker shell cache to `feitin-shell-v10`.
+
 ## [0.2.2] - 2026-12-23
 
 ### Added

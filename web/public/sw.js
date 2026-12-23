@@ -1,4 +1,4 @@
-const CACHE_NAME = 'feitin-shell-v9';
+const CACHE_NAME = 'feitin-shell-v10';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {

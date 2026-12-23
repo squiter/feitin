@@ -83,7 +83,7 @@ func ListProjects(ctx context.Context, actor models.User, deps TaskDeps) ([]mode
 	if _, err := EnsureInboxProject(ctx, actor, deps); err != nil {
 		return nil, err
 	}
-	rows, err := deps.Store.ListVisibleProjects(ctx, actor.ID)
+	rows, err := deps.Store.ListVisibleProjects(ctx, actor.ID, logic.CanAccessSharedProjects(actor))
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +108,9 @@ func CreateProject(ctx context.Context, actor models.User, input models.CreatePr
 	if err != nil {
 		return models.Project{}, err
 	}
+	if err := logic.CanCreateProjectWithVisibility(actor, visibility); err != nil {
+		return models.Project{}, err
+	}
 
 	unlock := deps.lockWrite()
 	project := logic.NewProject(deps.newID(), actor.ID, name, visibility, input.Color, input.SortOrder, deps.now())
@@ -125,7 +128,7 @@ func UpdateProject(ctx context.Context, actor models.User, projectID string, inp
 	unlock := deps.lockWrite()
 	defer unlock()
 
-	project, err := getAccessibleProject(ctx, actor.ID, projectID, deps)
+	project, err := getAccessibleProject(ctx, actor, projectID, deps)
 	if err != nil {
 		return models.Project{}, err
 	}
@@ -143,7 +146,7 @@ func UpdateProject(ctx context.Context, actor models.User, projectID string, inp
 		if err != nil {
 			return models.Project{}, err
 		}
-		if err := logic.CanChangeProjectVisibility(project, actor.ID, vis); err != nil {
+		if err := logic.CanChangeProjectVisibility(project, actor, vis); err != nil {
 			return models.Project{}, err
 		}
 		project.Visibility = vis
@@ -173,11 +176,11 @@ func DeleteProject(ctx context.Context, actor models.User, projectID string, dep
 	unlock := deps.lockWrite()
 	defer unlock()
 
-	project, err := getAccessibleProject(ctx, actor.ID, projectID, deps)
+	project, err := getAccessibleProject(ctx, actor, projectID, deps)
 	if err != nil {
 		return err
 	}
-	if err := logic.CanDeleteProject(project, actor.ID); err != nil {
+	if err := logic.CanDeleteProject(project, actor); err != nil {
 		return err
 	}
 	if err := deps.Store.SoftDeleteProject(ctx, project.ID, deps.now().Format(time.RFC3339)); err != nil {
@@ -189,7 +192,7 @@ func DeleteProject(ctx context.Context, actor models.User, projectID string, dep
 
 // ListSections returns active sections inside an accessible project.
 func ListSections(ctx context.Context, actor models.User, projectID string, deps TaskDeps) ([]models.Section, error) {
-	if _, err := getAccessibleProject(ctx, actor.ID, projectID, deps); err != nil {
+	if _, err := getAccessibleProject(ctx, actor, projectID, deps); err != nil {
 		return nil, err
 	}
 	rows, err := deps.Store.ListSectionsByProject(ctx, projectID)
@@ -212,7 +215,7 @@ func CreateSection(ctx context.Context, actor models.User, input models.CreateSe
 	unlock := deps.lockWrite()
 	defer unlock()
 
-	proj, err := getAccessibleProject(ctx, actor.ID, input.ProjectID, deps)
+	proj, err := getAccessibleProject(ctx, actor, input.ProjectID, deps)
 	if err != nil {
 		return models.Section{}, err
 	}
@@ -233,11 +236,11 @@ func UpdateSection(ctx context.Context, actor models.User, sectionID string, inp
 	unlock := deps.lockWrite()
 	defer unlock()
 
-	section, err := getAccessibleSection(ctx, actor.ID, sectionID, deps)
+	section, err := getAccessibleSection(ctx, actor, sectionID, deps)
 	if err != nil {
 		return models.Section{}, err
 	}
-	proj, err := getAccessibleProject(ctx, actor.ID, section.ProjectID, deps)
+	proj, err := getAccessibleProject(ctx, actor, section.ProjectID, deps)
 	if err != nil {
 		return models.Section{}, err
 	}
@@ -265,11 +268,11 @@ func DeleteSection(ctx context.Context, actor models.User, sectionID string, dep
 	unlock := deps.lockWrite()
 	defer unlock()
 
-	section, err := getAccessibleSection(ctx, actor.ID, sectionID, deps)
+	section, err := getAccessibleSection(ctx, actor, sectionID, deps)
 	if err != nil {
 		return err
 	}
-	proj, err := getAccessibleProject(ctx, actor.ID, section.ProjectID, deps)
+	proj, err := getAccessibleProject(ctx, actor, section.ProjectID, deps)
 	if err != nil {
 		return err
 	}
@@ -319,7 +322,7 @@ func CreateTask(ctx context.Context, actor models.User, input models.CreateTaskI
 		}
 		targetProject = inbox
 	} else {
-		project, err := getAccessibleProject(ctx, actor.ID, strings.TrimSpace(*input.MaybeProjectID), deps)
+		project, err := getAccessibleProject(ctx, actor, strings.TrimSpace(*input.MaybeProjectID), deps)
 		if err != nil {
 			return models.Task{}, err
 		}
@@ -329,7 +332,7 @@ func CreateTask(ctx context.Context, actor models.User, input models.CreateTaskI
 	var maybeSectionID *string
 	if input.MaybeSectionID != nil && strings.TrimSpace(*input.MaybeSectionID) != "" {
 		secID := strings.TrimSpace(*input.MaybeSectionID)
-		sec, err := getAccessibleSection(ctx, actor.ID, secID, deps)
+		sec, err := getAccessibleSection(ctx, actor, secID, deps)
 		if err != nil {
 			return models.Task{}, err
 		}
@@ -362,7 +365,7 @@ func CreateTask(ctx context.Context, actor models.User, input models.CreateTaskI
 
 // GetTask returns a single task if its owning project is accessible to actor.
 func GetTask(ctx context.Context, actor models.User, taskID string, deps TaskDeps) (models.Task, error) {
-	return getAccessibleTask(ctx, actor.ID, taskID, deps)
+	return getAccessibleTask(ctx, actor, taskID, deps)
 }
 
 // ListTasks returns tasks visible to actor filtered by view or project.
@@ -376,7 +379,7 @@ func ListTasks(ctx context.Context, actor models.User, filter models.ListTasksFi
 	switch strings.ToLower(strings.TrimSpace(filter.View)) {
 	case "":
 		if maybeProjectID != nil && strings.TrimSpace(*maybeProjectID) != "" {
-			project, err := getAccessibleProject(ctx, actor.ID, strings.TrimSpace(*maybeProjectID), deps)
+			project, err := getAccessibleProject(ctx, actor, strings.TrimSpace(*maybeProjectID), deps)
 			if err != nil {
 				return nil, err
 			}
@@ -400,6 +403,7 @@ func ListTasks(ctx context.Context, actor models.User, filter models.ListTasksFi
 	rows, err := deps.Store.ListVisibleTasks(
 		ctx,
 		actor.ID,
+		logic.CanAccessSharedProjects(actor),
 		maybeProjectID,
 		maybeMaxDueDate,
 		onlyWithDueDate,
@@ -425,7 +429,7 @@ func UpdateTask(ctx context.Context, actor models.User, taskID string, input mod
 	unlock := deps.lockWrite()
 	defer unlock()
 
-	task, err := getAccessibleTask(ctx, actor.ID, taskID, deps)
+	task, err := getAccessibleTask(ctx, actor, taskID, deps)
 	if err != nil {
 		return models.Task{}, err
 	}
@@ -439,7 +443,7 @@ func UpdateTask(ctx context.Context, actor models.User, taskID string, input mod
 	}
 
 	if input.MaybeProjectID != nil {
-		targetProject, err := getAccessibleProject(ctx, actor.ID, strings.TrimSpace(*input.MaybeProjectID), deps)
+		targetProject, err := getAccessibleProject(ctx, actor, strings.TrimSpace(*input.MaybeProjectID), deps)
 		if err != nil {
 			return models.Task{}, err
 		}
@@ -452,7 +456,7 @@ func UpdateTask(ctx context.Context, actor models.User, taskID string, input mod
 	if input.ClearSection {
 		task.MaybeSectionID = nil
 	} else if input.MaybeSectionID != nil {
-		sec, err := getAccessibleSection(ctx, actor.ID, strings.TrimSpace(*input.MaybeSectionID), deps)
+		sec, err := getAccessibleSection(ctx, actor, strings.TrimSpace(*input.MaybeSectionID), deps)
 		if err != nil {
 			return models.Task{}, err
 		}
@@ -516,7 +520,7 @@ func UpdateTask(ctx context.Context, actor models.User, taskID string, input mod
 	if err := deps.Store.UpdateTask(ctx, adapters.TaskModelToRow(task)); err != nil {
 		return models.Task{}, err
 	}
-	if proj, projErr := getAccessibleProject(ctx, actor.ID, task.ProjectID, deps); projErr == nil {
+	if proj, projErr := getAccessibleProject(ctx, actor, task.ProjectID, deps); projErr == nil {
 		deps.notifySync(ctx, proj.Visibility, proj.OwnerUserID)
 	}
 	return task, nil
@@ -527,7 +531,7 @@ func CompleteTask(ctx context.Context, actor models.User, taskID string, deps Ta
 	unlock := deps.lockWrite()
 	defer unlock()
 
-	task, err := getAccessibleTask(ctx, actor.ID, taskID, deps)
+	task, err := getAccessibleTask(ctx, actor, taskID, deps)
 	if err != nil {
 		return models.Task{}, err
 	}
@@ -538,7 +542,7 @@ func CompleteTask(ctx context.Context, actor models.User, taskID string, deps Ta
 	if err := deps.Store.UpdateTask(ctx, adapters.TaskModelToRow(updated)); err != nil {
 		return models.Task{}, err
 	}
-	if proj, projErr := getAccessibleProject(ctx, actor.ID, updated.ProjectID, deps); projErr == nil {
+	if proj, projErr := getAccessibleProject(ctx, actor, updated.ProjectID, deps); projErr == nil {
 		deps.notifySync(ctx, proj.Visibility, proj.OwnerUserID)
 	}
 	return updated, nil
@@ -549,7 +553,7 @@ func ReopenTask(ctx context.Context, actor models.User, taskID string, deps Task
 	unlock := deps.lockWrite()
 	defer unlock()
 
-	task, err := getAccessibleTask(ctx, actor.ID, taskID, deps)
+	task, err := getAccessibleTask(ctx, actor, taskID, deps)
 	if err != nil {
 		return models.Task{}, err
 	}
@@ -558,7 +562,7 @@ func ReopenTask(ctx context.Context, actor models.User, taskID string, deps Task
 	if err := deps.Store.UpdateTask(ctx, adapters.TaskModelToRow(task)); err != nil {
 		return models.Task{}, err
 	}
-	if proj, projErr := getAccessibleProject(ctx, actor.ID, task.ProjectID, deps); projErr == nil {
+	if proj, projErr := getAccessibleProject(ctx, actor, task.ProjectID, deps); projErr == nil {
 		deps.notifySync(ctx, proj.Visibility, proj.OwnerUserID)
 	}
 	return task, nil
@@ -569,11 +573,11 @@ func DeleteTask(ctx context.Context, actor models.User, taskID string, deps Task
 	unlock := deps.lockWrite()
 	defer unlock()
 
-	task, err := getAccessibleTask(ctx, actor.ID, taskID, deps)
+	task, err := getAccessibleTask(ctx, actor, taskID, deps)
 	if err != nil {
 		return err
 	}
-	proj, projErr := getAccessibleProject(ctx, actor.ID, task.ProjectID, deps)
+	proj, projErr := getAccessibleProject(ctx, actor, task.ProjectID, deps)
 	if err := deps.Store.SoftDeleteTask(ctx, task.ID, deps.now().Format(time.RFC3339)); err != nil {
 		return err
 	}
@@ -593,8 +597,11 @@ func ClearAccountData(ctx context.Context, actor models.User, deps TaskDeps) (mo
 	if err != nil {
 		return models.ClearAccountResult{}, err
 	}
-	// Notify shared subscribers so other household members immediately pull tombstones for any shared projects actor owned.
-	deps.notifySync(ctx, models.ProjectVisibilityShared, actor.ID)
+	notifyVis := models.ProjectVisibilityPersonal
+	if logic.CanAccessSharedProjects(actor) {
+		notifyVis = models.ProjectVisibilityShared
+	}
+	deps.notifySync(ctx, notifyVis, actor.ID)
 	return models.ClearAccountResult{
 		DeletedProjects: delProjs,
 		DeletedSections: delSecs,
@@ -602,7 +609,7 @@ func ClearAccountData(ctx context.Context, actor models.User, deps TaskDeps) (mo
 	}, nil
 }
 
-func getAccessibleProject(ctx context.Context, userID, projectID string, deps TaskDeps) (models.Project, error) {
+func getAccessibleProject(ctx context.Context, actor models.User, projectID string, deps TaskDeps) (models.Project, error) {
 	row, err := deps.Store.GetProjectByID(ctx, projectID)
 	if err != nil {
 		return models.Project{}, err
@@ -611,13 +618,13 @@ func getAccessibleProject(ctx context.Context, userID, projectID string, deps Ta
 	if err != nil {
 		return models.Project{}, err
 	}
-	if !logic.CanAccessProject(project, userID) {
+	if !logic.CanAccessProject(project, actor) {
 		return models.Project{}, domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
 	}
 	return project, nil
 }
 
-func getAccessibleSection(ctx context.Context, userID, sectionID string, deps TaskDeps) (models.Section, error) {
+func getAccessibleSection(ctx context.Context, actor models.User, sectionID string, deps TaskDeps) (models.Section, error) {
 	row, err := deps.Store.GetSectionByID(ctx, sectionID)
 	if err != nil {
 		return models.Section{}, err
@@ -626,13 +633,13 @@ func getAccessibleSection(ctx context.Context, userID, sectionID string, deps Ta
 	if err != nil {
 		return models.Section{}, err
 	}
-	if _, err := getAccessibleProject(ctx, userID, section.ProjectID, deps); err != nil {
+	if _, err := getAccessibleProject(ctx, actor, section.ProjectID, deps); err != nil {
 		return models.Section{}, domainerrors.Wrap(domainerrors.ErrNotFound, "section not found")
 	}
 	return section, nil
 }
 
-func getAccessibleTask(ctx context.Context, userID, taskID string, deps TaskDeps) (models.Task, error) {
+func getAccessibleTask(ctx context.Context, actor models.User, taskID string, deps TaskDeps) (models.Task, error) {
 	row, err := deps.Store.GetTaskByID(ctx, taskID)
 	if err != nil {
 		return models.Task{}, err
@@ -641,7 +648,7 @@ func getAccessibleTask(ctx context.Context, userID, taskID string, deps TaskDeps
 	if err != nil {
 		return models.Task{}, err
 	}
-	if _, err := getAccessibleProject(ctx, userID, task.ProjectID, deps); err != nil {
+	if _, err := getAccessibleProject(ctx, actor, task.ProjectID, deps); err != nil {
 		return models.Task{}, domainerrors.Wrap(domainerrors.ErrNotFound, "task not found")
 	}
 	return task, nil

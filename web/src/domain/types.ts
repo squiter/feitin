@@ -1,4 +1,5 @@
 export type UserRole = 'admin' | 'member';
+export type AccountScope = 'household' | 'isolated';
 export type ProjectVisibility = 'personal' | 'shared';
 export type RecurrenceMode = 'fixed' | 'after_completion';
 export type RecurrenceUnit = 'day' | 'week' | 'month' | 'year';
@@ -10,6 +11,7 @@ export interface User {
   email: string;
   display_name: string;
   role: UserRole;
+  scope?: AccountScope;
   created_at: string;
 }
 

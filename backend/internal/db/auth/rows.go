@@ -7,6 +7,7 @@ type UserRow struct {
 	DisplayName  string
 	PasswordHash string
 	Role         string
+	Scope        string
 	CreatedAt    string
 	UpdatedAt    string
 }
@@ -26,8 +27,20 @@ type InviteRow struct {
 	ID                string
 	TokenHash         string
 	CreatedByUserID   string
+	Scope             string
 	ExpiresAt         string
 	MaybeUsedByUserID *string
 	MaybeUsedAt       *string
 	CreatedAt         string
+}
+
+// PasswordResetRow represents a persisted record in the password_resets table.
+type PasswordResetRow struct {
+	ID              string
+	UserID          string
+	TokenHash       string
+	CreatedByUserID string
+	ExpiresAt       string
+	MaybeUsedAt     *string
+	CreatedAt       string
 }
