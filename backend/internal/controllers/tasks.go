@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/squiter/feitin/backend/internal/adapters"
+	remindersdb "github.com/squiter/feitin/backend/internal/db/reminders"
 	tasksdb "github.com/squiter/feitin/backend/internal/db/tasks"
 	domainerrors "github.com/squiter/feitin/backend/internal/errors"
 	"github.com/squiter/feitin/backend/internal/logic"
@@ -17,12 +18,14 @@ import (
 
 // TaskDeps bundles dependencies injected into stateless task/project/section controllers.
 type TaskDeps struct {
-	Store     tasksdb.Store
-	WriteLock *sync.Mutex
-	Publisher SyncPublisher
-	SeqReader func(ctx context.Context) (int64, error)
-	Now       func() time.Time
-	NewID     func() string
+	Store         tasksdb.Store
+	ReminderStore remindersdb.Store
+	Location      *time.Location
+	WriteLock     *sync.Mutex
+	Publisher     SyncPublisher
+	SeqReader     func(ctx context.Context) (int64, error)
+	Now           func() time.Time
+	NewID         func() string
 }
 
 // NewTaskDeps builds TaskDeps with production defaults.
@@ -41,6 +44,37 @@ func (d TaskDeps) lockWrite() func() {
 	}
 	d.WriteLock.Lock()
 	return d.WriteLock.Unlock
+}
+
+func (d TaskDeps) location() *time.Location {
+	if d.Location != nil {
+		return d.Location
+	}
+	return time.Local
+}
+
+// ensureAutoReminder schedules an automatic reminder at due_date + due_time when both are set
+// in the future and no pending reminder already exists at the exact same timestamp for actor.
+func ensureAutoReminder(ctx context.Context, actor models.User, task models.Task, deps TaskDeps) {
+	if deps.ReminderStore == nil || task.MaybeCompletedAt != nil {
+		return
+	}
+	now := deps.now()
+	remindAt, ok := logic.ComputeAutoRemindAt(task.MaybeDueDate, task.MaybeDueTime, deps.location(), now)
+	if !ok {
+		return
+	}
+	targetRFC3339 := remindAt.Format(time.RFC3339)
+	existing, err := deps.ReminderStore.ListRemindersByTask(ctx, task.ID, actor.ID)
+	if err == nil {
+		for _, row := range existing {
+			if row.MaybeSentAt == nil && row.RemindAt == targetRFC3339 {
+				return
+			}
+		}
+	}
+	reminder := logic.NewReminder(deps.newID(), task.ID, actor.ID, remindAt, now)
+	_ = deps.ReminderStore.CreateReminder(ctx, adapters.ReminderModelToRow(reminder))
 }
 
 func (d TaskDeps) notifySync(ctx context.Context, visibility models.ProjectVisibility, ownerUserID string) {
@@ -359,6 +393,7 @@ func CreateTask(ctx context.Context, actor models.User, input models.CreateTaskI
 	if err := deps.Store.CreateTask(ctx, adapters.TaskModelToRow(task)); err != nil {
 		return models.Task{}, err
 	}
+	ensureAutoReminder(ctx, actor, task, deps)
 	deps.notifySync(ctx, targetProject.Visibility, targetProject.OwnerUserID)
 	return task, nil
 }
@@ -520,6 +555,9 @@ func UpdateTask(ctx context.Context, actor models.User, taskID string, input mod
 	if err := deps.Store.UpdateTask(ctx, adapters.TaskModelToRow(task)); err != nil {
 		return models.Task{}, err
 	}
+	if !input.ClearDue && (input.MaybeDueDate != nil || input.MaybeDueTime != nil) {
+		ensureAutoReminder(ctx, actor, task, deps)
+	}
 	if proj, projErr := getAccessibleProject(ctx, actor, task.ProjectID, deps); projErr == nil {
 		deps.notifySync(ctx, proj.Visibility, proj.OwnerUserID)
 	}
@@ -541,6 +579,10 @@ func CompleteTask(ctx context.Context, actor models.User, taskID string, deps Ta
 	}
 	if err := deps.Store.UpdateTask(ctx, adapters.TaskModelToRow(updated)); err != nil {
 		return models.Task{}, err
+	}
+	// If this was a recurring task with a due time, schedule the reminder for its next occurrence.
+	if updated.MaybeCompletedAt == nil {
+		ensureAutoReminder(ctx, actor, updated, deps)
 	}
 	if proj, projErr := getAccessibleProject(ctx, actor, updated.ProjectID, deps); projErr == nil {
 		deps.notifySync(ctx, proj.Visibility, proj.OwnerUserID)

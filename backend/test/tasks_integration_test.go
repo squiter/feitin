@@ -876,3 +876,67 @@ func TestPersonalAccessTokenLifecycleAndBearerAuth(t *testing.T) {
 	}
 	_ = meRes.Body.Close()
 }
+
+func TestAutoReminderCreatedWhenTaskHasDueTime(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	admin, _ := setupTwoUsers(t, app)
+
+	// 1. Creating a task with future due_date + due_time automatically creates a reminder.
+	createRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"title":    "Ligar para o dentista",
+		"due_date": "2027-06-15",
+		"due_time": "14:30",
+	}, app.publicURL)
+	if createRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create task status = %d, want 201", createRes.StatusCode)
+	}
+	created := decodeBody[struct {
+		Task taskJSON `json:"task"`
+	}](t, createRes).Task
+
+	remRes := app.doJSON(t, admin, http.MethodGet, "/api/v1/tasks/"+created.ID+"/reminders", nil, "")
+	if remRes.StatusCode != http.StatusOK {
+		t.Fatalf("list reminders status = %d, want 200", remRes.StatusCode)
+	}
+	rems := decodeBody[struct {
+		Reminders []struct {
+			ID       string `json:"id"`
+			RemindAt string `json:"remind_at"`
+		} `json:"reminders"`
+	}](t, remRes).Reminders
+	if len(rems) != 1 || rems[0].RemindAt != "2027-06-15T14:30:00Z" {
+		t.Fatalf("expected 1 auto reminder at 2027-06-15T14:30:00Z, got %+v", rems)
+	}
+
+	// 2. Updating the same due_date + due_time does NOT duplicate the reminder.
+	patchSame := app.doJSON(t, admin, http.MethodPatch, "/api/v1/tasks/"+created.ID, map[string]any{
+		"due_date": "2027-06-15",
+		"due_time": "14:30",
+	}, app.publicURL)
+	_ = patchSame.Body.Close()
+
+	remRes2 := app.doJSON(t, admin, http.MethodGet, "/api/v1/tasks/"+created.ID+"/reminders", nil, "")
+	rems2 := decodeBody[struct {
+		Reminders []struct{ ID string `json:"id"` } `json:"reminders"`
+	}](t, remRes2).Reminders
+	if len(rems2) != 1 {
+		t.Fatalf("expected no duplicate auto reminder, got %d", len(rems2))
+	}
+
+	// 3. Creating a task WITHOUT due_time creates 0 reminders.
+	noTimeRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"title":    "Sem horario",
+		"due_date": "2027-06-15",
+	}, app.publicURL)
+	noTimeTask := decodeBody[struct {
+		Task taskJSON `json:"task"`
+	}](t, noTimeRes).Task
+	noTimeRemsRes := app.doJSON(t, admin, http.MethodGet, "/api/v1/tasks/"+noTimeTask.ID+"/reminders", nil, "")
+	noTimeRems := decodeBody[struct {
+		Reminders []struct{ ID string `json:"id"` } `json:"reminders"`
+	}](t, noTimeRemsRes).Reminders
+	if len(noTimeRems) != 0 {
+		t.Fatalf("expected 0 auto reminders for task without due_time, got %d", len(noTimeRems))
+	}
+}

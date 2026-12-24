@@ -126,8 +126,11 @@ func newTestApp(t *testing.T, opts appOptions) *testApp {
 	syncBroker := components.NewSyncBroker()
 	syncPublisher := httpin.SyncBrokerAdapter{Broker: syncBroker}
 
+	remindersStore := remindersdb.NewSQLiteStore(sqliteDB)
 	taskStore := tasksdb.NewSQLiteStore(sqliteDB)
 	taskDeps := controllers.NewTaskDeps(taskStore)
+	taskDeps.ReminderStore = remindersStore
+	taskDeps.Location = time.UTC
 	taskDeps.Now = clock.Now
 	taskDeps.Publisher = syncPublisher
 	taskDeps.SeqReader = syncStore.GetCurrentSeq
@@ -138,8 +141,6 @@ func newTestApp(t *testing.T, opts appOptions) *testApp {
 		Publisher: syncPublisher,
 		Now:       clock.Now,
 	}
-
-	remindersStore := remindersdb.NewSQLiteStore(sqliteDB)
 	reminderDeps := controllers.ReminderDeps{
 		Store:             remindersStore,
 		TaskDeps:          taskDeps,

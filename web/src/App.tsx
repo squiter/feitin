@@ -234,9 +234,18 @@ export function App() {
         }));
       }
       // On rejection, pull from cursor 0 to guarantee local state matches server truth cleanly.
-      const pullSince = hadRejection ? 0 : stateRef.current.cursor;
+      const prevCursor = stateRef.current.cursor;
+      const pullSince = hadRejection ? 0 : prevCursor;
       const delta = await api.syncPull(pullSince);
-      updateState((prev) => mergePullIntoState(prev, delta));
+      if (delta.cursor < prevCursor) {
+        // Server cursor regressed (new server or restored backup): discard stale local cache and full-pull.
+        const fresh = await api.syncPull(0);
+        updateState((prev) =>
+          mergePullIntoState({ ...EMPTY_LOCAL_STATE, user_id: prev.user_id, outbox: prev.outbox }, fresh),
+        );
+      } else {
+        updateState((prev) => mergePullIntoState(prev, delta));
+      }
       setIsOnline(true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -322,6 +331,22 @@ export function App() {
       try {
         const me = await api.getMe();
         saveCachedUser(me.user);
+        // If IndexedDB cache belongs to a different account/server (or legacy untagged cache), wipe it before syncing.
+        if (
+          cached.user_id !== me.user.id &&
+          (cached.projects.length > 0 || cached.tasks.length > 0 || cached.cursor > 0)
+        ) {
+          await clearLocalState();
+          const freshState: LocalState = { ...EMPTY_LOCAL_STATE, user_id: me.user.id };
+          if (active) {
+            setLocalState(freshState);
+            stateRef.current = freshState;
+          }
+        } else if (!cached.user_id && active) {
+          const tagged: LocalState = { ...cached, user_id: me.user.id };
+          setLocalState(tagged);
+          stateRef.current = tagged;
+        }
         if (active) setUser(me.user);
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) {
@@ -1274,6 +1299,17 @@ export function App() {
     }
   }
 
+  async function handleForceResync() {
+    if (!user) return;
+    setSettingsOpen(false);
+    await clearLocalState();
+    const freshState: LocalState = { ...EMPTY_LOCAL_STATE, user_id: user.id };
+    stateRef.current = freshState;
+    setLocalState(freshState);
+    await runSync();
+    showToast('Cache local limpo e ressincronizado com o servidor');
+  }
+
   async function handleLogout() {
     if (stateRef.current.outbox.length > 0) {
       await runSync();
@@ -1316,6 +1352,12 @@ export function App() {
         initialResetToken={initialResetToken}
         onAuthenticated={(u) => {
           saveCachedUser(u);
+          if (stateRef.current.user_id !== u.id) {
+            void clearLocalState();
+            const freshState: LocalState = { ...EMPTY_LOCAL_STATE, user_id: u.id };
+            stateRef.current = freshState;
+            setLocalState(freshState);
+          }
           setUser(u);
         }}
       />
@@ -2575,6 +2617,13 @@ export function App() {
               <div className="settings-section">
                 <div className="settings-heading">Dados & Conta</div>
                 <div className="settings-actions">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => void handleForceResync()}
+                  >
+                    Ressincronizar do servidor (limpar cache local)
+                  </button>
                   <button
                     type="button"
                     className="btn-secondary"

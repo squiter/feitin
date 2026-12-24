@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-24
+
+### Added
+
+- **Automatic Web Push reminders for timed tasks:** creating or updating a task with a future `due_date` + `due_time` (or completing a recurring task with a due time) automatically schedules a Web Push reminder at that exact local time without duplicates.
+- **Force resync button in Settings:** **Ressincronizar do servidor (limpar cache local)** wipes the device's IndexedDB cache and pulls a clean snapshot from the server.
+
+### Fixed
+
+- **Stale cross-server / cross-account IndexedDB cache:** tagged `LocalState` with `user_id` and added server cursor regression detection (`delta.cursor < prevCursor`) so switching servers, accounts, or restoring a backup automatically discards stale local tasks and performs a clean full pull.
+- Bumped Service Worker shell cache to `feitin-shell-v12`.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added

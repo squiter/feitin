@@ -76,8 +76,10 @@ func run(logger *slog.Logger) error {
 	syncBroker := components.NewSyncBroker()
 	syncPublisher := httpin.SyncBrokerAdapter{Broker: syncBroker}
 
+	remindersStore := remindersdb.NewSQLiteStore(sqliteDB)
 	taskStore := tasksdb.NewSQLiteStore(sqliteDB)
 	taskDeps := controllers.NewTaskDeps(taskStore)
+	taskDeps.ReminderStore = remindersStore
 	taskDeps.Publisher = syncPublisher
 	taskDeps.SeqReader = syncStore.GetCurrentSeq
 
@@ -87,8 +89,6 @@ func run(logger *slog.Logger) error {
 		Publisher: syncPublisher,
 		Now:       func() time.Time { return time.Now().UTC() },
 	}
-
-	remindersStore := remindersdb.NewSQLiteStore(sqliteDB)
 	var pushSender controllers.PushSender
 	if cfg.VAPIDPublicKey != "" && cfg.VAPIDPrivateKey != "" {
 		subject := cfg.VAPIDSubject

@@ -62,18 +62,24 @@ export function TaskDrawer({ task, projects, sections, onClose, onUpdate, onDele
 
   useEffect(() => {
     let active = true;
-    api
-      .listTaskReminders(task.id)
-      .then((res) => {
-        if (active) setReminders(res.reminders);
-      })
-      .catch(() => {
-        if (active) setReminders([]);
-      });
+    const load = () => {
+      api
+        .listTaskReminders(task.id)
+        .then((res) => {
+          if (active) setReminders(res.reminders);
+        })
+        .catch(() => {
+          if (active) setReminders([]);
+        });
+    };
+    load();
+    // Refresh once shortly after due_date/due_time edits so server-created auto-reminders appear.
+    const timer = window.setTimeout(load, 500);
     return () => {
       active = false;
+      window.clearTimeout(timer);
     };
-  }, [task.id]);
+  }, [task.id, task.due_date, task.due_time]);
 
   async function handleAddReminder(dateISO: string, timeHHMM: string) {
     if (!dateISO || !timeHHMM) return;

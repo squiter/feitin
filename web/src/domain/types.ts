@@ -139,6 +139,7 @@ export interface SyncPushResponse {
 }
 
 export interface LocalState {
+  user_id?: string;
   cursor: number;
   projects: Project[];
   sections: Section[];

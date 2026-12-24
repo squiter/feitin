@@ -69,6 +69,31 @@ func ValidateRemindAt(raw string) (time.Time, error) {
 	return parsed.UTC(), nil
 }
 
+// ComputeAutoRemindAt derives an automatic UTC reminder timestamp from a task's local due_date + due_time.
+// Returns false if either field is absent, malformed, or already in the past (>1 minute before now).
+func ComputeAutoRemindAt(maybeDueDate *string, maybeDueTime *string, loc *time.Location, now time.Time) (time.Time, bool) {
+	if maybeDueDate == nil || maybeDueTime == nil {
+		return time.Time{}, false
+	}
+	d := strings.TrimSpace(*maybeDueDate)
+	t := strings.TrimSpace(*maybeDueTime)
+	if d == "" || t == "" {
+		return time.Time{}, false
+	}
+	if loc == nil {
+		loc = time.Local
+	}
+	parsed, err := time.ParseInLocation("2006-01-02 15:04", d+" "+t, loc)
+	if err != nil {
+		return time.Time{}, false
+	}
+	utc := parsed.UTC()
+	if utc.Before(now.UTC().Add(-1 * time.Minute)) {
+		return time.Time{}, false
+	}
+	return utc, true
+}
+
 // IsSubscriptionExpiredStatus reports whether a Web Push HTTP response indicates a permanently dead subscription.
 func IsSubscriptionExpiredStatus(statusCode int) bool {
 	return statusCode == 404 || statusCode == 410
