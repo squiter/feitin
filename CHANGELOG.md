@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-24
+
+### Changed
+
+- Reorganized the Settings modal into 4 clean tabs (**Geral**, **Segurança**, **Dados**, and **Admin** for admins) with a single top-right close button.
+- Added a subtle gear button (`⚙`) to the mobile header next to Search (`🔍`) so Settings is 1 tap away from any view (Today, Upcoming, or Lists) while keeping the desktop sidebar account bar intact.
+- Bumped Service Worker shell cache to `feitin-shell-v17`.
+
 ## [0.8.0] - 2026-12-24
 
 ### Added

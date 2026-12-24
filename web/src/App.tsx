@@ -144,6 +144,7 @@ export function App() {
   const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [createdTokenModal, setCreatedTokenModal] = useState<{ name: string; rawToken: string } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<'general' | 'security' | 'data' | 'admin'>('general');
   const [pushVapidEnabled, setPushVapidEnabled] = useState(false);
   const [pushVapidKey, setPushVapidKey] = useState('');
   const [pushSubscribed, setPushSubscribed] = useState(false);
@@ -1882,8 +1883,17 @@ export function App() {
                 Editar lista
               </button>
             )}
-            <button type="button" className="pill-btn" onClick={cycleTheme}>
+            <button type="button" className="pill-btn desktop-only-btn" onClick={cycleTheme}>
               {themePref === 'dark' ? 'Lavanda' : themePref === 'light' ? 'Ametista' : 'Auto'}
+            </button>
+            <button
+              type="button"
+              className="pill-btn mobile-only-btn"
+              onClick={() => void openSettingsModal()}
+              title="Configurações"
+              aria-label="Configurações"
+            >
+              ⚙
             </button>
           </div>
         </header>
@@ -2714,11 +2724,39 @@ export function App() {
 
       {settingsOpen && (() => {
         const support = getPushSupportInfo();
+        const tabs: Array<{ id: 'general' | 'security' | 'data' | 'admin'; label: string }> = [
+          { id: 'general', label: 'Geral' },
+          { id: 'security', label: 'Segurança' },
+          { id: 'data', label: 'Dados' },
+          ...(user.role === 'admin' ? [{ id: 'admin' as const, label: 'Admin' }] : []),
+        ];
         return (
           <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
             <div className="modal-card settings-modal" onClick={(e) => e.stopPropagation()}>
-              <h2>Configurações</h2>
+              <div className="settings-modal-head">
+                <h2>Configurações</h2>
+                <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(false)}>
+                  Fechar
+                </button>
+              </div>
 
+              <div className="settings-tabs" role="tablist" aria-label="Seções de configurações">
+                {tabs.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={settingsTab === t.id}
+                    className={`settings-tab-btn ${settingsTab === t.id ? 'active' : ''}`}
+                    onClick={() => setSettingsTab(t.id)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+
+              {settingsTab === 'general' && (
+              <>
               <div className="settings-section">
                 <div className="settings-heading">Aparência & Som</div>
                 <div className="settings-row">
@@ -2836,54 +2874,11 @@ export function App() {
                 </div>
                 {pushFeedback && <p className="auth-sub" style={{ marginTop: 8, marginBottom: 0, color: 'var(--cyan)' }}>{pushFeedback}</p>}
               </div>
-
-              {user.role === 'admin' && (
-                <div className="settings-section">
-                  <div className="settings-heading">Usuários (Admin)</div>
-                  {adminUsersBusy ? (
-                    <p className="auth-sub" style={{ marginBottom: 0 }}>Carregando usuários...</p>
-                  ) : (
-                    <div className="admin-users-list">
-                      {adminUsers.map((u) => (
-                        <div key={u.id} className="admin-user-row">
-                          <div className="admin-user-info">
-                            <span className="admin-user-name">
-                              {u.display_name}{' '}
-                              <span className="admin-user-badge">
-                                {u.role === 'admin'
-                                  ? 'Admin'
-                                  : u.scope === 'isolated'
-                                    ? 'Independente'
-                                    : 'Colaborador'}
-                              </span>
-                            </span>
-                            <span className="admin-user-email">{u.email}</span>
-                          </div>
-                          {u.id !== user.id && (
-                            <div className="admin-user-actions">
-                              <button
-                                type="button"
-                                className="seg-btn"
-                                onClick={() => void handleAdminResetPassword(u)}
-                              >
-                                Resetar senha
-                              </button>
-                              <button
-                                type="button"
-                                className="seg-btn danger-outline"
-                                onClick={() => void handleAdminDeleteUser(u)}
-                              >
-                                Excluir
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+              </>
               )}
 
+              {settingsTab === 'security' && (
+              <>
               {isPasskeySupported() && (
                 <div className="settings-section">
                   <div className="settings-heading">Passkeys (Face ID / Touch ID / 1Password)</div>
@@ -2986,7 +2981,27 @@ export function App() {
               </div>
 
               <div className="settings-section">
-                <div className="settings-heading">Dados & Conta</div>
+                <div className="settings-heading">Sessão</div>
+                <div className="settings-actions">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      void handleLogout();
+                    }}
+                  >
+                    Sair da conta ({user.email})
+                  </button>
+                </div>
+              </div>
+              </>
+              )}
+
+              {settingsTab === 'data' && (
+              <>
+              <div className="settings-section">
+                <div className="settings-heading">Backup & Importação</div>
                 <div className="settings-actions">
                   <a
                     href="/api/v1/account/export"
@@ -3013,36 +3028,6 @@ export function App() {
                       }}
                     />
                   </label>
-                  {user.role === 'admin' && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        disabled={backupBusy}
-                        onClick={() => void handleCreateAdminBackup()}
-                      >
-                        Criar backup SQLite agora
-                        {adminBackups[0]
-                          ? ` (último: ${adminBackups[0].created_at.slice(0, 10)}, ${Math.max(1, Math.round(adminBackups[0].size_bytes / 1024))} KB)`
-                          : ''}
-                      </button>
-                      <a
-                        href="/api/v1/admin/backups/download"
-                        download
-                        className="btn-secondary"
-                        style={{ textAlign: 'center', textDecoration: 'none' }}
-                      >
-                        Baixar snapshot SQLite (.db)
-                      </a>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => void handleForceResync()}
-                  >
-                    Ressincronizar do servidor (limpar cache local)
-                  </button>
                   <button
                     type="button"
                     className="btn-secondary"
@@ -3055,30 +3040,19 @@ export function App() {
                   >
                     Importar do Todoist (Backup .zip ou .csv)
                   </button>
-                  {user.role === 'admin' && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => {
-                          setSettingsOpen(false);
-                          void handleCreateInvite('household');
-                        }}
-                      >
-                        Convidar colaborador (vê listas compartilhadas)
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary"
-                        onClick={() => {
-                          setSettingsOpen(false);
-                          void handleCreateInvite('isolated');
-                        }}
-                      >
-                        Convidar novo usuário (conta independente)
-                      </button>
-                    </>
-                  )}
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => void handleForceResync()}
+                  >
+                    Ressincronizar do servidor (limpar cache local)
+                  </button>
+                </div>
+              </div>
+
+              <div className="settings-section">
+                <div className="settings-heading">Zona de perigo</div>
+                <div className="settings-actions">
                   <button
                     type="button"
                     className="btn-secondary danger-outline"
@@ -3087,18 +3061,108 @@ export function App() {
                   >
                     {clearingAccount ? 'Limpando...' : 'Limpar minha conta (apagar listas e tarefas)'}
                   </button>
+                </div>
+              </div>
+              </>
+              )}
+
+              {settingsTab === 'admin' && user.role === 'admin' && (
+              <>
+              <div className="settings-section">
+                <div className="settings-heading">Convites</div>
+                <div className="settings-actions">
                   <button
                     type="button"
                     className="btn-secondary"
                     onClick={() => {
                       setSettingsOpen(false);
-                      void handleLogout();
+                      void handleCreateInvite('household');
                     }}
                   >
-                    Sair da conta ({user.email})
+                    Convidar colaborador (vê listas compartilhadas)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      setSettingsOpen(false);
+                      void handleCreateInvite('isolated');
+                    }}
+                  >
+                    Convidar novo usuário (conta independente)
                   </button>
                 </div>
-                {user.role === 'admin' && versionInfo && (
+              </div>
+
+              <div className="settings-section">
+                <div className="settings-heading">Usuários</div>
+                {adminUsersBusy ? (
+                  <p className="auth-sub" style={{ marginBottom: 0 }}>Carregando usuários...</p>
+                ) : (
+                  <div className="admin-users-list">
+                    {adminUsers.map((u) => (
+                      <div key={u.id} className="admin-user-row">
+                        <div className="admin-user-info">
+                          <span className="admin-user-name">
+                            {u.display_name}{' '}
+                            <span className="admin-user-badge">
+                              {u.role === 'admin'
+                                ? 'Admin'
+                                : u.scope === 'isolated'
+                                  ? 'Independente'
+                                  : 'Colaborador'}
+                            </span>
+                          </span>
+                          <span className="admin-user-email">{u.email}</span>
+                        </div>
+                        {u.id !== user.id && (
+                          <div className="admin-user-actions">
+                            <button
+                              type="button"
+                              className="seg-btn"
+                              onClick={() => void handleAdminResetPassword(u)}
+                            >
+                              Resetar senha
+                            </button>
+                            <button
+                              type="button"
+                              className="seg-btn danger-outline"
+                              onClick={() => void handleAdminDeleteUser(u)}
+                            >
+                              Excluir
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="settings-section">
+                <div className="settings-heading">Servidor & Backup SQLite</div>
+                <div className="settings-actions">
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    disabled={backupBusy}
+                    onClick={() => void handleCreateAdminBackup()}
+                  >
+                    Criar backup SQLite agora
+                    {adminBackups[0]
+                      ? ` (último: ${adminBackups[0].created_at.slice(0, 10)}, ${Math.max(1, Math.round(adminBackups[0].size_bytes / 1024))} KB)`
+                      : ''}
+                  </button>
+                  <a
+                    href="/api/v1/admin/backups/download"
+                    download
+                    className="btn-secondary"
+                    style={{ textAlign: 'center', textDecoration: 'none' }}
+                  >
+                    Baixar snapshot SQLite (.db)
+                  </a>
+                </div>
+                {versionInfo && (
                   <p className="auth-sub" style={{ marginTop: 10, marginBottom: 0, fontSize: 12 }}>
                     Servidor: <strong>{versionInfo.current}</strong>
                     {versionInfo.update_available && versionInfo.latest && (
@@ -3117,12 +3181,9 @@ export function App() {
                   </p>
                 )}
               </div>
+              </>
+              )}
 
-              <div className="modal-actions">
-                <button type="button" className="btn-secondary" onClick={() => setSettingsOpen(false)}>
-                  Fechar
-                </button>
-              </div>
             </div>
           </div>
         );

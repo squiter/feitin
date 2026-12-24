@@ -458,8 +458,54 @@ button {
   color: var(--t3);
 }
 
+.mobile-only-btn {
+  display: none;
+}
+
 .settings-modal {
-  max-width: 440px;
+  max-width: 500px;
+}
+
+.settings-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.settings-modal-head h2 {
+  margin: 0;
+}
+
+.settings-tabs {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+
+.settings-tab-btn {
+  padding: 7px 8px;
+  border-radius: 7px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--t3);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.settings-tab-btn:hover {
+  color: var(--t1);
+}
+
+.settings-tab-btn.active {
+  background: var(--bg-hover);
+  color: var(--gold);
 }
 
 .settings-section {
@@ -1862,6 +1908,16 @@ body.is-dragging-task * {
 
   .header-date {
     font-size: 11.5px;
+  }
+
+  .desktop-only-btn {
+    display: none;
+  }
+
+  .mobile-only-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
   }
 
   .header-actions {
