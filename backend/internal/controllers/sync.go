@@ -321,12 +321,15 @@ func applyOneSyncMutation(
 				MaybeProjectID:  m.MaybeTaskProjectID,
 				MaybeSectionID:  m.MaybeTaskSectionID,
 				ClearSection:    m.ClearTaskSection,
-				MaybeTitle:      m.MaybeTaskTitle,
-				MaybePriority:   m.MaybeTaskPriority,
-				MaybeLabels:     m.MaybeTaskLabels,
-				MaybeDueDate:    m.MaybeTaskDueDate,
-				MaybeDueTime:    m.MaybeTaskDueTime,
-				ClearDue:        m.ClearTaskDue,
+				MaybeTitle:       m.MaybeTaskTitle,
+				MaybeDescription: m.MaybeTaskDescription,
+				MaybePriority:    m.MaybeTaskPriority,
+				MaybeLabels:      m.MaybeTaskLabels,
+				MaybeDueDate:     m.MaybeTaskDueDate,
+				MaybeDueTime:     m.MaybeTaskDueTime,
+				ClearDue:         m.ClearTaskDue,
+				MaybeDeadline:    m.MaybeTaskDeadline,
+				ClearDeadline:    m.ClearTaskDeadline,
 				MaybeRecurrence: m.MaybeTaskRecurrence,
 				ClearRecurrence: m.ClearTaskRecurrence,
 				MaybeSortOrder:  m.MaybeTaskSortOrder,
@@ -366,14 +369,20 @@ func applyOneSyncMutation(
 		}
 		taskDepsWithID := deps.TaskDeps
 		taskDepsWithID.NewID = func() string { return m.EntityID }
+		description := ""
+		if m.MaybeTaskDescription != nil {
+			description = *m.MaybeTaskDescription
+		}
 		created, err := CreateTask(ctx, actor, models.CreateTaskInput{
 			MaybeProjectID:  m.MaybeTaskProjectID,
 			MaybeSectionID:  m.MaybeTaskSectionID,
 			Title:           title,
+			Description:     description,
 			Priority:        priority,
 			Labels:          labels,
 			MaybeDueDate:    m.MaybeTaskDueDate,
 			MaybeDueTime:    m.MaybeTaskDueTime,
+			MaybeDeadline:   m.MaybeTaskDeadline,
 			MaybeRecurrence: m.MaybeTaskRecurrence,
 			SortOrder:       sortOrder,
 		}, taskDepsWithID)

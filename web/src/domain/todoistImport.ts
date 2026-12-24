@@ -4,11 +4,13 @@ import type { ProjectVisibility, RecurrenceRule, TaskPriority } from './types';
 
 export interface ImportedTodoistTask {
   title: string;
+  description?: string;
   sectionName?: string;
   priority?: TaskPriority;
   labels?: string[];
   dueDate?: string;
   dueTime?: string;
+  deadlineDate?: string;
   recurrence?: RecurrenceRule;
   reminders?: string[]; // RFC3339 timestamps computed from Todoist TYPE=reminder rows
   missingAnchorDate?: boolean; // true when Todoist CSV omits the anchor day/month (e.g. "every year at 18:00")
@@ -124,8 +126,10 @@ export function parseTodoistCSV(
   const header = rows[0].map((h) => h.trim().toUpperCase());
   const typeIdx = header.indexOf('TYPE');
   const contentIdx = header.indexOf('CONTENT');
+  const descriptionIdx = header.indexOf('DESCRIPTION');
   const priorityIdx = header.indexOf('PRIORITY');
   const dateIdx = header.indexOf('DATE');
+  const deadlineIdx = header.indexOf('DEADLINE');
   const remTypeIdx = header.indexOf('REMINDER_TYPE');
   const remOffsetIdx = header.indexOf('REMINDER_OFFSET');
   const remDateIdx = header.indexOf('REMINDER_DATE');
@@ -181,6 +185,10 @@ export function parseTodoistCSV(
 
     if (rowType === 'task') {
       const rawDate = dateIdx !== -1 ? (r[dateIdx] ?? '').trim() : '';
+      const rawDescription = descriptionIdx !== -1 ? (r[descriptionIdx] ?? '').trim() : '';
+      const rawDeadline = deadlineIdx !== -1 ? (r[deadlineIdx] ?? '').trim() : '';
+      const deadlineMatch = rawDeadline.match(/^(\d{4}-\d{2}-\d{2})/);
+      const deadlineDate = deadlineMatch ? deadlineMatch[1] : undefined;
       const rawPriority = priorityIdx !== -1 ? Number((r[priorityIdx] ?? '').trim()) : 4;
       const priority: TaskPriority | undefined =
         rawPriority >= 1 && rawPriority <= 4 && rawPriority !== 4 ? (rawPriority as TaskPriority) : undefined;
@@ -228,11 +236,13 @@ export function parseTodoistCSV(
 
       tasks.push({
         title: cleanedTitle || content,
+        ...(rawDescription ? { description: rawDescription } : {}),
         sectionName: currentSection,
         priority,
         labels: labels.length > 0 ? labels : undefined,
         dueDate,
         dueTime,
+        ...(deadlineDate ? { deadlineDate } : {}),
         recurrence,
         ...(missingAnchorDate ? { missingAnchorDate: true } : {}),
       });

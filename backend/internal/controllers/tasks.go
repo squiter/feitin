@@ -331,6 +331,10 @@ func CreateTask(ctx context.Context, actor models.User, input models.CreateTaskI
 	if err != nil {
 		return models.Task{}, err
 	}
+	description, err := logic.ValidateTaskDescription(input.Description)
+	if err != nil {
+		return models.Task{}, err
+	}
 	priority, err := logic.ValidatePriority(input.Priority)
 	if err != nil {
 		return models.Task{}, err
@@ -340,6 +344,10 @@ func CreateTask(ctx context.Context, actor models.User, input models.CreateTaskI
 		return models.Task{}, err
 	}
 	dueDate, dueTime, err := logic.ValidateDueDateAndTime(input.MaybeDueDate, input.MaybeDueTime)
+	if err != nil {
+		return models.Task{}, err
+	}
+	deadlineDate, err := logic.ValidateDeadlineDate(input.MaybeDeadline)
 	if err != nil {
 		return models.Task{}, err
 	}
@@ -398,6 +406,8 @@ func CreateTask(ctx context.Context, actor models.User, input models.CreateTaskI
 		input.SortOrder,
 		deps.now(),
 	)
+	task.Description = description
+	task.MaybeDeadline = deadlineDate
 	if err := deps.Store.CreateTask(ctx, adapters.TaskModelToRow(task)); err != nil {
 		return models.Task{}, err
 	}
@@ -537,6 +547,24 @@ func UpdateTask(ctx context.Context, actor models.User, taskID string, input mod
 			return models.Task{}, err
 		}
 		task.MaybeRecurrence = &rule
+	}
+
+	if input.MaybeDescription != nil {
+		desc, err := logic.ValidateTaskDescription(*input.MaybeDescription)
+		if err != nil {
+			return models.Task{}, err
+		}
+		task.Description = desc
+	}
+
+	if input.ClearDeadline {
+		task.MaybeDeadline = nil
+	} else if input.MaybeDeadline != nil {
+		dl, err := logic.ValidateDeadlineDate(input.MaybeDeadline)
+		if err != nil {
+			return models.Task{}, err
+		}
+		task.MaybeDeadline = dl
 	}
 
 	if input.MaybePriority != nil {

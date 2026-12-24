@@ -38,13 +38,15 @@ Explicitly deferred until v0 is in daily use.
 | Feature | Status | Notes |
 |---|---|---|
 | Priorities (`P1`–`P4`) | `shipped` | Shipped in `v0.2.0` (`0006_priorities_labels.sql`, Quick Add `p1`–`p4`, TaskDrawer picker, colored checkboxes/badges, Todoist `PRIORITY` import) |
-| Markdown descriptions & subtasks | `deferred` | Deferred from v0 |
+| Task descriptions | `shipped` | Shipped in `v0.6.0` (`0011_description_deadline.sql`, TaskDrawer textarea, Search, Todoist `DESCRIPTION` import, CLI/MCP) |
+| Subtasks | `deferred` | Deferred for a future release |
 | Labels (`@tags`) | `shipped` | Shipped in `v0.2.0` (`0006_priorities_labels.sql`, Quick Add `@tag`, TaskDrawer editor, clickable tag chips, Todoist inline `@tag` import) |
 | Task assignees and comments on shared projects | `deferred` | Moved from v0 |
 | Saved filters (custom query language) & sidebar favorites | `deferred` | — |
 | Global instant search (`⌘K` / Search bar) & completed task history | `shipped` | Shipped in `v0.2.0` (`web/src/domain/search.ts`, `⌘K` / 🔍 modal, accent-insensitive search across open/completed tasks, lists, sections, `p1`–`p4`, and `@tags`) |
-| Full keyboard shortcuts (`q`, `j/k`, `e`, etc.) | `deferred` | — |
-| Deadlines (separate from scheduled due dates) & task duration | `deferred` | — |
+| Full keyboard shortcuts (`q`, `j/k`, `e`, etc.) | `shipped` | Shipped in `v0.6.0` (`q`, `/`, `⌘K`, `j`/`k`, `Enter`/`e`, `x`, `g t`/`g i`/`g u`, `?`, `Esc`) |
+| Deadlines (separate from scheduled due dates) | `shipped` | Shipped in `v0.6.0` (`0011_description_deadline.sql`, `deadline_date`, TaskDrawer, `🎯` card badge, Todoist `DEADLINE` import, CLI/MCP) |
+| Task duration | `deferred` | — |
 | Passkeys (WebAuthn — Face ID / Touch ID) | `deferred` | Reuses the same DB session model |
 | Cloud VPS deployment guide (e.g., Hetzner) + automated off-site backup to NAS | `shipped` | Published in `docs/hetzner-deploy.md` (Hetzner + Caddy + SQLite online backups + off-site sync) |
 | Personal Access Tokens (PAT) for non-browser clients | `shipped` | Shipped in `v0.4.0` (`0009_api_tokens.sql`, `ftn_...` Bearer tokens, Settings UI) |

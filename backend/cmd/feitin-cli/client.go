@@ -36,34 +36,41 @@ type Project struct {
 }
 
 type Task struct {
-	ID          string   `json:"id"`
-	ProjectID   string   `json:"project_id"`
-	SectionID   *string  `json:"section_id,omitempty"`
-	Title       string   `json:"title"`
-	Priority    int      `json:"priority"`
-	Labels      []string `json:"labels"`
-	DueDate     *string  `json:"due_date,omitempty"`
-	DueTime     *string  `json:"due_time,omitempty"`
-	CompletedAt *string  `json:"completed_at,omitempty"`
+	ID           string   `json:"id"`
+	ProjectID    string   `json:"project_id"`
+	SectionID    *string  `json:"section_id,omitempty"`
+	Title        string   `json:"title"`
+	Description  string   `json:"description,omitempty"`
+	Priority     int      `json:"priority"`
+	Labels       []string `json:"labels"`
+	DueDate      *string  `json:"due_date,omitempty"`
+	DueTime      *string  `json:"due_time,omitempty"`
+	DeadlineDate *string  `json:"deadline_date,omitempty"`
+	CompletedAt  *string  `json:"completed_at,omitempty"`
 }
 
 type CreateTaskParams struct {
-	Title     string   `json:"title"`
-	ProjectID *string  `json:"project_id,omitempty"`
-	DueDate   *string  `json:"due_date,omitempty"`
-	DueTime   *string  `json:"due_time,omitempty"`
-	Priority  int      `json:"priority,omitempty"`
-	Labels    []string `json:"labels,omitempty"`
+	Title        string   `json:"title"`
+	Description  string   `json:"description,omitempty"`
+	ProjectID    *string  `json:"project_id,omitempty"`
+	DueDate      *string  `json:"due_date,omitempty"`
+	DueTime      *string  `json:"due_time,omitempty"`
+	DeadlineDate *string  `json:"deadline_date,omitempty"`
+	Priority     int      `json:"priority,omitempty"`
+	Labels       []string `json:"labels,omitempty"`
 }
 
 type UpdateTaskParams struct {
-	Title     *string   `json:"title,omitempty"`
-	ProjectID *string   `json:"project_id,omitempty"`
-	DueDate   *string   `json:"due_date,omitempty"`
-	DueTime   *string   `json:"due_time,omitempty"`
-	ClearDue  bool      `json:"clear_due,omitempty"`
-	Priority  *int      `json:"priority,omitempty"`
-	Labels    *[]string `json:"labels,omitempty"`
+	Title         *string   `json:"title,omitempty"`
+	Description   *string   `json:"description,omitempty"`
+	ProjectID     *string   `json:"project_id,omitempty"`
+	DueDate       *string   `json:"due_date,omitempty"`
+	DueTime       *string   `json:"due_time,omitempty"`
+	ClearDue      bool      `json:"clear_due,omitempty"`
+	DeadlineDate  *string   `json:"deadline_date,omitempty"`
+	ClearDeadline bool      `json:"clear_deadline,omitempty"`
+	Priority      *int      `json:"priority,omitempty"`
+	Labels        *[]string `json:"labels,omitempty"`
 }
 
 func NewClient(baseURL, token string) (*Client, error) {

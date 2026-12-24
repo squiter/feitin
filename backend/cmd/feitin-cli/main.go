@@ -124,24 +124,27 @@ func run(ctx context.Context, args []string) error {
 	case "add":
 		fs := flag.NewFlagSet("add", flag.ContinueOnError)
 		project := fs.String("project", "", "project ID or name")
+		desc := fs.String("desc", "", "task description")
 		due := fs.String("due", "", "due date YYYY-MM-DD")
 		dueTime := fs.String("time", "", "due time HH:MM")
+		deadline := fs.String("deadline", "", "hard deadline YYYY-MM-DD")
 		priority := fs.Int("priority", 4, "priority 1..4")
 		var labels multiFlag
 		fs.Var(&labels, "label", "label name (repeatable)")
 		asJSON := fs.Bool("json", false, "output JSON")
-		valueFlags := map[string]bool{"project": true, "due": true, "time": true, "priority": true, "label": true}
+		valueFlags := map[string]bool{"project": true, "desc": true, "due": true, "time": true, "deadline": true, "priority": true, "label": true}
 		if err := fs.Parse(reorderFlags(rest, valueFlags)); err != nil {
 			return err
 		}
 		title := strings.TrimSpace(strings.Join(fs.Args(), " "))
 		if title == "" {
-			return fmt.Errorf("usage: feitin-cli add <title> [--project ...] [--due YYYY-MM-DD] [--time HH:MM] [--priority 1..4] [--label tag]")
+			return fmt.Errorf("usage: feitin-cli add <title> [--desc ...] [--project ...] [--due YYYY-MM-DD] [--time HH:MM] [--deadline YYYY-MM-DD] [--priority 1..4] [--label tag]")
 		}
 		params := CreateTaskParams{
-			Title:    title,
-			Priority: *priority,
-			Labels:   labels,
+			Title:       title,
+			Description: *desc,
+			Priority:    *priority,
+			Labels:      labels,
 		}
 		if *project != "" {
 			resolved, err := client.ResolveProjectID(ctx, *project)
@@ -155,6 +158,9 @@ func run(ctx context.Context, args []string) error {
 		}
 		if *dueTime != "" {
 			params.DueTime = dueTime
+		}
+		if *deadline != "" {
+			params.DeadlineDate = deadline
 		}
 		task, err := client.CreateTask(ctx, params)
 		if err != nil {

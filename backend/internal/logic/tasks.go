@@ -205,10 +205,35 @@ func NewSection(id, projectID, name string, sortOrder int, now time.Time) models
 }
 
 const (
-	DefaultTaskPriority = 4
-	MaxTaskLabels       = 10
-	MaxTaskLabelLength  = 32
+	DefaultTaskPriority    = 4
+	MaxTaskLabels          = 10
+	MaxTaskLabelLength     = 32
+	MaxTaskDescriptionLen  = 4000
 )
+
+// ValidateTaskDescription trims trailing whitespace and enforces a reasonable max length.
+func ValidateTaskDescription(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if utf8.RuneCountInString(trimmed) > MaxTaskDescriptionLen {
+		return "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "description must be 4000 characters or fewer")
+	}
+	return trimmed, nil
+}
+
+// ValidateDeadlineDate validates an optional YYYY-MM-DD deadline date.
+func ValidateDeadlineDate(maybeDeadline *string) (*string, error) {
+	if maybeDeadline == nil {
+		return nil, nil
+	}
+	d := strings.TrimSpace(*maybeDeadline)
+	if d == "" {
+		return nil, nil
+	}
+	if _, err := time.Parse("2006-01-02", d); err != nil {
+		return nil, domainerrors.Wrap(domainerrors.ErrInvalidInput, "deadline_date must be YYYY-MM-DD")
+	}
+	return &d, nil
+}
 
 // ValidatePriority validates task priority (1=P1 highest .. 4=P4 default; 0 defaults to 4).
 func ValidatePriority(p int) (int, error) {

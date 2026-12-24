@@ -228,8 +228,8 @@ func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, includeShar
 	}
 	rows, err := tx.QueryContext(
 		ctx,
-		`SELECT t.id, t.project_id, t.section_id, t.created_by_user_id, t.title, t.priority, t.labels,
-		        t.due_date, t.due_time,
+		`SELECT t.id, t.project_id, t.section_id, t.created_by_user_id, t.title, t.description, t.priority, t.labels,
+		        t.due_date, t.due_time, t.deadline_date,
 		        t.recurrence_mode, t.recurrence_unit, t.recurrence_interval, t.recurrence_day_of_month, t.recurrence_weekdays,
 		        t.completed_at, t.sort_order, t.created_at, t.updated_at, t.deleted_at
 		 FROM tasks t
@@ -247,10 +247,11 @@ func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, includeShar
 	var out []tasksdb.TaskRow
 	for rows.Next() {
 		var (
-			row         tasksdb.TaskRow
-			sectionID   sql.NullString
-			dueDate     sql.NullString
-			dueTime     sql.NullString
+			row           tasksdb.TaskRow
+			sectionID     sql.NullString
+			dueDate       sql.NullString
+			dueTime       sql.NullString
+			deadlineDate  sql.NullString
 			recMode     sql.NullString
 			recUnit     sql.NullString
 			recInterval sql.NullInt64
@@ -260,8 +261,8 @@ func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, includeShar
 			deletedAt   sql.NullString
 		)
 		if err := rows.Scan(
-			&row.ID, &row.ProjectID, &sectionID, &row.CreatedByUserID, &row.Title, &row.Priority, &row.LabelsJSON,
-			&dueDate, &dueTime,
+			&row.ID, &row.ProjectID, &sectionID, &row.CreatedByUserID, &row.Title, &row.Description, &row.Priority, &row.LabelsJSON,
+			&dueDate, &dueTime, &deadlineDate,
 			&recMode, &recUnit, &recInterval, &recDay, &recWeekdays,
 			&completedAt, &row.SortOrder, &row.CreatedAt, &row.UpdatedAt, &deletedAt,
 		); err != nil {
@@ -270,6 +271,7 @@ func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, includeShar
 		row.MaybeSectionID = nullStr(sectionID)
 		row.MaybeDueDate = nullStr(dueDate)
 		row.MaybeDueTime = nullStr(dueTime)
+		row.MaybeDeadline = nullStr(deadlineDate)
 		row.MaybeRecurrenceMode = nullStr(recMode)
 		row.MaybeRecurrenceUnit = nullStr(recUnit)
 		row.MaybeRecurrenceInterval = nullInt(recInterval)

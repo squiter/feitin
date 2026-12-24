@@ -32,10 +32,12 @@ type TaskRow struct {
 	MaybeSectionID          *string
 	CreatedByUserID         string
 	Title                   string
+	Description             string
 	Priority                int
 	LabelsJSON              string
 	MaybeDueDate            *string
 	MaybeDueTime            *string
+	MaybeDeadline           *string
 	MaybeRecurrenceMode     *string
 	MaybeRecurrenceUnit     *string
 	MaybeRecurrenceInterval *int

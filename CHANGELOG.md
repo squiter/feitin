@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-24
+
+### Added
+
+- **Task descriptions & hard deadlines (`0011_description_deadline.sql`):** optional `description` text and `deadline_date` (`YYYY-MM-DD`, separate from scheduled `due_date`) across SQLite, REST, sync push/pull, `feitin-cli` (`--desc`, `--deadline`), MCP (`create_task`/`update_task`), TaskDrawer, task card badges (`🎯 DD-MM-YYYY`, `📝`), offline Instant Search, and Todoist CSV/ZIP importer (`DESCRIPTION` & `DEADLINE`).
+- **Desktop keyboard shortcuts:** `q` (Quick Add), `⌘K`/`/` (Search), `j`/`k` (navigate tasks), `Enter`/`e` (open details), `x` (toggle complete), `g t`/`g i`/`g u` (Today/Inbox/Upcoming), `?` (shortcuts help modal), `Esc` (close).
+- Bumped Service Worker shell cache to `feitin-shell-v14`.
+
 ## [0.5.0] - 2026-12-24
 
 ### Added

@@ -993,3 +993,46 @@ func TestAutoReminderCreatedWhenTaskHasDueTime(t *testing.T) {
 		t.Fatalf("updated push preferences = %+v, want enabled at 07:30", prefs1)
 	}
 }
+
+func TestTaskDescriptionAndDeadlineCRUDAndSync(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	admin, _ := setupTwoUsers(t, app)
+
+	createRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"title":         "Entregar IRPF",
+		"description":   "Separar informes de rendimento e recibos médicos",
+		"due_date":      "2027-04-10",
+		"deadline_date": "2027-04-30",
+	}, app.publicURL)
+	if createRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create task status = %d, want 201", createRes.StatusCode)
+	}
+	created := decodeBody[struct {
+		Task struct {
+			ID           string  `json:"id"`
+			Description  string  `json:"description"`
+			DeadlineDate *string `json:"deadline_date"`
+		} `json:"task"`
+	}](t, createRes).Task
+	if created.Description != "Separar informes de rendimento e recibos médicos" || created.DeadlineDate == nil || *created.DeadlineDate != "2027-04-30" {
+		t.Fatalf("unexpected created task description/deadline: %+v", created)
+	}
+
+	patchRes := app.doJSON(t, admin, http.MethodPatch, "/api/v1/tasks/"+created.ID, map[string]any{
+		"description":    "Atualizado com recibo novo",
+		"clear_deadline": true,
+	}, app.publicURL)
+	if patchRes.StatusCode != http.StatusOK {
+		t.Fatalf("patch task status = %d, want 200", patchRes.StatusCode)
+	}
+	patched := decodeBody[struct {
+		Task struct {
+			Description  string  `json:"description"`
+			DeadlineDate *string `json:"deadline_date"`
+		} `json:"task"`
+	}](t, patchRes).Task
+	if patched.Description != "Atualizado com recibo novo" || patched.DeadlineDate != nil {
+		t.Fatalf("unexpected patched task: %+v", patched)
+	}
+}

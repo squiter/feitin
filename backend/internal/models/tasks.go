@@ -69,10 +69,12 @@ type Task struct {
 	MaybeSectionID   *string
 	CreatedByUserID  string
 	Title            string
+	Description      string
 	Priority         int      // 1 (P1 highest) .. 4 (P4 default)
 	Labels           []string // normalized lowercase tag names without leading '@'
 	MaybeDueDate     *string  // YYYY-MM-DD in user calendar date
 	MaybeDueTime     *string  // HH:MM (24h), valid only when MaybeDueDate is set
+	MaybeDeadline    *string  // YYYY-MM-DD hard deadline, separate from scheduled due_date
 	MaybeRecurrence  *RecurrenceRule
 	MaybeCompletedAt *time.Time
 	SortOrder        int
@@ -115,10 +117,12 @@ type CreateTaskInput struct {
 	MaybeProjectID  *string // nil defaults to the user's Inbox
 	MaybeSectionID  *string
 	Title           string
+	Description     string
 	Priority        int // 0 defaults to 4 (P4)
 	Labels          []string
 	MaybeDueDate    *string
 	MaybeDueTime    *string
+	MaybeDeadline   *string
 	MaybeRecurrence *RecurrenceRule
 	SortOrder       int
 }
@@ -128,12 +132,15 @@ type UpdateTaskInput struct {
 	MaybeProjectID  *string
 	MaybeSectionID  *string
 	ClearSection    bool
-	MaybeTitle      *string
-	MaybePriority   *int
-	MaybeLabels     *[]string
-	MaybeDueDate    *string
-	MaybeDueTime    *string
-	ClearDue        bool
+	MaybeTitle       *string
+	MaybeDescription *string
+	MaybePriority    *int
+	MaybeLabels      *[]string
+	MaybeDueDate     *string
+	MaybeDueTime     *string
+	ClearDue         bool
+	MaybeDeadline    *string
+	ClearDeadline    bool
 	MaybeRecurrence *RecurrenceRule
 	ClearRecurrence bool
 	MaybeSortOrder  *int

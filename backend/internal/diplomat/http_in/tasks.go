@@ -45,10 +45,12 @@ type taskWire struct {
 	SectionID       *string         `json:"section_id,omitempty"`
 	CreatedByUserID string          `json:"created_by_user_id"`
 	Title           string          `json:"title"`
+	Description     string          `json:"description,omitempty"`
 	Priority        int             `json:"priority"`
 	Labels          []string        `json:"labels"`
 	DueDate         *string         `json:"due_date,omitempty"`
 	DueTime         *string         `json:"due_time,omitempty"`
+	DeadlineDate    *string         `json:"deadline_date,omitempty"`
 	Recurrence      *recurrenceWire `json:"recurrence,omitempty"`
 	CompletedAt     *string         `json:"completed_at,omitempty"`
 	SortOrder       int             `json:"sort_order"`
@@ -81,15 +83,17 @@ type updateSectionRequestWire struct {
 }
 
 type createTaskRequestWire struct {
-	ProjectID  *string         `json:"project_id"`
-	SectionID  *string         `json:"section_id"`
-	Title      string          `json:"title"`
-	Priority   int             `json:"priority"`
-	Labels     []string        `json:"labels"`
-	DueDate    *string         `json:"due_date"`
-	DueTime    *string         `json:"due_time"`
-	Recurrence *recurrenceWire `json:"recurrence"`
-	SortOrder  int             `json:"sort_order"`
+	ProjectID    *string         `json:"project_id"`
+	SectionID    *string         `json:"section_id"`
+	Title        string          `json:"title"`
+	Description  string          `json:"description"`
+	Priority     int             `json:"priority"`
+	Labels       []string        `json:"labels"`
+	DueDate      *string         `json:"due_date"`
+	DueTime      *string         `json:"due_time"`
+	DeadlineDate *string         `json:"deadline_date"`
+	Recurrence   *recurrenceWire `json:"recurrence"`
+	SortOrder    int             `json:"sort_order"`
 }
 
 type updateTaskRequestWire struct {
@@ -97,11 +101,14 @@ type updateTaskRequestWire struct {
 	SectionID       *string         `json:"section_id"`
 	ClearSection    bool            `json:"clear_section"`
 	Title           *string         `json:"title"`
+	Description     *string         `json:"description"`
 	Priority        *int            `json:"priority"`
 	Labels          *[]string       `json:"labels"`
 	DueDate         *string         `json:"due_date"`
 	DueTime         *string         `json:"due_time"`
 	ClearDue        bool            `json:"clear_due"`
+	DeadlineDate    *string         `json:"deadline_date"`
+	ClearDeadline   bool            `json:"clear_deadline"`
 	Recurrence      *recurrenceWire `json:"recurrence"`
 	ClearRecurrence bool            `json:"clear_recurrence"`
 	SortOrder       *int            `json:"sort_order"`
@@ -332,10 +339,12 @@ func (s *Server) handleCreateTask(w http.ResponseWriter, r *http.Request) {
 		MaybeProjectID:  req.ProjectID,
 		MaybeSectionID:  req.SectionID,
 		Title:           req.Title,
+		Description:     req.Description,
 		Priority:        req.Priority,
 		Labels:          req.Labels,
 		MaybeDueDate:    req.DueDate,
 		MaybeDueTime:    req.DueTime,
+		MaybeDeadline:   req.DeadlineDate,
 		MaybeRecurrence: recurrenceWireToModel(req.Recurrence),
 		SortOrder:       req.SortOrder,
 	}, s.opts.TaskDeps)
@@ -375,12 +384,15 @@ func (s *Server) handleUpdateTask(w http.ResponseWriter, r *http.Request) {
 		MaybeProjectID:  req.ProjectID,
 		MaybeSectionID:  req.SectionID,
 		ClearSection:    req.ClearSection,
-		MaybeTitle:      req.Title,
-		MaybePriority:   req.Priority,
-		MaybeLabels:     req.Labels,
-		MaybeDueDate:    req.DueDate,
-		MaybeDueTime:    req.DueTime,
-		ClearDue:        req.ClearDue,
+		MaybeTitle:       req.Title,
+		MaybeDescription: req.Description,
+		MaybePriority:    req.Priority,
+		MaybeLabels:      req.Labels,
+		MaybeDueDate:     req.DueDate,
+		MaybeDueTime:     req.DueTime,
+		ClearDue:         req.ClearDue,
+		MaybeDeadline:    req.DeadlineDate,
+		ClearDeadline:    req.ClearDeadline,
 		MaybeRecurrence: recurrenceWireToModel(req.Recurrence),
 		ClearRecurrence: req.ClearRecurrence,
 		MaybeSortOrder:  req.SortOrder,
@@ -530,10 +542,12 @@ func taskModelToWire(t models.Task) taskWire {
 		SectionID:       t.MaybeSectionID,
 		CreatedByUserID: t.CreatedByUserID,
 		Title:           t.Title,
+		Description:     t.Description,
 		Priority:        priority,
 		Labels:          labels,
 		DueDate:         t.MaybeDueDate,
 		DueTime:         t.MaybeDueTime,
+		DeadlineDate:    t.MaybeDeadline,
 		Recurrence:      recurrenceModelToWire(t.MaybeRecurrence),
 		CompletedAt:     completedAt,
 		SortOrder:       t.SortOrder,

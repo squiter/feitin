@@ -12,6 +12,7 @@ interface TaskDrawerProps {
   onClose: () => void;
   onUpdate: (patch: {
     title?: string;
+    description?: string;
     priority?: TaskPriority;
     labels?: string[];
     project_id?: string;
@@ -20,6 +21,8 @@ interface TaskDrawerProps {
     due_date?: string;
     due_time?: string;
     clear_due?: boolean;
+    deadline_date?: string;
+    clear_deadline?: boolean;
     recurrence?: RecurrenceRule;
     clear_recurrence?: boolean;
   }) => void;
@@ -28,8 +31,10 @@ interface TaskDrawerProps {
 
 export function TaskDrawer({ task, projects, sections, onClose, onUpdate, onDelete }: TaskDrawerProps) {
   const [title, setTitle] = useState(task.title);
+  const [description, setDescription] = useState(task.description ?? '');
   const [dueDate, setDueDate] = useState(task.due_date ?? '');
   const [dueTime, setDueTime] = useState(task.due_time ?? '');
+  const [deadlineDate, setDeadlineDate] = useState(task.deadline_date ?? '');
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [remDate, setRemDate] = useState(task.due_date ?? todayISO());
   const [remTime, setRemTime] = useState(task.due_time ?? '09:00');
@@ -54,11 +59,13 @@ export function TaskDrawer({ task, projects, sections, onClose, onUpdate, onDele
 
   useEffect(() => {
     setTitle(task.title);
+    setDescription(task.description ?? '');
     setDueDate(task.due_date ?? '');
     setDueTime(task.due_time ?? '');
+    setDeadlineDate(task.deadline_date ?? '');
     setRemDate(task.due_date ?? todayISO());
     setRemTime(task.due_time ?? '09:00');
-  }, [task.id, task.title, task.due_date, task.due_time]);
+  }, [task.id, task.title, task.description, task.due_date, task.due_time, task.deadline_date]);
 
   useEffect(() => {
     let active = true;
@@ -150,6 +157,35 @@ export function TaskDrawer({ task, projects, sections, onClose, onUpdate, onDele
         }}
         aria-label="Título da tarefa"
       />
+
+      <div className="form-field">
+        <label htmlFor="drawer-desc">Descrição</label>
+        <textarea
+          id="drawer-desc"
+          rows={3}
+          placeholder="Notas, links, detalhes..."
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          onBlur={() => {
+            const clean = description.trim();
+            if (clean !== (task.description ?? '')) {
+              onUpdate({ description: clean });
+            }
+          }}
+          style={{
+            width: '100%',
+            background: 'var(--bg-input)',
+            border: '1px solid var(--border)',
+            borderRadius: 9,
+            padding: '8px 10px',
+            color: 'var(--t1)',
+            fontFamily: 'inherit',
+            fontSize: 13.5,
+            resize: 'vertical',
+            outline: 'none',
+          }}
+        />
+      </div>
 
       <div className="form-field">
         <label>Prioridade</label>
@@ -245,6 +281,39 @@ export function TaskDrawer({ task, projects, sections, onClose, onUpdate, onDele
       <div className="form-field">
         <label>Vencimento</label>
         <DatePicker value={dueDate} onChange={(next) => applyDue(next, next ? dueTime : '')} />
+      </div>
+
+      <div className="form-field">
+        <label htmlFor="drawer-deadline">Prazo final (Deadline)</label>
+        <div style={{ display: 'flex', gap: 6 }}>
+          <input
+            id="drawer-deadline"
+            type="date"
+            value={deadlineDate}
+            onChange={(e) => {
+              const val = e.target.value;
+              setDeadlineDate(val);
+              if (val) {
+                onUpdate({ deadline_date: val });
+              } else {
+                onUpdate({ clear_deadline: true });
+              }
+            }}
+            style={{ flex: 1 }}
+          />
+          {deadlineDate && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => {
+                setDeadlineDate('');
+                onUpdate({ clear_deadline: true });
+              }}
+            >
+              Limpar
+            </button>
+          )}
+        </div>
       </div>
 
       {dueDate && (

@@ -78,7 +78,7 @@ export function searchLocalData(
       if (textTerms.length === 0) return true;
       const project = projectById.get(task.project_id);
       const section = task.section_id ? sectionById.get(task.section_id) : undefined;
-      const blob = `${task.title} ${project?.name ?? ''} ${section?.name ?? ''} ${(task.labels ?? []).join(' ')}`;
+      const blob = `${task.title} ${task.description ?? ''} ${project?.name ?? ''} ${section?.name ?? ''} ${(task.labels ?? []).join(' ')}`;
       return matchesText(blob);
     })
     .sort((a, b) => {

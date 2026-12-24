@@ -40,11 +40,14 @@ type syncMutationWire struct {
 	SectionID       *string         `json:"section_id,omitempty"`
 	ClearSection    bool            `json:"clear_section,omitempty"`
 	Title           *string         `json:"title,omitempty"`
+	Description     *string         `json:"description,omitempty"`
 	Priority        *int            `json:"priority,omitempty"`
 	Labels          *[]string       `json:"labels,omitempty"`
 	DueDate         *string         `json:"due_date,omitempty"`
 	DueTime         *string         `json:"due_time,omitempty"`
 	ClearDue        bool            `json:"clear_due,omitempty"`
+	DeadlineDate    *string         `json:"deadline_date,omitempty"`
+	ClearDeadline   bool            `json:"clear_deadline,omitempty"`
 	Recurrence      *recurrenceWire `json:"recurrence,omitempty"`
 	ClearRecurrence bool            `json:"clear_recurrence,omitempty"`
 	SortOrder       *int            `json:"sort_order,omitempty"`
@@ -184,11 +187,14 @@ func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 			MaybeTaskSectionID:     mw.SectionID,
 			ClearTaskSection:       mw.ClearSection,
 			MaybeTaskTitle:         mw.Title,
+			MaybeTaskDescription:   mw.Description,
 			MaybeTaskPriority:      mw.Priority,
 			MaybeTaskLabels:        mw.Labels,
 			MaybeTaskDueDate:       mw.DueDate,
 			MaybeTaskDueTime:       mw.DueTime,
 			ClearTaskDue:           mw.ClearDue,
+			MaybeTaskDeadline:      mw.DeadlineDate,
+			ClearTaskDeadline:      mw.ClearDeadline,
 			MaybeTaskRecurrence:    recurrenceWireToModel(mw.Recurrence),
 			ClearTaskRecurrence:    mw.ClearRecurrence,
 			MaybeTaskSortOrder:     mw.SortOrder,

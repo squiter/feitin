@@ -152,6 +152,9 @@ export function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchActiveIdx, setSearchActiveIdx] = useState(0);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
+  const lastGKeyRef = useRef<number>(0);
   const [newSectionName, setNewSectionName] = useState('');
   const [editingProject, setEditingProject] = useState<Project | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
@@ -308,7 +311,7 @@ export function App() {
     };
   }, []);
 
-  // Global Cmd/Ctrl+K opens Instant Search; Esc closes modals and task detail drawer.
+  // Global desktop keyboard shortcuts: Cmd/Ctrl+K, /, q, j/k, Enter/e, x, g+t/i/u, ?, Esc.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -317,19 +320,101 @@ export function App() {
         setSearchOpen((open) => !open);
         return;
       }
-      if (e.key !== 'Escape') return;
-      if (searchOpen) setSearchOpen(false);
-      else if (newProjectModal) setNewProjectModal(false);
-      else if (editingProject) setEditingProject(null);
-      else if (settingsOpen) setSettingsOpen(false);
-      else if (importModalOpen) setImportModalOpen(false);
-      else if (inviteModal) setInviteModal(null);
-      else if (inlineSecAddId) setInlineSecAddId(null);
-      else if (selectedTaskId) setSelectedTaskId(null);
+      if (e.key === 'Escape') {
+        if (shortcutsOpen) setShortcutsOpen(false);
+        else if (searchOpen) setSearchOpen(false);
+        else if (newProjectModal) setNewProjectModal(false);
+        else if (editingProject) setEditingProject(null);
+        else if (settingsOpen) setSettingsOpen(false);
+        else if (importModalOpen) setImportModalOpen(false);
+        else if (inviteModal) setInviteModal(null);
+        else if (inlineSecAddId) setInlineSecAddId(null);
+        else if (selectedTaskId) setSelectedTaskId(null);
+        else if (focusedTaskId) setFocusedTaskId(null);
+        return;
+      }
+
+      // Skip single-key shortcuts while typing in any form control or when a modal is open.
+      const tag = (e.target as HTMLElement | null)?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || (e.target as HTMLElement | null)?.isContentEditable) {
+        return;
+      }
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (searchOpen || settingsOpen || newProjectModal || editingProject || importModalOpen || inviteModal || shortcutsOpen) {
+        return;
+      }
+
+      const key = e.key;
+      const nowMs = Date.now();
+      if (nowMs - lastGKeyRef.current < 800) {
+        lastGKeyRef.current = 0;
+        if (key === 't') {
+          e.preventDefault();
+          setActiveView({ kind: 'today' });
+          return;
+        }
+        if (key === 'i') {
+          e.preventDefault();
+          setActiveView({ kind: 'inbox' });
+          return;
+        }
+        if (key === 'u') {
+          e.preventDefault();
+          setActiveView({ kind: 'upcoming' });
+          return;
+        }
+      }
+
+      if (key === 'g') {
+        lastGKeyRef.current = nowMs;
+        return;
+      }
+      if (key === '?') {
+        e.preventDefault();
+        setShortcutsOpen(true);
+        return;
+      }
+      if (key === '/') {
+        e.preventDefault();
+        setSearchActiveIdx(0);
+        setSearchOpen(true);
+        return;
+      }
+      if (key === 'q') {
+        e.preventDefault();
+        quickInputRef.current?.focus();
+        return;
+      }
+      if (key === 'j' || key === 'k') {
+        const cards = Array.from(document.querySelectorAll<HTMLElement>('.task-card[data-task-id]'));
+        if (cards.length === 0) return;
+        e.preventDefault();
+        const curIdx = cards.findIndex((el) => el.dataset.taskId === focusedTaskId);
+        const nextIdx =
+          key === 'j'
+            ? curIdx < 0 ? 0 : (curIdx + 1) % cards.length
+            : curIdx <= 0 ? cards.length - 1 : curIdx - 1;
+        const nextId = cards[nextIdx].dataset.taskId ?? null;
+        setFocusedTaskId(nextId);
+        cards[nextIdx].scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      if ((key === 'Enter' || key === 'e') && focusedTaskId) {
+        e.preventDefault();
+        setSelectedTaskId(focusedTaskId);
+        return;
+      }
+      if (key === 'x' && focusedTaskId) {
+        const t = stateRef.current.tasks.find((item) => item.id === focusedTaskId);
+        if (t) {
+          e.preventDefault();
+          handleToggleComplete(t);
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [searchOpen, newProjectModal, editingProject, settingsOpen, importModalOpen, inviteModal, inlineSecAddId, selectedTaskId]);
+  }, [shortcutsOpen, searchOpen, newProjectModal, editingProject, settingsOpen, importModalOpen, inviteModal, inlineSecAddId, selectedTaskId, focusedTaskId]);
 
   // Prevent iOS Safari standalone PWA from leaving the outer window scrolled after closing drawers/modals or dismissing keyboard.
   useEffect(() => {
@@ -644,6 +729,7 @@ export function App() {
     task: Task,
     patch: {
       title?: string;
+      description?: string;
       priority?: TaskPriority;
       labels?: string[];
       project_id?: string;
@@ -652,6 +738,8 @@ export function App() {
       due_date?: string;
       due_time?: string;
       clear_due?: boolean;
+      deadline_date?: string;
+      clear_deadline?: boolean;
       recurrence?: RecurrenceRule;
       clear_recurrence?: boolean;
     },
@@ -671,8 +759,10 @@ export function App() {
           return {
             ...t,
             title: patch.title ?? t.title,
+            description: patch.description !== undefined ? patch.description : t.description,
             priority: patch.priority ?? t.priority,
             labels: patch.labels ?? t.labels,
+            deadline_date: patch.clear_deadline ? undefined : patch.deadline_date ?? t.deadline_date,
             project_id: patch.project_id ?? t.project_id,
             section_id: patch.clear_section ? undefined : patch.section_id ?? t.section_id,
             due_date: patch.clear_due ? undefined : patch.due_date ?? t.due_date,
@@ -1282,10 +1372,12 @@ export function App() {
           section_id: sectionId,
           created_by_user_id: user.id,
           title: t.title,
+          ...(t.description ? { description: t.description } : {}),
           priority: t.priority ?? 4,
           labels: t.labels ?? [],
           due_date: t.dueDate,
           due_time: t.dueTime,
+          ...(t.deadlineDate ? { deadline_date: t.deadlineDate } : {}),
           recurrence: t.recurrence,
           sort_order: order,
           created_at: nowISO,
@@ -1298,10 +1390,12 @@ export function App() {
           project_id: projId,
           ...(sectionId ? { section_id: sectionId } : {}),
           title: t.title,
+          ...(t.description ? { description: t.description } : {}),
           ...(t.priority ? { priority: t.priority } : {}),
           ...(t.labels && t.labels.length > 0 ? { labels: t.labels } : {}),
           ...(t.dueDate ? { due_date: t.dueDate } : {}),
           ...(t.dueTime ? { due_time: t.dueTime } : {}),
+          ...(t.deadlineDate ? { deadline_date: t.deadlineDate } : {}),
           ...(t.recurrence ? { recurrence: t.recurrence } : {}),
           sort_order: order,
         });
@@ -1461,11 +1555,12 @@ export function App() {
     return (
       <div
         key={task.id}
+        data-task-id={task.id}
         data-drop-task-id={task.completed_at ? undefined : task.id}
         draggable={false}
         onDragStart={(e) => e.preventDefault()}
         onPointerDown={(e) => startPointerDrag(e, task)}
-        className={`task-card ${selectedTaskId === task.id ? 'selected' : ''} ${task.completed_at ? 'completed' : ''} ${isDraggingThis ? 'dragging' : ''} ${dropPos === 'before' ? 'drag-over-before' : ''} ${dropPos === 'after' ? 'drag-over-after' : ''}`}
+        className={`task-card ${selectedTaskId === task.id || focusedTaskId === task.id ? 'selected' : ''} ${task.completed_at ? 'completed' : ''} ${isDraggingThis ? 'dragging' : ''} ${dropPos === 'before' ? 'drag-over-before' : ''} ${dropPos === 'after' ? 'drag-over-after' : ''}`}
         onClick={() => {
           if (consumeJustDragged()) return;
           setSelectedTaskId(task.id);
@@ -1490,7 +1585,7 @@ export function App() {
 
         <div className="task-main">
           <div className="task-title">{task.title}</div>
-          {(dueLabel || recLabel || (task.priority && task.priority < 4) || (task.labels && task.labels.length > 0)) && (
+          {(dueLabel || recLabel || task.deadline_date || Boolean(task.description) || (task.priority && task.priority < 4) || (task.labels && task.labels.length > 0)) && (
             <div className="task-meta">
               {task.priority && task.priority < 4 && (
                 <span className={`prio-badge prio-${task.priority}`}>P{task.priority}</span>
@@ -1498,6 +1593,12 @@ export function App() {
               {dueLabel && (
                 <span className={overdue ? 'meta-overdue' : dueToday ? 'meta-today' : ''}>{dueLabel}</span>
               )}
+              {task.deadline_date && (
+                <span className={task.deadline_date < today ? 'meta-overdue' : ''}>
+                  🎯 {task.deadline_date.split('-').reverse().join('-')}
+                </span>
+              )}
+              {task.description && <span title="Possui descrição">📝</span>}
               {recLabel && <span>↻ {recLabel}</span>}
               {task.labels?.map((tag) => (
                 <button
@@ -2365,6 +2466,38 @@ export function App() {
                 </div>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {shortcutsOpen && (
+        <div className="modal-backdrop" onClick={() => setShortcutsOpen(false)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <h2>Atalhos de teclado</h2>
+            <div className="admin-users-list" style={{ marginTop: 12 }}>
+              {[
+                ['q', 'Focar em Nova tarefa (Quick Add)'],
+                ['⌘K ou /', 'Abrir Busca instantânea'],
+                ['j / k', 'Navegar entre tarefas'],
+                ['Enter ou e', 'Abrir detalhes da tarefa selecionada'],
+                ['x', 'Concluir / reabrir tarefa selecionada'],
+                ['g depois t', 'Ir para Hoje'],
+                ['g depois i', 'Ir para Caixa de Entrada'],
+                ['g depois u', 'Ir para Em breve'],
+                ['?', 'Mostrar esta ajuda'],
+                ['Esc', 'Fechar modal ou painel'],
+              ].map(([k, desc]) => (
+                <div key={k} className="admin-user-row">
+                  <span style={{ fontSize: 13, color: 'var(--t1)' }}>{desc}</span>
+                  <code style={{ fontSize: 12, color: 'var(--gold)' }}>{k}</code>
+                </div>
+              ))}
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="btn-primary" style={{ width: 'auto', marginTop: 0 }} onClick={() => setShortcutsOpen(false)}>
+                Fechar
+              </button>
+            </div>
           </div>
         </div>
       )}

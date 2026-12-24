@@ -475,20 +475,22 @@ func (s *SQLiteStore) CreateTask(ctx context.Context, row TaskRow) error {
 	_, err = tx.ExecContext(
 		ctx,
 		`INSERT INTO tasks (
-			id, project_id, section_id, created_by_user_id, title, priority, labels,
-			due_date, due_time,
+			id, project_id, section_id, created_by_user_id, title, description, priority, labels,
+			due_date, due_time, deadline_date,
 			recurrence_mode, recurrence_unit, recurrence_interval, recurrence_day_of_month, recurrence_weekdays,
 			completed_at, sort_order, created_at, updated_at, deleted_at, sync_seq
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		row.ID,
 		row.ProjectID,
 		nullableString(row.MaybeSectionID),
 		row.CreatedByUserID,
 		row.Title,
+		row.Description,
 		row.Priority,
 		row.LabelsJSON,
 		nullableString(row.MaybeDueDate),
 		nullableString(row.MaybeDueTime),
+		nullableString(row.MaybeDeadline),
 		nullableString(row.MaybeRecurrenceMode),
 		nullableString(row.MaybeRecurrenceUnit),
 		nullableInt(row.MaybeRecurrenceInterval),
@@ -513,8 +515,8 @@ func (s *SQLiteStore) CreateTask(ctx context.Context, row TaskRow) error {
 func (s *SQLiteStore) GetTaskByID(ctx context.Context, taskID string) (TaskRow, error) {
 	row, err := scanTask(s.db.QueryRowContext(
 		ctx,
-		`SELECT id, project_id, section_id, created_by_user_id, title, priority, labels,
-		        due_date, due_time,
+		`SELECT id, project_id, section_id, created_by_user_id, title, description, priority, labels,
+		        due_date, due_time, deadline_date,
 		        recurrence_mode, recurrence_unit, recurrence_interval, recurrence_day_of_month, recurrence_weekdays,
 		        completed_at, sort_order, created_at, updated_at, deleted_at
 		 FROM tasks
@@ -570,8 +572,8 @@ func (s *SQLiteStore) ListVisibleTasks(
 	}
 
 	query := `
-		SELECT t.id, t.project_id, t.section_id, t.created_by_user_id, t.title, t.priority, t.labels,
-		       t.due_date, t.due_time,
+		SELECT t.id, t.project_id, t.section_id, t.created_by_user_id, t.title, t.description, t.priority, t.labels,
+		       t.due_date, t.due_time, t.deadline_date,
 		       t.recurrence_mode, t.recurrence_unit, t.recurrence_interval, t.recurrence_day_of_month, t.recurrence_weekdays,
 		       t.completed_at, t.sort_order, t.created_at, t.updated_at, t.deleted_at
 		FROM tasks t
@@ -614,18 +616,20 @@ func (s *SQLiteStore) UpdateTask(ctx context.Context, row TaskRow) error {
 	res, err := tx.ExecContext(
 		ctx,
 		`UPDATE tasks
-		 SET project_id = ?, section_id = ?, title = ?, priority = ?, labels = ?,
-		     due_date = ?, due_time = ?,
+		 SET project_id = ?, section_id = ?, title = ?, description = ?, priority = ?, labels = ?,
+		     due_date = ?, due_time = ?, deadline_date = ?,
 		     recurrence_mode = ?, recurrence_unit = ?, recurrence_interval = ?, recurrence_day_of_month = ?, recurrence_weekdays = ?,
 		     completed_at = ?, sort_order = ?, updated_at = ?, sync_seq = ?
 		 WHERE id = ? AND deleted_at IS NULL`,
 		row.ProjectID,
 		nullableString(row.MaybeSectionID),
 		row.Title,
+		row.Description,
 		row.Priority,
 		row.LabelsJSON,
 		nullableString(row.MaybeDueDate),
 		nullableString(row.MaybeDueTime),
+		nullableString(row.MaybeDeadline),
 		nullableString(row.MaybeRecurrenceMode),
 		nullableString(row.MaybeRecurrenceUnit),
 		nullableInt(row.MaybeRecurrenceInterval),
@@ -819,8 +823,9 @@ func scanTask(sc rowScanner) (TaskRow, error) {
 	var (
 		row          TaskRow
 		sectionID    sql.NullString
-		dueDate      sql.NullString
-		dueTime      sql.NullString
+		dueDate       sql.NullString
+		dueTime       sql.NullString
+		deadlineDate  sql.NullString
 		recMode      sql.NullString
 		recUnit      sql.NullString
 		recInterval  sql.NullInt64
@@ -835,10 +840,12 @@ func scanTask(sc rowScanner) (TaskRow, error) {
 		&sectionID,
 		&row.CreatedByUserID,
 		&row.Title,
+		&row.Description,
 		&row.Priority,
 		&row.LabelsJSON,
 		&dueDate,
 		&dueTime,
+		&deadlineDate,
 		&recMode,
 		&recUnit,
 		&recInterval,
@@ -855,6 +862,7 @@ func scanTask(sc rowScanner) (TaskRow, error) {
 	row.MaybeSectionID = nullStringToPtr(sectionID)
 	row.MaybeDueDate = nullStringToPtr(dueDate)
 	row.MaybeDueTime = nullStringToPtr(dueTime)
+	row.MaybeDeadline = nullStringToPtr(deadlineDate)
 	row.MaybeRecurrenceMode = nullStringToPtr(recMode)
 	row.MaybeRecurrenceUnit = nullStringToPtr(recUnit)
 	row.MaybeRecurrenceInterval = nullIntToPtr(recInterval)

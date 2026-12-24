@@ -77,10 +77,12 @@ export interface Task {
   section_id?: string;
   created_by_user_id: string;
   title: string;
+  description?: string;
   priority?: TaskPriority; // 1 (P1 highest) .. 4 (P4 default)
   labels?: string[];
   due_date?: string; // YYYY-MM-DD
   due_time?: string; // HH:MM
+  deadline_date?: string; // YYYY-MM-DD hard deadline
   recurrence?: RecurrenceRule;
   completed_at?: string;
   sort_order: number;
@@ -110,11 +112,14 @@ export interface SyncMutation {
   section_id?: string;
   clear_section?: boolean;
   title?: string;
+  description?: string;
   priority?: TaskPriority;
   labels?: string[];
   due_date?: string;
   due_time?: string;
   clear_due?: boolean;
+  deadline_date?: string;
+  clear_deadline?: boolean;
   recurrence?: RecurrenceRule;
   clear_recurrence?: boolean;
   sort_order?: number;
