@@ -67,6 +67,7 @@ import {
 
 const THEME_STORAGE_KEY = 'feitin_theme';
 const SOUND_STORAGE_KEY = 'feitin_sound';
+const STORAGE_KEY_PUSH_DISMISSED = 'feitin_push_prompt_dismissed';
 
 const PROJECT_COLORS = [
   { hex: '#a5ff90', label: 'Menta' },
@@ -150,6 +151,7 @@ export function App() {
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
+  const [showPushPrompt, setShowPushPrompt] = useState(false);
   const [dailyDigestEnabled, setDailyDigestEnabled] = useState(false);
   const [dailyDigestTime, setDailyDigestTime] = useState('08:00');
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -436,6 +438,37 @@ export function App() {
     vv.addEventListener('resize', resetScroll);
     return () => vv.removeEventListener('resize', resetScroll);
   }, [selectedTaskId, settingsOpen, searchOpen, newProjectModal, editingProject, importModalOpen]);
+
+  // Check once per authenticated session whether to show the friendly Web Push opt-in banner.
+  useEffect(() => {
+    if (!user) {
+      setShowPushPrompt(false);
+      return;
+    }
+    const support = getPushSupportInfo();
+    if (!support.supported || support.needsIOSInstall) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'default') return;
+    try {
+      if (localStorage.getItem(STORAGE_KEY_PUSH_DISMISSED) === '1') return;
+    } catch {
+      // Ignore storage access errors
+    }
+    let active = true;
+    void Promise.all([api.getVAPIDPublicKey(), getActiveBrowserSubscription()])
+      .then(([vapid, sub]) => {
+        if (!active) return;
+        setPushVapidEnabled(vapid.enabled);
+        setPushVapidKey(vapid.public_key ?? '');
+        setPushSubscribed(Boolean(sub));
+        if (vapid.enabled && vapid.public_key && !sub) {
+          setShowPushPrompt(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   // Bootstrap auth + local IndexedDB cache on mount. Only 401 logs the user out; network drops stay usable offline.
   useEffect(() => {
@@ -1561,9 +1594,6 @@ export function App() {
     setUser(null);
   }
 
-  function cycleTheme() {
-    setThemePref((prev) => (prev === 'dark' ? 'light' : prev === 'light' ? 'system' : 'dark'));
-  }
 
   if (booting) {
     return (
@@ -1883,9 +1913,6 @@ export function App() {
                 Editar lista
               </button>
             )}
-            <button type="button" className="pill-btn desktop-only-btn" onClick={cycleTheme}>
-              {themePref === 'dark' ? 'Lavanda' : themePref === 'light' ? 'Ametista' : 'Auto'}
-            </button>
             <button
               type="button"
               className="pill-btn mobile-only-btn"
@@ -1912,6 +1939,41 @@ export function App() {
               >
                 Atualizar
               </button>
+            </div>
+          )}
+          {showPushPrompt && (
+            <div
+              className="sync-warning-banner"
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}
+            >
+              <span>🔔 Ative as notificações para receber lembretes das suas tarefas com horário.</span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="seg-btn active"
+                  disabled={pushBusy}
+                  onClick={async () => {
+                    await handleEnablePush();
+                    setShowPushPrompt(false);
+                  }}
+                >
+                  {pushBusy ? 'Ativando...' : 'Ativar agora'}
+                </button>
+                <button
+                  type="button"
+                  className="seg-btn"
+                  onClick={() => {
+                    setShowPushPrompt(false);
+                    try {
+                      localStorage.setItem(STORAGE_KEY_PUSH_DISMISSED, '1');
+                    } catch {
+                      // Ignore storage access errors
+                    }
+                  }}
+                >
+                  Agora não
+                </button>
+              </div>
             </div>
           )}
           {syncWarning && (
