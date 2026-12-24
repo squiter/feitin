@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -41,8 +42,9 @@ type ServerOptions struct {
 	TaskDeps     controllers.TaskDeps
 	SyncDeps     controllers.SyncDeps
 	ReminderDeps controllers.ReminderDeps
-	SyncBroker   *components.SyncBroker
-	RateLimiter RateLimiter
+	SyncBroker    *components.SyncBroker
+	BackupManager *components.SQLiteBackupManager
+	RateLimiter   RateLimiter
 	Logger      *slog.Logger
 }
 
@@ -89,6 +91,11 @@ func NewServer(opts ServerOptions) *Server {
 	s.mux.HandleFunc("DELETE /api/v1/admin/users/{id}", s.requireAuth(s.handleAdminDeleteUser))
 	s.mux.HandleFunc("POST /api/v1/admin/users/{id}/reset-password", s.requireAuth(s.handleAdminCreatePasswordReset))
 	s.mux.HandleFunc("GET /api/v1/admin/version", s.requireAuth(s.handleAdminVersion))
+	s.mux.HandleFunc("GET /api/v1/admin/backups", s.requireAuth(s.handleAdminListBackups))
+	s.mux.HandleFunc("POST /api/v1/admin/backups", s.requireAuth(s.handleAdminCreateBackup))
+	s.mux.HandleFunc("GET /api/v1/admin/backups/download", s.requireAuth(s.handleAdminDownloadBackup))
+	s.mux.HandleFunc("GET /api/v1/account/export", s.requireAuth(s.handleAccountExport))
+	s.mux.HandleFunc("POST /api/v1/account/import", s.requireAuth(s.handleAccountImport))
 
 	if opts.TaskDeps.Store != nil {
 		s.registerTaskRoutes()
@@ -378,6 +385,234 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleAdminListBackups(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	if err := logic.CanManageUsers(actor); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	if s.opts.BackupManager == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"backups": []any{}})
+		return
+	}
+	files, err := s.opts.BackupManager.ListSnapshots()
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"backups": files})
+}
+
+func (s *Server) handleAdminCreateBackup(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	if err := logic.CanManageUsers(actor); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	if s.opts.BackupManager == nil {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrInvalidInput, "backup manager not configured"), s.opts.Logger)
+		return
+	}
+	info, err := s.opts.BackupManager.CreateSnapshot(r.Context(), time.Now())
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"backup": info})
+}
+
+func (s *Server) handleAdminDownloadBackup(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	if err := logic.CanManageUsers(actor); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	if s.opts.BackupManager == nil {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrInvalidInput, "backup manager not configured"), s.opts.Logger)
+		return
+	}
+	tmpPath, err := s.opts.BackupManager.CreateTempSnapshot(r.Context())
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	defer func() { _ = os.Remove(tmpPath) }()
+
+	filename := fmt.Sprintf("feitin-%s.db", time.Now().Format("2006-01-02"))
+	w.Header().Set("Content-Type", "application/x-sqlite3")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	http.ServeFile(w, r, tmpPath)
+}
+
+type accountBackupPayload struct {
+	SchemaVersion int              `json:"schema_version"`
+	ExportedAt    string           `json:"exported_at"`
+	Projects      []projectWire    `json:"projects"`
+	Sections      []sectionWire    `json:"sections"`
+	Tasks         []taskWire       `json:"tasks"`
+}
+
+func (s *Server) handleAccountExport(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	pull, err := controllers.PullSync(r.Context(), actor, 0, s.opts.SyncDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	projects := make([]projectWire, 0, len(pull.Projects))
+	for _, p := range pull.Projects {
+		if p.MaybeDeletedAt == nil {
+			projects = append(projects, projectModelToWire(p))
+		}
+	}
+	sections := make([]sectionWire, 0, len(pull.Sections))
+	for _, sec := range pull.Sections {
+		if sec.MaybeDeletedAt == nil {
+			sections = append(sections, sectionModelToWire(sec))
+		}
+	}
+	tasks := make([]taskWire, 0, len(pull.Tasks))
+	for _, t := range pull.Tasks {
+		if t.MaybeDeletedAt == nil {
+			tasks = append(tasks, taskModelToWire(t))
+		}
+	}
+
+	filename := fmt.Sprintf("feitin-backup-%s.json", time.Now().Format("2006-01-02"))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
+	writeJSON(w, http.StatusOK, accountBackupPayload{
+		SchemaVersion: 1,
+		ExportedAt:    time.Now().UTC().Format(time.RFC3339),
+		Projects:      projects,
+		Sections:      sections,
+		Tasks:         tasks,
+	})
+}
+
+func (s *Server) handleAccountImport(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	// Allow larger backup payloads (up to 8 MiB).
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+	var payload accountBackupPayload
+	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrInvalidInput, "invalid backup JSON"), s.opts.Logger)
+		return
+	}
+	if payload.SchemaVersion != 1 {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrInvalidInput, "unsupported backup schema_version"), s.opts.Logger)
+		return
+	}
+
+	inbox, err := controllers.EnsureInboxProject(r.Context(), actor, s.opts.TaskDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+
+	projectIDMap := make(map[string]string, len(payload.Projects))
+	importedProjects := 0
+	for _, p := range payload.Projects {
+		if p.IsInbox {
+			projectIDMap[p.ID] = inbox.ID
+			continue
+		}
+		vis := models.ProjectVisibility(p.Visibility)
+		if !logic.CanAccessSharedProjects(actor) {
+			vis = models.ProjectVisibilityPersonal
+		}
+		created, err := controllers.CreateProject(r.Context(), actor, models.CreateProjectInput{
+			Name:       p.Name,
+			Visibility: vis,
+			Color:      p.Color,
+			SortOrder:  p.SortOrder,
+		}, s.opts.TaskDeps)
+		if err != nil {
+			continue
+		}
+		projectIDMap[p.ID] = created.ID
+		importedProjects++
+	}
+
+	sectionIDMap := make(map[string]string, len(payload.Sections))
+	importedSections := 0
+	for _, sec := range payload.Sections {
+		newProjID, ok := projectIDMap[sec.ProjectID]
+		if !ok {
+			continue
+		}
+		created, err := controllers.CreateSection(r.Context(), actor, models.CreateSectionInput{
+			ProjectID: newProjID,
+			Name:      sec.Name,
+			SortOrder: sec.SortOrder,
+		}, s.opts.TaskDeps)
+		if err != nil {
+			continue
+		}
+		sectionIDMap[sec.ID] = created.ID
+		importedSections++
+	}
+
+	importedTasks := 0
+	for _, t := range payload.Tasks {
+		newProjID, ok := projectIDMap[t.ProjectID]
+		if !ok {
+			newProjID = inbox.ID
+		}
+		var newSecID *string
+		if t.SectionID != nil {
+			if mapped, ok := sectionIDMap[*t.SectionID]; ok {
+				newSecID = &mapped
+			}
+		}
+		created, err := controllers.CreateTask(r.Context(), actor, models.CreateTaskInput{
+			MaybeProjectID:  &newProjID,
+			MaybeSectionID:  newSecID,
+			Title:           t.Title,
+			Description:     t.Description,
+			Priority:        t.Priority,
+			Labels:          t.Labels,
+			MaybeDueDate:    t.DueDate,
+			MaybeDueTime:    t.DueTime,
+			MaybeDeadline:   t.DeadlineDate,
+			MaybeRecurrence: recurrenceWireToModel(t.Recurrence),
+			SortOrder:       t.SortOrder,
+		}, s.opts.TaskDeps)
+		if err != nil {
+			continue
+		}
+		if t.CompletedAt != nil {
+			_, _ = controllers.CompleteTask(r.Context(), actor, created.ID, s.opts.TaskDeps)
+		}
+		importedTasks++
+	}
+
+	writeJSON(w, http.StatusOK, map[string]int{
+		"imported_projects": importedProjects,
+		"imported_sections": importedSections,
+		"imported_tasks":    importedTasks,
+	})
 }
 
 func (s *Server) handleAdminVersion(w http.ResponseWriter, r *http.Request) {

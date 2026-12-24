@@ -160,8 +160,9 @@ func newTestApp(t *testing.T, opts appOptions) *testApp {
 		TaskDeps:     taskDeps,
 		SyncDeps:     syncDeps,
 		ReminderDeps: reminderDeps,
-		SyncBroker:   syncBroker,
-		RateLimiter:  limiter,
+		SyncBroker:    syncBroker,
+		BackupManager: components.NewSQLiteBackupManager(sqliteDB, filepath.Join(t.TempDir(), "backups"), 14),
+		RateLimiter:   limiter,
 		Logger:       discardLogger,
 	})
 

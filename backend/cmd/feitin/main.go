@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -117,20 +118,41 @@ func run(logger *slog.Logger) error {
 		go scheduler.Run(ctx)
 	}
 
+	backupDir := filepath.Join(filepath.Dir(cfg.DBPath), "backups")
+	backupMgr := components.NewSQLiteBackupManager(sqliteDB, backupDir, 14)
+
 	limiter := components.NewRateLimiter(cfg.AuthRateLimit, cfg.AuthRateWindow, time.Now)
 	handler := httpin.NewServer(httpin.ServerOptions{
-		Version:      buildVersion,
-		PublicURL:    cfg.PublicURL,
-		SessionTTL:   cfg.SessionTTL,
-		WebDistDir:   cfg.WebDistDir,
-		AuthDeps:     authDeps,
-		TaskDeps:     taskDeps,
-		SyncDeps:     syncDeps,
-		ReminderDeps: reminderDeps,
-		SyncBroker:   syncBroker,
-		RateLimiter:  limiter,
-		Logger:       logger,
+		Version:       buildVersion,
+		PublicURL:     cfg.PublicURL,
+		SessionTTL:    cfg.SessionTTL,
+		WebDistDir:    cfg.WebDistDir,
+		AuthDeps:      authDeps,
+		TaskDeps:      taskDeps,
+		SyncDeps:      syncDeps,
+		ReminderDeps:  reminderDeps,
+		SyncBroker:    syncBroker,
+		BackupManager: backupMgr,
+		RateLimiter:   limiter,
+		Logger:        logger,
 	})
+
+	// Automatic daily SQLite online backup (VACUUM INTO, 14-day retention).
+	go func() {
+		_ = backupMgr.EnsureDailyBackup(ctx, time.Now())
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := backupMgr.EnsureDailyBackup(ctx, time.Now()); err != nil {
+					logger.Error("daily sqlite backup failed", "error", err)
+				}
+			}
+		}
+	}()
 
 	httpServer := &http.Server{
 		Addr:              cfg.Addr,

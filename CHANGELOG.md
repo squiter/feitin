@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-24
+
+### Added
+
+- **Automatic daily SQLite online backups (`components.SQLiteBackupManager`):** runs `VACUUM INTO` inside the Go monolith once per local day into `<db-dir>/backups/feitin-YYYY-MM-DD-HHMMSS.db` with automatic 14-day retention (zero downtime, zero external `sqlite3` dependency).
+- **Admin backup endpoints & UI:** `GET/POST /api/v1/admin/backups` (list & trigger snapshot) and `GET /api/v1/admin/backups/download` (download live `.db` snapshot) in Settings.
+- **Portable account JSON export & restore:** `GET /api/v1/account/export` and `POST /api/v1/account/import` preserving projects, sections, tasks, descriptions, priorities, `@labels`, dates, deadlines, and recurrence rules.
+- Bumped Service Worker shell cache to `feitin-shell-v15`.
+
 ## [0.6.0] - 2026-12-24
 
 ### Added

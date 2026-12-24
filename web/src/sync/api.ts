@@ -91,6 +91,31 @@ export const api = {
     return requestJSON<{ users: User[] }>('/api/v1/admin/users');
   },
 
+  listAdminBackups(): Promise<{ backups: Array<{ filename: string; size_bytes: number; created_at: string }> }> {
+    return requestJSON<{ backups: Array<{ filename: string; size_bytes: number; created_at: string }> }>('/api/v1/admin/backups');
+  },
+
+  createAdminBackup(): Promise<{ backup: { filename: string; size_bytes: number; created_at: string } }> {
+    return requestJSON<{ backup: { filename: string; size_bytes: number; created_at: string } }>('/api/v1/admin/backups', {
+      method: 'POST',
+    });
+  },
+
+  importAccountBackup(payload: unknown): Promise<{
+    imported_projects: number;
+    imported_sections: number;
+    imported_tasks: number;
+  }> {
+    return requestJSON<{
+      imported_projects: number;
+      imported_sections: number;
+      imported_tasks: number;
+    }>('/api/v1/account/import', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   getAdminVersion(): Promise<{
     current: string;
     latest: string;

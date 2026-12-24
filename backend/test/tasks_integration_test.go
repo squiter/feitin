@@ -1,6 +1,7 @@
 package test_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -1034,5 +1035,81 @@ func TestTaskDescriptionAndDeadlineCRUDAndSync(t *testing.T) {
 	}](t, patchRes).Task
 	if patched.Description != "Atualizado com recibo novo" || patched.DeadlineDate != nil {
 		t.Fatalf("unexpected patched task: %+v", patched)
+	}
+}
+
+func TestAccountExportImportAndAdminSQLiteBackups(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	admin, _ := setupTwoUsers(t, app)
+
+	// Create a project + task with description & deadline.
+	projRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/projects", map[string]any{
+		"name":       "Viagem",
+		"visibility": "personal",
+	}, app.publicURL)
+	proj := decodeBody[struct {
+		Project projectJSON `json:"project"`
+	}](t, projRes).Project
+
+	taskRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/tasks", map[string]any{
+		"project_id":    proj.ID,
+		"title":         "Renovar passaporte",
+		"description":   "Levar comprovante de residência",
+		"priority":      1,
+		"labels":        []string{"docs"},
+		"deadline_date": "2027-08-01",
+	}, app.publicURL)
+	_ = taskRes.Body.Close()
+
+	// Export account JSON.
+	expRes := app.doJSON(t, admin, http.MethodGet, "/api/v1/account/export", nil, "")
+	if expRes.StatusCode != http.StatusOK {
+		t.Fatalf("export status = %d, want 200", expRes.StatusCode)
+	}
+	var exported map[string]any
+	if err := json.NewDecoder(expRes.Body).Decode(&exported); err != nil {
+		t.Fatalf("decode export: %v", err)
+	}
+	_ = expRes.Body.Close()
+
+	// Clear account, then restore from exported JSON.
+	clearRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/account/clear-data", nil, app.publicURL)
+	if clearRes.StatusCode != http.StatusOK {
+		t.Fatalf("clear-data status = %d, want 200", clearRes.StatusCode)
+	}
+	_ = clearRes.Body.Close()
+
+	impRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/account/import", exported, app.publicURL)
+	if impRes.StatusCode != http.StatusOK {
+		t.Fatalf("import status = %d, want 200", impRes.StatusCode)
+	}
+	impSummary := decodeBody[struct {
+		ImportedProjects int `json:"imported_projects"`
+		ImportedTasks    int `json:"imported_tasks"`
+	}](t, impRes)
+	if impSummary.ImportedProjects != 1 || impSummary.ImportedTasks != 1 {
+		t.Fatalf("unexpected restore summary: %+v", impSummary)
+	}
+
+	// Admin creates an online SQLite snapshot via VACUUM INTO and lists it.
+	bkCreate := app.doJSON(t, admin, http.MethodPost, "/api/v1/admin/backups", nil, app.publicURL)
+	if bkCreate.StatusCode != http.StatusCreated {
+		t.Fatalf("create sqlite backup status = %d, want 201", bkCreate.StatusCode)
+	}
+	_ = bkCreate.Body.Close()
+
+	bkList := app.doJSON(t, admin, http.MethodGet, "/api/v1/admin/backups", nil, "")
+	if bkList.StatusCode != http.StatusOK {
+		t.Fatalf("list sqlite backups status = %d, want 200", bkList.StatusCode)
+	}
+	listed := decodeBody[struct {
+		Backups []struct {
+			Filename  string `json:"filename"`
+			SizeBytes int64  `json:"size_bytes"`
+		} `json:"backups"`
+	}](t, bkList).Backups
+	if len(listed) != 1 || listed[0].SizeBytes <= 0 {
+		t.Fatalf("expected 1 non-empty sqlite backup, got %+v", listed)
 	}
 }

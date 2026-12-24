@@ -128,6 +128,8 @@ export function App() {
   const [resetLinkModal, setResetLinkModal] = useState<{ email: string; token: string; expiresAt: string } | null>(null);
   const [adminUsers, setAdminUsers] = useState<User[]>([]);
   const [adminUsersBusy, setAdminUsersBusy] = useState(false);
+  const [adminBackups, setAdminBackups] = useState<Array<{ filename: string; size_bytes: number; created_at: string }>>([]);
+  const [backupBusy, setBackupBusy] = useState(false);
   const [versionInfo, setVersionInfo] = useState<{
     current: string;
     latest: string;
@@ -1183,6 +1185,10 @@ export function App() {
         .getAdminVersion()
         .then((v) => setVersionInfo(v))
         .catch(() => {});
+      void api
+        .listAdminBackups()
+        .then((res) => setAdminBackups(res.backups))
+        .catch(() => {});
     }
     try {
       const [vapid, browserSub] = await Promise.all([api.getVAPIDPublicKey(), getActiveBrowserSubscription()]);
@@ -1454,6 +1460,36 @@ export function App() {
       setSyncWarning(err instanceof ApiError ? err.message : 'Não foi possível limpar os dados da conta.');
     } finally {
       setClearingAccount(false);
+    }
+  }
+
+  async function handleRestoreJSONBackup(file: File | null) {
+    if (!file) return;
+    setBackupBusy(true);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      const res = await api.importAccountBackup(parsed);
+      await runSync();
+      setSettingsOpen(false);
+      showToast(`Restaurado: ${res.imported_projects} lista(s), ${res.imported_tasks} tarefa(s)`);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Falha ao restaurar backup JSON.');
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
+  async function handleCreateAdminBackup() {
+    setBackupBusy(true);
+    try {
+      const res = await api.createAdminBackup();
+      setAdminBackups((prev) => [res.backup, ...prev]);
+      showToast(`Backup SQLite criado (${Math.round(res.backup.size_bytes / 1024)} KB)`);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Falha ao criar backup SQLite.');
+    } finally {
+      setBackupBusy(false);
     }
   }
 
@@ -2865,6 +2901,54 @@ export function App() {
               <div className="settings-section">
                 <div className="settings-heading">Dados & Conta</div>
                 <div className="settings-actions">
+                  <a
+                    href="/api/v1/account/export"
+                    download
+                    className="btn-secondary"
+                    style={{ textAlign: 'center', textDecoration: 'none' }}
+                  >
+                    Exportar meus dados (.json)
+                  </a>
+                  <label
+                    className="btn-secondary"
+                    style={{ textAlign: 'center', cursor: backupBusy ? 'wait' : 'pointer', display: 'block' }}
+                  >
+                    {backupBusy ? 'Restaurando...' : 'Restaurar de backup (.json)'}
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      disabled={backupBusy}
+                      style={{ display: 'none' }}
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        e.target.value = '';
+                        void handleRestoreJSONBackup(f);
+                      }}
+                    />
+                  </label>
+                  {user.role === 'admin' && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        disabled={backupBusy}
+                        onClick={() => void handleCreateAdminBackup()}
+                      >
+                        Criar backup SQLite agora
+                        {adminBackups[0]
+                          ? ` (último: ${adminBackups[0].created_at.slice(0, 10)}, ${Math.max(1, Math.round(adminBackups[0].size_bytes / 1024))} KB)`
+                          : ''}
+                      </button>
+                      <a
+                        href="/api/v1/admin/backups/download"
+                        download
+                        className="btn-secondary"
+                        style={{ textAlign: 'center', textDecoration: 'none' }}
+                      >
+                        Baixar snapshot SQLite (.db)
+                      </a>
+                    </>
+                  )}
                   <button
                     type="button"
                     className="btn-secondary"

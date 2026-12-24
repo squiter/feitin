@@ -54,7 +54,7 @@ Explicitly deferred until v0 is in daily use.
 | Feitin MCP server | `shipped` | Shipped in `v0.4.0` (`feitin-cli mcp` stdio JSON-RPC 2.0 server with 8 tools, documented in `docs/cli-mcp.md`) |
 | Todoist API Token one-click importer | `deferred` | Optional direct API import (full-backup `.zip` upload already shipped in Slice 7) |
 | Isolated guest invites (multi-household / non-shared accounts) | `shipped` | Shipped in `v0.3.0` (`0007_account_scope.sql`, `household` collaborator vs `isolated` independent user invites across REST, sync pull/push, reminders, SSE, and Settings UI) |
-| Data backup & restore (in-app export/import & snapshot restore) | `deferred` | Export and restore user data (projects, sections, tasks, recurrence, reminders) via portable versioned JSON/ZIP backup from Settings, plus admin full SQLite online backup/restore workflow |
+| Data backup & restore (in-app export/import & snapshot restore) | `shipped` | Shipped in `v0.7.0` (automatic daily `VACUUM INTO` SQLite backups with 14-day retention, admin snapshot create/download, and per-user JSON export/restore in Settings) |
 
 ---
 
