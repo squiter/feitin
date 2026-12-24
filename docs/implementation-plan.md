@@ -47,7 +47,7 @@ Explicitly deferred until v0 is in daily use.
 | Full keyboard shortcuts (`q`, `j/k`, `e`, etc.) | `shipped` | Shipped in `v0.6.0` (`q`, `/`, `⌘K`, `j`/`k`, `Enter`/`e`, `x`, `g t`/`g i`/`g u`, `?`, `Esc`) |
 | Deadlines (separate from scheduled due dates) | `shipped` | Shipped in `v0.6.0` (`0011_description_deadline.sql`, `deadline_date`, TaskDrawer, `🎯` card badge, Todoist `DEADLINE` import, CLI/MCP) |
 | Task duration | `deferred` | — |
-| Passkeys (WebAuthn — Face ID / Touch ID) | `deferred` | Reuses the same DB session model |
+| Passkeys (WebAuthn — Face ID / Touch ID) | `shipped` | Shipped in `v0.8.0` (`0012_passkeys.sql`, portable non-lockin WebAuthn supporting 1Password/Bitwarden/iCloud/hardware keys, passwordless login + Settings management) |
 | Cloud VPS deployment guide (e.g., Hetzner) + automated off-site backup to NAS | `shipped` | Published in `docs/hetzner-deploy.md` (Hetzner + Caddy + SQLite online backups + off-site sync) |
 | Personal Access Tokens (PAT) for non-browser clients | `shipped` | Shipped in `v0.4.0` (`0009_api_tokens.sql`, `ftn_...` Bearer tokens, Settings UI) |
 | Feitin CLI (`feitin-cli` / subcommands) | `shipped` | Shipped in `v0.4.0` (`backend/cmd/feitin-cli`: `me`, `projects`, `tasks`, `search`, `add`, `done`, `reopen`, `delete`, `--json`) |

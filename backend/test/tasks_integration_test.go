@@ -1113,3 +1113,50 @@ func TestAccountExportImportAndAdminSQLiteBackups(t *testing.T) {
 		t.Fatalf("expected 1 non-empty sqlite backup, got %+v", listed)
 	}
 }
+
+func TestPasskeyBeginRegistrationAndDiscoverableLoginOptions(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	admin, _ := setupTwoUsers(t, app)
+
+	// List passkeys starts empty.
+	listRes := app.doJSON(t, admin, http.MethodGet, "/api/v1/auth/passkeys", nil, "")
+	if listRes.StatusCode != http.StatusOK {
+		t.Fatalf("list passkeys status = %d, want 200", listRes.StatusCode)
+	}
+	_ = listRes.Body.Close()
+
+	// Begin registration returns challenge_id + portable ResidentKey=required options with NO platform lock-in.
+	beginReg := app.doJSON(t, admin, http.MethodPost, "/api/v1/auth/passkeys/register/begin", nil, app.publicURL)
+	if beginReg.StatusCode != http.StatusOK {
+		t.Fatalf("begin passkey register status = %d, want 200", beginReg.StatusCode)
+	}
+	regBody := decodeBody[struct {
+		ChallengeID string `json:"challenge_id"`
+		Options     struct {
+			PublicKey struct {
+				AuthenticatorSelection struct {
+					AuthenticatorAttachment string `json:"authenticatorAttachment"`
+					ResidentKey             string `json:"residentKey"`
+				} `json:"authenticatorSelection"`
+			} `json:"publicKey"`
+		} `json:"options"`
+	}](t, beginReg)
+	if regBody.ChallengeID == "" {
+		t.Fatal("expected non-empty challenge_id")
+	}
+	if regBody.Options.PublicKey.AuthenticatorSelection.AuthenticatorAttachment != "" {
+		t.Fatalf("authenticatorAttachment = %q, want empty (portable/no vendor lock-in)", regBody.Options.PublicKey.AuthenticatorSelection.AuthenticatorAttachment)
+	}
+	if regBody.Options.PublicKey.AuthenticatorSelection.ResidentKey != "required" {
+		t.Fatalf("residentKey = %q, want required", regBody.Options.PublicKey.AuthenticatorSelection.ResidentKey)
+	}
+
+	// Begin discoverable login works unauthenticated.
+	anon := newBrowserClient(t)
+	beginLogin := app.doJSON(t, anon, http.MethodPost, "/api/v1/auth/passkeys/login/begin", nil, app.publicURL)
+	if beginLogin.StatusCode != http.StatusOK {
+		t.Fatalf("begin passkey login status = %d, want 200", beginLogin.StatusCode)
+	}
+	_ = beginLogin.Body.Close()
+}

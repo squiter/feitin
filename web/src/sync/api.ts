@@ -160,6 +160,46 @@ export const api = {
     });
   },
 
+  listPasskeys(): Promise<{ passkeys: Array<{ id: string; name: string; created_at: string; last_used_at?: string }> }> {
+    return requestJSON<{ passkeys: Array<{ id: string; name: string; created_at: string; last_used_at?: string }> }>('/api/v1/auth/passkeys');
+  },
+
+  beginPasskeyRegister(): Promise<{ challenge_id: string; options: unknown }> {
+    return requestJSON<{ challenge_id: string; options: unknown }>('/api/v1/auth/passkeys/register/begin', {
+      method: 'POST',
+    });
+  },
+
+  finishPasskeyRegister(payload: {
+    challenge_id: string;
+    name: string;
+    credential: unknown;
+  }): Promise<{ passkey: { id: string; name: string; created_at: string } }> {
+    return requestJSON<{ passkey: { id: string; name: string; created_at: string } }>('/api/v1/auth/passkeys/register/finish', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
+  deletePasskey(passkeyId: string): Promise<void> {
+    return requestJSON<void>(`/api/v1/auth/passkeys/${encodeURIComponent(passkeyId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  beginPasskeyLogin(): Promise<{ challenge_id: string; options: unknown }> {
+    return requestJSON<{ challenge_id: string; options: unknown }>('/api/v1/auth/passkeys/login/begin', {
+      method: 'POST',
+    });
+  },
+
+  finishPasskeyLogin(payload: { challenge_id: string; credential: unknown }): Promise<{ user: User }> {
+    return requestJSON<{ user: User }>('/api/v1/auth/passkeys/login/finish', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+
   syncPull(since: number): Promise<SyncPullResponse> {
     return requestJSON<SyncPullResponse>(`/api/v1/sync/pull?since=${since}`);
   },

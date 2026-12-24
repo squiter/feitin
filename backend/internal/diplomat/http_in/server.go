@@ -44,6 +44,7 @@ type ServerOptions struct {
 	ReminderDeps controllers.ReminderDeps
 	SyncBroker    *components.SyncBroker
 	BackupManager *components.SQLiteBackupManager
+	Passkeys      *components.PasskeyService
 	RateLimiter   RateLimiter
 	Logger      *slog.Logger
 }
@@ -105,6 +106,9 @@ func NewServer(opts ServerOptions) *Server {
 	}
 	if opts.ReminderDeps.Store != nil {
 		s.registerReminderRoutes()
+	}
+	if opts.Passkeys != nil {
+		s.registerPasskeyRoutes()
 	}
 	if strings.TrimSpace(opts.WebDistDir) != "" {
 		s.mux.Handle("/", spaFileHandler(opts.WebDistDir))

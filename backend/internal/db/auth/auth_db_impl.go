@@ -568,6 +568,110 @@ func (s *SQLiteStore) RevokeAPIToken(ctx context.Context, userID string, tokenID
 	return nil
 }
 
+func (s *SQLiteStore) CreatePasskey(ctx context.Context, row PasskeyRow) error {
+	_, err := s.db.ExecContext(
+		ctx,
+		`INSERT INTO passkeys (id, user_id, name, credential_id, credential_json, created_at, last_used_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		row.ID,
+		row.UserID,
+		row.Name,
+		row.CredentialID,
+		row.CredentialJSON,
+		row.CreatedAt,
+		nullableString(row.MaybeLastUsedAt),
+	)
+	if err != nil {
+		return fmt.Errorf("insert passkey: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) ListPasskeysByUser(ctx context.Context, userID string) ([]PasskeyRow, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT id, user_id, name, credential_id, credential_json, created_at, last_used_at
+		 FROM passkeys
+		 WHERE user_id = ?
+		 ORDER BY created_at DESC`,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list passkeys: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []PasskeyRow
+	for rows.Next() {
+		var (
+			r          PasskeyRow
+			lastUsedAt sql.NullString
+		)
+		if err := rows.Scan(&r.ID, &r.UserID, &r.Name, &r.CredentialID, &r.CredentialJSON, &r.CreatedAt, &lastUsedAt); err != nil {
+			return nil, fmt.Errorf("scan passkey: %w", err)
+		}
+		if lastUsedAt.Valid {
+			v := lastUsedAt.String
+			r.MaybeLastUsedAt = &v
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) MaybeGetPasskeyByCredentialID(ctx context.Context, credentialID string) (*PasskeyRow, error) {
+	var (
+		r          PasskeyRow
+		lastUsedAt sql.NullString
+	)
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT id, user_id, name, credential_id, credential_json, created_at, last_used_at
+		 FROM passkeys WHERE credential_id = ?`,
+		credentialID,
+	).Scan(&r.ID, &r.UserID, &r.Name, &r.CredentialID, &r.CredentialJSON, &r.CreatedAt, &lastUsedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get passkey by credential_id: %w", err)
+	}
+	if lastUsedAt.Valid {
+		v := lastUsedAt.String
+		r.MaybeLastUsedAt = &v
+	}
+	return &r, nil
+}
+
+func (s *SQLiteStore) UpdatePasskeyCredential(ctx context.Context, id string, credentialJSON string, lastUsedAt string) error {
+	_, err := s.db.ExecContext(
+		ctx,
+		`UPDATE passkeys SET credential_json = ?, last_used_at = ? WHERE id = ?`,
+		credentialJSON,
+		lastUsedAt,
+		id,
+	)
+	if err != nil {
+		return fmt.Errorf("update passkey credential: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) DeletePasskey(ctx context.Context, userID string, passkeyID string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM passkeys WHERE id = ? AND user_id = ?`, passkeyID, userID)
+	if err != nil {
+		return fmt.Errorf("delete passkey: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete passkey rows affected: %w", err)
+	}
+	if affected == 0 {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "passkey not found")
+	}
+	return nil
+}
+
 func nullableString(maybe *string) sql.NullString {
 	if maybe == nil {
 		return sql.NullString{}

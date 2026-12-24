@@ -488,6 +488,93 @@ func AuthenticateAPIToken(ctx context.Context, rawToken string, deps AuthDeps) (
 	return user, nil
 }
 
+// ListPasskeys returns all WebAuthn passkeys registered by actor.
+func ListPasskeys(ctx context.Context, actor models.User, deps AuthDeps) ([]models.Passkey, error) {
+	rows, err := deps.Store.ListPasskeysByUser(ctx, actor.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.Passkey, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, models.Passkey{
+			ID:              r.ID,
+			UserID:          r.UserID,
+			Name:            r.Name,
+			CredentialID:    r.CredentialID,
+			CredentialJSON:  r.CredentialJSON,
+			CreatedAt:       r.CreatedAt,
+			MaybeLastUsedAt: r.MaybeLastUsedAt,
+		})
+	}
+	return out, nil
+}
+
+// SavePasskey persists a newly verified WebAuthn passkey for actor.
+func SavePasskey(ctx context.Context, pk models.Passkey, deps AuthDeps) error {
+	return deps.Store.CreatePasskey(ctx, authdb.PasskeyRow{
+		ID:              pk.ID,
+		UserID:          pk.UserID,
+		Name:            pk.Name,
+		CredentialID:    pk.CredentialID,
+		CredentialJSON:  pk.CredentialJSON,
+		CreatedAt:       pk.CreatedAt,
+		MaybeLastUsedAt: pk.MaybeLastUsedAt,
+	})
+}
+
+// DeletePasskey removes a passkey owned by actor.
+func DeletePasskey(ctx context.Context, actor models.User, passkeyID string, deps AuthDeps) error {
+	return deps.Store.DeletePasskey(ctx, actor.ID, strings.TrimSpace(passkeyID))
+}
+
+// FindPasskeyAndUserByCredentialID resolves a discoverable passkey credential to its record and owner.
+func FindPasskeyAndUserByCredentialID(ctx context.Context, credentialID string, deps AuthDeps) (models.Passkey, models.User, error) {
+	row, err := deps.Store.MaybeGetPasskeyByCredentialID(ctx, credentialID)
+	if err != nil || row == nil {
+		return models.Passkey{}, models.User{}, domainerrors.Wrap(domainerrors.ErrUnauthorized, "unknown passkey")
+	}
+	userRow, err := deps.Store.GetUserByID(ctx, row.UserID)
+	if err != nil {
+		return models.Passkey{}, models.User{}, domainerrors.Wrap(domainerrors.ErrUnauthorized, "unknown user")
+	}
+	user, err := adapters.UserRowToModel(userRow)
+	if err != nil {
+		return models.Passkey{}, models.User{}, err
+	}
+	return models.Passkey{
+		ID:              row.ID,
+		UserID:          row.UserID,
+		Name:            row.Name,
+		CredentialID:    row.CredentialID,
+		CredentialJSON:  row.CredentialJSON,
+		CreatedAt:       row.CreatedAt,
+		MaybeLastUsedAt: row.MaybeLastUsedAt,
+	}, user, nil
+}
+
+// TouchPasskeyCredential updates the stored WebAuthn credential state (sign counter) and last_used_at.
+func TouchPasskeyCredential(ctx context.Context, passkeyID string, credentialJSON string, deps AuthDeps) error {
+	return deps.Store.UpdatePasskeyCredential(ctx, passkeyID, credentialJSON, deps.now().Format(time.RFC3339))
+}
+
+// CreateSessionForUser issues a new database-backed session for an already verified user (e.g. WebAuthn Passkey).
+func CreateSessionForUser(ctx context.Context, user models.User, deps AuthDeps) (models.AuthResult, error) {
+	rawToken, err := deps.newOpaqueToken()
+	if err != nil {
+		return models.AuthResult{}, err
+	}
+	now := deps.now()
+	session := logic.NewSession(deps.newID(), user.ID, logic.HashToken(rawToken), deps.SessionTTL, now)
+	if err := deps.Store.CreateSession(ctx, adapters.SessionModelToRow(session)); err != nil {
+		return models.AuthResult{}, err
+	}
+	return models.AuthResult{
+		User:     user,
+		Session:  session,
+		RawToken: rawToken,
+	}, nil
+}
+
 func (d AuthDeps) now() time.Time {
 	if d.Now != nil {
 		return d.Now().UTC()

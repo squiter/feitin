@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-24
+
+### Added
+
+- **Portable Passkeys (WebAuthn — `0012_passkeys.sql`):** register multiple transferable/synced passkeys (1Password, Bitwarden, iCloud Keychain, Google Password Manager, hardware keys — no `AuthenticatorAttachment` lock-in, `ResidentKey: required` for 1-click passwordless login, `PreferNoAttestation` for privacy) in Settings and sign in via **Entrar com Passkey** on the login screen. Password login remains available as fallback.
+- Upgraded Go toolchain to `1.26` (`go-webauthn/webauthn v0.18.2`).
+- Bumped Service Worker shell cache to `feitin-shell-v16`.
+
 ## [0.7.0] - 2026-12-24
 
 ### Added

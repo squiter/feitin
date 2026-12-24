@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { AuthStatus, User } from '../domain/types';
 import { api, ApiError } from '../sync/api';
+import { isPasskeySupported, loginWithPasskey } from '../sync/passkeys';
 
 interface AuthScreenProps {
   status: AuthStatus;
@@ -72,6 +73,31 @@ export function AuthScreen({ status, initialInviteToken, initialResetToken, onAu
         </p>
 
         {error && <div className="error-banner">{error}</div>}
+
+        {mode === 'login' && isPasskeySupported() && (
+          <div style={{ marginBottom: 14 }}>
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ width: '100%' }}
+              disabled={submitting}
+              onClick={async () => {
+                setError(null);
+                setSubmitting(true);
+                try {
+                  const u = await loginWithPasskey();
+                  onAuthenticated(u);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Falha ao entrar com Passkey.');
+                } finally {
+                  setSubmitting(false);
+                }
+              }}
+            >
+              🔑 Entrar com Passkey (Face ID / Touch ID / 1Password)
+            </button>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit}>
           {mode !== 'reset' && (

@@ -162,6 +162,7 @@ func newTestApp(t *testing.T, opts appOptions) *testApp {
 		ReminderDeps: reminderDeps,
 		SyncBroker:    syncBroker,
 		BackupManager: components.NewSQLiteBackupManager(sqliteDB, filepath.Join(t.TempDir(), "backups"), 14),
+		Passkeys:      mustPasskeyService(t, opts.publicURL),
 		RateLimiter:   limiter,
 		Logger:       discardLogger,
 	})
@@ -177,6 +178,15 @@ func newTestApp(t *testing.T, opts appOptions) *testApp {
 		clock:        clock,
 		reminderDeps: reminderDeps,
 	}
+}
+
+func mustPasskeyService(t *testing.T, publicURL string) *components.PasskeyService {
+	t.Helper()
+	svc, err := components.NewPasskeyService(publicURL)
+	if err != nil {
+		t.Fatalf("NewPasskeyService: %v", err)
+	}
+	return svc
 }
 
 func newBrowserClient(t *testing.T) *http.Client {

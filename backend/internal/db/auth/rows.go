@@ -55,3 +55,14 @@ type APITokenRow struct {
 	CreatedAt       string
 	MaybeRevokedAt  *string
 }
+
+// PasskeyRow represents a persisted WebAuthn credential in the passkeys table.
+type PasskeyRow struct {
+	ID              string
+	UserID          string
+	Name            string
+	CredentialID    string
+	CredentialJSON  string
+	CreatedAt       string
+	MaybeLastUsedAt *string
+}

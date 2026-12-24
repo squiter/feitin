@@ -122,6 +122,17 @@ type CreatedAPIToken struct {
 	RawToken string
 }
 
+// Passkey represents a user's WebAuthn passkey credential.
+type Passkey struct {
+	ID              string
+	UserID          string
+	Name            string
+	CredentialID    string
+	CredentialJSON  string
+	CreatedAt       string
+	MaybeLastUsedAt *string
+}
+
 // RegistrationStatus describes whether initial admin bootstrap is still needed.
 type RegistrationStatus struct {
 	NeedsBootstrap   bool

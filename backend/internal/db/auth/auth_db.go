@@ -37,4 +37,9 @@ type Store interface {
 	MaybeGetActiveAPITokenByHash(ctx context.Context, tokenHash string) (*APITokenRow, error)
 	TouchAPIToken(ctx context.Context, tokenID string, lastUsedAtRFC3339 string) error
 	RevokeAPIToken(ctx context.Context, userID string, tokenID string, revokedAt string) error
+	CreatePasskey(ctx context.Context, row PasskeyRow) error
+	ListPasskeysByUser(ctx context.Context, userID string) ([]PasskeyRow, error)
+	MaybeGetPasskeyByCredentialID(ctx context.Context, credentialID string) (*PasskeyRow, error)
+	UpdatePasskeyCredential(ctx context.Context, id string, credentialJSON string, lastUsedAt string) error
+	DeletePasskey(ctx context.Context, userID string, passkeyID string) error
 }

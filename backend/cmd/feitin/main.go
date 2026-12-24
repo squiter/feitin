@@ -121,6 +121,11 @@ func run(logger *slog.Logger) error {
 	backupDir := filepath.Join(filepath.Dir(cfg.DBPath), "backups")
 	backupMgr := components.NewSQLiteBackupManager(sqliteDB, backupDir, 14)
 
+	passkeySvc, pkErr := components.NewPasskeyService(cfg.PublicURL)
+	if pkErr != nil {
+		logger.Warn("webauthn passkeys disabled", "error", pkErr)
+	}
+
 	limiter := components.NewRateLimiter(cfg.AuthRateLimit, cfg.AuthRateWindow, time.Now)
 	handler := httpin.NewServer(httpin.ServerOptions{
 		Version:       buildVersion,
@@ -133,6 +138,7 @@ func run(logger *slog.Logger) error {
 		ReminderDeps:  reminderDeps,
 		SyncBroker:    syncBroker,
 		BackupManager: backupMgr,
+		Passkeys:      passkeySvc,
 		RateLimiter:   limiter,
 		Logger:        logger,
 	})

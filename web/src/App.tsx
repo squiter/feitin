@@ -40,6 +40,7 @@ import {
 } from './domain/views';
 import { playCompletionDing } from './domain/sound';
 import { api, ApiError } from './sync/api';
+import { isPasskeySupported, registerPasskey } from './sync/passkeys';
 import {
   clearLocalState,
   EMPTY_LOCAL_STATE,
@@ -138,6 +139,9 @@ export function App() {
   } | null>(null);
   const [apiTokens, setApiTokens] = useState<APITokenInfo[]>([]);
   const [newTokenName, setNewTokenName] = useState('');
+  const [passkeys, setPasskeys] = useState<Array<{ id: string; name: string; created_at: string; last_used_at?: string }>>([]);
+  const [newPasskeyName, setNewPasskeyName] = useState('');
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
   const [createdTokenModal, setCreatedTokenModal] = useState<{ name: string; rawToken: string } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [pushVapidEnabled, setPushVapidEnabled] = useState(false);
@@ -1147,6 +1151,32 @@ export function App() {
     }
   }
 
+  async function handleRegisterPasskey(e: FormEvent) {
+    e.preventDefault();
+    setPasskeyBusy(true);
+    try {
+      const res = await registerPasskey(newPasskeyName.trim() || 'Passkey');
+      setPasskeys((prev) => [res.passkey, ...prev]);
+      setNewPasskeyName('');
+      showToast(`Passkey "${res.passkey.name}" registrada!`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Falha ao registrar passkey.');
+    } finally {
+      setPasskeyBusy(false);
+    }
+  }
+
+  async function handleDeletePasskey(pk: { id: string; name: string }) {
+    if (!window.confirm(`Remover a passkey "${pk.name}"?`)) return;
+    try {
+      await api.deletePasskey(pk.id);
+      setPasskeys((prev) => prev.filter((p) => p.id !== pk.id));
+      showToast(`Passkey "${pk.name}" removida`);
+    } catch (err) {
+      showToast(err instanceof ApiError ? err.message : 'Falha ao remover passkey.');
+    }
+  }
+
   async function handleRevokeAPIToken(tok: APITokenInfo) {
     if (!window.confirm(`Revogar o token "${tok.name}"? Qualquer CLI ou MCP usando este token perderá acesso.`)) {
       return;
@@ -1166,6 +1196,10 @@ export function App() {
     void api
       .listAPITokens()
       .then((res) => setApiTokens(res.tokens))
+      .catch(() => {});
+    void api
+      .listPasskeys()
+      .then((res) => setPasskeys(res.passkeys))
       .catch(() => {});
     void api
       .getPushPreferences()
@@ -2843,6 +2877,59 @@ export function App() {
                               </button>
                             </div>
                           )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {isPasskeySupported() && (
+                <div className="settings-section">
+                  <div className="settings-heading">Passkeys (Face ID / Touch ID / 1Password)</div>
+                  <p className="auth-sub" style={{ fontSize: 12, marginBottom: 8 }}>
+                    Passkeys transferíveis (sem lock-in): salve no 1Password, Bitwarden, iCloud Keychain ou chave física.
+                  </p>
+                  <form
+                    onSubmit={(e) => void handleRegisterPasskey(e)}
+                    style={{ display: 'flex', gap: 6, marginBottom: passkeys.length > 0 ? 8 : 0 }}
+                  >
+                    <input
+                      type="text"
+                      placeholder="Ex: 1Password, iPhone..."
+                      value={newPasskeyName}
+                      onChange={(e) => setNewPasskeyName(e.target.value)}
+                      style={{
+                        flex: 1,
+                        background: 'var(--bg-input)',
+                        border: '1px solid var(--border)',
+                        borderRadius: 8,
+                        padding: '7px 10px',
+                        color: 'var(--t1)',
+                        fontSize: 13,
+                      }}
+                    />
+                    <button type="submit" className="seg-btn active" disabled={passkeyBusy}>
+                      {passkeyBusy ? '...' : 'Adicionar'}
+                    </button>
+                  </form>
+                  {passkeys.length > 0 && (
+                    <div className="admin-users-list">
+                      {passkeys.map((pk) => (
+                        <div key={pk.id} className="admin-user-row">
+                          <div className="admin-user-info">
+                            <span className="admin-user-name">{pk.name}</span>
+                            <span className="admin-user-email">
+                              {pk.last_used_at ? `Último uso: ${pk.last_used_at.slice(0, 10)}` : 'Nunca usada'}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            className="seg-btn danger-outline"
+                            onClick={() => void handleDeletePasskey(pk)}
+                          >
+                            Remover
+                          </button>
                         </div>
                       ))}
                     </div>
