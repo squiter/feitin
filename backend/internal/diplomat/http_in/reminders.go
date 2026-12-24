@@ -53,10 +53,59 @@ func (s *Server) registerReminderRoutes() {
 	s.mux.HandleFunc("POST /api/v1/push/subscriptions", s.requireAuth(s.handleSubscribePush))
 	s.mux.HandleFunc("DELETE /api/v1/push/subscriptions", s.requireAuth(s.handleUnsubscribePush))
 	s.mux.HandleFunc("POST /api/v1/push/test", s.requireAuth(s.handleSendTestPush))
+	s.mux.HandleFunc("GET /api/v1/push/preferences", s.requireAuth(s.handleGetPushPreferences))
+	s.mux.HandleFunc("PATCH /api/v1/push/preferences", s.requireAuth(s.handleUpdatePushPreferences))
 
 	s.mux.HandleFunc("GET /api/v1/tasks/{id}/reminders", s.requireAuth(s.handleListTaskReminders))
 	s.mux.HandleFunc("POST /api/v1/tasks/{id}/reminders", s.requireAuth(s.handleCreateReminder))
 	s.mux.HandleFunc("DELETE /api/v1/reminders/{id}", s.requireAuth(s.handleDeleteReminder))
+}
+
+type pushPreferencesWire struct {
+	DailyDigestEnabled bool   `json:"daily_digest_enabled"`
+	DailyDigestTime    string `json:"daily_digest_time"`
+}
+
+func (s *Server) handleGetPushPreferences(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	prefs, err := controllers.GetPushPreferences(r.Context(), actor, s.opts.ReminderDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	writeJSON(w, http.StatusOK, pushPreferencesWire{
+		DailyDigestEnabled: prefs.DailyDigestEnabled,
+		DailyDigestTime:    prefs.DailyDigestTime,
+	})
+}
+
+func (s *Server) handleUpdatePushPreferences(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	var req pushPreferencesWire
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	prefs, err := controllers.UpdatePushPreferences(r.Context(), actor, models.PushPreferences{
+		DailyDigestEnabled: req.DailyDigestEnabled,
+		DailyDigestTime:    req.DailyDigestTime,
+	}, s.opts.ReminderDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	writeJSON(w, http.StatusOK, pushPreferencesWire{
+		DailyDigestEnabled: prefs.DailyDigestEnabled,
+		DailyDigestTime:    prefs.DailyDigestTime,
+	})
 }
 
 func (s *Server) handleGetVAPIDPublicKey(w http.ResponseWriter, _ *http.Request) {

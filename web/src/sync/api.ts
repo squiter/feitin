@@ -91,6 +91,20 @@ export const api = {
     return requestJSON<{ users: User[] }>('/api/v1/admin/users');
   },
 
+  getAdminVersion(): Promise<{
+    current: string;
+    latest: string;
+    update_available: boolean;
+    release_url: string;
+  }> {
+    return requestJSON<{
+      current: string;
+      latest: string;
+      update_available: boolean;
+      release_url: string;
+    }>('/api/v1/admin/version');
+  },
+
   deleteAdminUser(userId: string): Promise<void> {
     return requestJSON<void>(`/api/v1/admin/users/${encodeURIComponent(userId)}`, {
       method: 'DELETE',
@@ -153,6 +167,20 @@ export const api = {
   sendTestPush(): Promise<{ sent: number; pruned_endpoints: number; failed: number; last_error?: string }> {
     return requestJSON<{ sent: number; pruned_endpoints: number; failed: number; last_error?: string }>('/api/v1/push/test', {
       method: 'POST',
+    });
+  },
+
+  getPushPreferences(): Promise<{ daily_digest_enabled: boolean; daily_digest_time: string }> {
+    return requestJSON<{ daily_digest_enabled: boolean; daily_digest_time: string }>('/api/v1/push/preferences');
+  },
+
+  updatePushPreferences(payload: {
+    daily_digest_enabled: boolean;
+    daily_digest_time: string;
+  }): Promise<{ daily_digest_enabled: boolean; daily_digest_time: string }> {
+    return requestJSON<{ daily_digest_enabled: boolean; daily_digest_time: string }>('/api/v1/push/preferences', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
     });
   },
 

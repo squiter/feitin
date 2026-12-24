@@ -53,15 +53,21 @@ func (d TaskDeps) location() *time.Location {
 	return time.Local
 }
 
-// ensureAutoReminder schedules an automatic reminder at due_date + due_time when both are set
-// in the future and no pending reminder already exists at the exact same timestamp for actor.
-func ensureAutoReminder(ctx context.Context, actor models.User, task models.Task, deps TaskDeps) {
-	if deps.ReminderStore == nil || task.MaybeCompletedAt != nil {
+// syncAutoReminder keeps a task's single automatic reminder (is_auto = true) aligned with
+// its current due_date + due_time. Manual reminders are never touched.
+func syncAutoReminder(ctx context.Context, actor models.User, task models.Task, deps TaskDeps) {
+	if deps.ReminderStore == nil {
 		return
 	}
 	now := deps.now()
+	nowRFC3339 := now.Format(time.RFC3339)
+	if task.MaybeCompletedAt != nil {
+		_ = deps.ReminderStore.SoftDeletePendingAutoReminders(ctx, task.ID, actor.ID, nowRFC3339)
+		return
+	}
 	remindAt, ok := logic.ComputeAutoRemindAt(task.MaybeDueDate, task.MaybeDueTime, deps.location(), now)
 	if !ok {
+		_ = deps.ReminderStore.SoftDeletePendingAutoReminders(ctx, task.ID, actor.ID, nowRFC3339)
 		return
 	}
 	targetRFC3339 := remindAt.Format(time.RFC3339)
@@ -73,7 +79,9 @@ func ensureAutoReminder(ctx context.Context, actor models.User, task models.Task
 			}
 		}
 	}
+	_ = deps.ReminderStore.SoftDeletePendingAutoReminders(ctx, task.ID, actor.ID, nowRFC3339)
 	reminder := logic.NewReminder(deps.newID(), task.ID, actor.ID, remindAt, now)
+	reminder.IsAuto = true
 	_ = deps.ReminderStore.CreateReminder(ctx, adapters.ReminderModelToRow(reminder))
 }
 
@@ -393,7 +401,7 @@ func CreateTask(ctx context.Context, actor models.User, input models.CreateTaskI
 	if err := deps.Store.CreateTask(ctx, adapters.TaskModelToRow(task)); err != nil {
 		return models.Task{}, err
 	}
-	ensureAutoReminder(ctx, actor, task, deps)
+	syncAutoReminder(ctx, actor, task, deps)
 	deps.notifySync(ctx, targetProject.Visibility, targetProject.OwnerUserID)
 	return task, nil
 }
@@ -555,8 +563,8 @@ func UpdateTask(ctx context.Context, actor models.User, taskID string, input mod
 	if err := deps.Store.UpdateTask(ctx, adapters.TaskModelToRow(task)); err != nil {
 		return models.Task{}, err
 	}
-	if !input.ClearDue && (input.MaybeDueDate != nil || input.MaybeDueTime != nil) {
-		ensureAutoReminder(ctx, actor, task, deps)
+	if input.ClearDue || input.MaybeDueDate != nil || input.MaybeDueTime != nil {
+		syncAutoReminder(ctx, actor, task, deps)
 	}
 	if proj, projErr := getAccessibleProject(ctx, actor, task.ProjectID, deps); projErr == nil {
 		deps.notifySync(ctx, proj.Visibility, proj.OwnerUserID)
@@ -582,7 +590,7 @@ func CompleteTask(ctx context.Context, actor models.User, taskID string, deps Ta
 	}
 	// If this was a recurring task with a due time, schedule the reminder for its next occurrence.
 	if updated.MaybeCompletedAt == nil {
-		ensureAutoReminder(ctx, actor, updated, deps)
+		syncAutoReminder(ctx, actor, updated, deps)
 	}
 	if proj, projErr := getAccessibleProject(ctx, actor, updated.ProjectID, deps); projErr == nil {
 		deps.notifySync(ctx, proj.Visibility, proj.OwnerUserID)

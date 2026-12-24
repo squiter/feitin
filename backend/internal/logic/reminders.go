@@ -1,6 +1,7 @@
 package logic
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -92,6 +93,33 @@ func ComputeAutoRemindAt(maybeDueDate *string, maybeDueTime *string, loc *time.L
 		return time.Time{}, false
 	}
 	return utc, true
+}
+
+// ValidateDailyDigestTime validates an HH:MM 24h local time string for the daily digest.
+func ValidateDailyDigestTime(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "08:00", nil
+	}
+	if _, err := time.Parse("15:04", trimmed); err != nil {
+		return "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "daily_digest_time must be HH:MM (24h)")
+	}
+	return trimmed, nil
+}
+
+// FormatDailyDigestBody formats a concise Portuguese summary of today's and overdue tasks.
+func FormatDailyDigestBody(todayCount int, overdueCount int) string {
+	total := todayCount + overdueCount
+	if total == 1 {
+		if overdueCount == 1 {
+			return "Você tem 1 tarefa atrasada para resolver hoje."
+		}
+		return "Você tem 1 tarefa para hoje."
+	}
+	if overdueCount > 0 {
+		return fmt.Sprintf("Você tem %d tarefas para hoje (%d atrasadas).", total, overdueCount)
+	}
+	return fmt.Sprintf("Você tem %d tarefas para hoje.", total)
 }
 
 // IsSubscriptionExpiredStatus reports whether a Web Push HTTP response indicates a permanently dead subscription.

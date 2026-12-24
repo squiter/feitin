@@ -241,7 +241,84 @@ func DispatchDueReminders(ctx context.Context, deps ReminderDeps) (models.Dispat
 		}
 	}
 
+	// Also dispatch opt-in daily digest notifications once per local day per user.
+	localNow := now.In(time.Local)
+	todayDate := localNow.Format("2006-01-02")
+	currentHHMM := localNow.Format("15:04")
+	if digests, err := deps.Store.ListDueDailyDigests(ctx, todayDate, currentHHMM); err == nil {
+		for _, dg := range digests {
+			claimed, claimErr := deps.Store.MarkDailyDigestSent(ctx, dg.UserID, todayDate)
+			if claimErr != nil || !claimed {
+				continue
+			}
+			if dg.TodayCount+dg.OverdueCount == 0 {
+				continue
+			}
+			subRows, subErr := deps.Store.ListSubscriptionsByUser(ctx, dg.UserID)
+			if subErr != nil || len(subRows) == 0 {
+				continue
+			}
+			payload := models.PushPayload{
+				Title: "Resumo do dia · Feitin",
+				Body:  logic.FormatDailyDigestBody(dg.TodayCount, dg.OverdueCount),
+				URL:   "/",
+			}
+			deliveredAny := false
+			for _, sr := range subRows {
+				sub, err := adapters.PushSubscriptionRowToModel(sr)
+				if err != nil {
+					continue
+				}
+				res, sendErr := deps.PushSender.Send(ctx, sub, payload)
+				if res.Expired {
+					_ = deps.Store.DeleteSubscriptionByID(ctx, sub.ID)
+					summary.PrunedEndpoints++
+					continue
+				}
+				if sendErr != nil {
+					summary.FailedDeliveries++
+					continue
+				}
+				deliveredAny = true
+			}
+			if deliveredAny {
+				summary.Sent++
+			}
+		}
+	}
+
 	return summary, nil
+}
+
+// GetPushPreferences returns the authenticated user's notification preferences.
+func GetPushPreferences(ctx context.Context, actor models.User, deps ReminderDeps) (models.PushPreferences, error) {
+	row, err := deps.Store.GetPushPreferences(ctx, actor.ID)
+	if err != nil {
+		return models.PushPreferences{}, err
+	}
+	return models.PushPreferences{
+		DailyDigestEnabled: row.DailyDigestEnabled,
+		DailyDigestTime:    row.DailyDigestTime,
+	}, nil
+}
+
+// UpdatePushPreferences validates and saves the authenticated user's notification preferences.
+func UpdatePushPreferences(ctx context.Context, actor models.User, input models.PushPreferences, deps ReminderDeps) (models.PushPreferences, error) {
+	validTime, err := logic.ValidateDailyDigestTime(input.DailyDigestTime)
+	if err != nil {
+		return models.PushPreferences{}, err
+	}
+	prefs := models.PushPreferences{
+		DailyDigestEnabled: input.DailyDigestEnabled,
+		DailyDigestTime:    validTime,
+	}
+	if err := deps.Store.UpdatePushPreferences(ctx, actor.ID, remindersdb.PushPreferencesRow{
+		DailyDigestEnabled: prefs.DailyDigestEnabled,
+		DailyDigestTime:    prefs.DailyDigestTime,
+	}, deps.now().Format(time.RFC3339)); err != nil {
+		return models.PushPreferences{}, err
+	}
+	return prefs, nil
 }
 
 func (d ReminderDeps) now() time.Time {

@@ -13,6 +13,12 @@ type Store interface {
 	GetReminderByID(ctx context.Context, reminderID string) (ReminderRow, error)
 	ListRemindersByTask(ctx context.Context, taskID string, userID string) ([]ReminderRow, error)
 	SoftDeleteReminder(ctx context.Context, reminderID string, deletedAtRFC3339 string) error
+	SoftDeletePendingAutoReminders(ctx context.Context, taskID string, userID string, deletedAtRFC3339 string) error
 	ListDueReminders(ctx context.Context, nowRFC3339 string, limit int) ([]DueReminderRow, error)
 	MarkReminderSent(ctx context.Context, reminderID string, sentAtRFC3339 string) (bool, error)
+
+	GetPushPreferences(ctx context.Context, userID string) (PushPreferencesRow, error)
+	UpdatePushPreferences(ctx context.Context, userID string, prefs PushPreferencesRow, updatedAtRFC3339 string) error
+	ListDueDailyDigests(ctx context.Context, todayDate string, currentHHMM string) ([]DueDailyDigestRow, error)
+	MarkDailyDigestSent(ctx context.Context, userID string, todayDate string) (bool, error)
 }

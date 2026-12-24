@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/squiter/feitin/backend/internal/components"
@@ -32,6 +33,7 @@ type RateLimiter interface {
 
 // ServerOptions configures HTTP boundary security and routing.
 type ServerOptions struct {
+	Version     string
 	PublicURL   string
 	SessionTTL  time.Duration
 	WebDistDir  string
@@ -45,9 +47,17 @@ type ServerOptions struct {
 }
 
 // Server is the HTTP diplomat adapter exposing Feitin's REST API.
+type versionCheckCache struct {
+	mu        sync.Mutex
+	checkedAt time.Time
+	latest    string
+	releaseURL string
+}
+
 type Server struct {
-	opts ServerOptions
-	mux  *http.ServeMux
+	opts         ServerOptions
+	mux          *http.ServeMux
+	versionCache versionCheckCache
 }
 
 type contextKey string
@@ -78,6 +88,7 @@ func NewServer(opts ServerOptions) *Server {
 	s.mux.HandleFunc("GET /api/v1/admin/users", s.requireAuth(s.handleAdminListUsers))
 	s.mux.HandleFunc("DELETE /api/v1/admin/users/{id}", s.requireAuth(s.handleAdminDeleteUser))
 	s.mux.HandleFunc("POST /api/v1/admin/users/{id}/reset-password", s.requireAuth(s.handleAdminCreatePasswordReset))
+	s.mux.HandleFunc("GET /api/v1/admin/version", s.requireAuth(s.handleAdminVersion))
 
 	if opts.TaskDeps.Store != nil {
 		s.registerTaskRoutes()
@@ -367,6 +378,77 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleAdminVersion(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	if err := logic.CanManageUsers(actor); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+
+	current := strings.TrimSpace(s.opts.Version)
+	if current == "" {
+		current = "dev"
+	}
+
+	latest, releaseURL := s.fetchLatestReleaseCached(r.Context())
+	normCur := strings.TrimPrefix(current, "v")
+	normLat := strings.TrimPrefix(latest, "v")
+	updateAvailable := normLat != "" && normCur != "dev" && normCur != "main" && normCur != normLat
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"current":          current,
+		"latest":           latest,
+		"update_available": updateAvailable,
+		"release_url":      releaseURL,
+	})
+}
+
+func (s *Server) fetchLatestReleaseCached(ctx context.Context) (string, string) {
+	s.versionCache.mu.Lock()
+	if time.Since(s.versionCache.checkedAt) < time.Hour && s.versionCache.latest != "" {
+		lat, rel := s.versionCache.latest, s.versionCache.releaseURL
+		s.versionCache.mu.Unlock()
+		return lat, rel
+	}
+	s.versionCache.mu.Unlock()
+
+	reqCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, "https://api.github.com/repos/squiter/feitin/releases/latest", nil)
+	if err != nil {
+		return "", ""
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", "feitin-version-check")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return "", ""
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", ""
+	}
+	var payload struct {
+		TagName string `json:"tag_name"`
+		HTMLURL string `json:"html_url"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 32*1024)).Decode(&payload); err != nil {
+		return "", ""
+	}
+
+	s.versionCache.mu.Lock()
+	s.versionCache.checkedAt = time.Now()
+	s.versionCache.latest = strings.TrimSpace(payload.TagName)
+	s.versionCache.releaseURL = strings.TrimSpace(payload.HTMLURL)
+	s.versionCache.mu.Unlock()
+	return payload.TagName, payload.HTMLURL
 }
 
 func (s *Server) handleAdminCreatePasswordReset(w http.ResponseWriter, r *http.Request) {

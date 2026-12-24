@@ -90,14 +90,19 @@ func (s *SQLiteStore) DeleteSubscriptionByID(ctx context.Context, subscriptionID
 }
 
 func (s *SQLiteStore) CreateReminder(ctx context.Context, row ReminderRow) error {
+	isAutoInt := 0
+	if row.IsAuto {
+		isAutoInt = 1
+	}
 	_, err := s.db.ExecContext(
 		ctx,
-		`INSERT INTO reminders (id, task_id, user_id, remind_at, sent_at, created_at, updated_at, deleted_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO reminders (id, task_id, user_id, remind_at, is_auto, sent_at, created_at, updated_at, deleted_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		row.ID,
 		row.TaskID,
 		row.UserID,
 		row.RemindAt,
+		isAutoInt,
 		nullableStr(row.MaybeSentAt),
 		row.CreatedAt,
 		row.UpdatedAt,
@@ -136,7 +141,7 @@ func (s *SQLiteStore) GetReminderByID(ctx context.Context, reminderID string) (R
 func (s *SQLiteStore) ListRemindersByTask(ctx context.Context, taskID string, userID string) ([]ReminderRow, error) {
 	rows, err := s.db.QueryContext(
 		ctx,
-		`SELECT id, task_id, user_id, remind_at, sent_at, created_at, updated_at, deleted_at
+		`SELECT id, task_id, user_id, remind_at, is_auto, sent_at, created_at, updated_at, deleted_at
 		 FROM reminders
 		 WHERE task_id = ? AND user_id = ? AND deleted_at IS NULL
 		 ORDER BY remind_at ASC`,
@@ -152,12 +157,14 @@ func (s *SQLiteStore) ListRemindersByTask(ctx context.Context, taskID string, us
 	for rows.Next() {
 		var (
 			r         ReminderRow
+			isAutoInt int
 			sentAt    sql.NullString
 			deletedAt sql.NullString
 		)
-		if err := rows.Scan(&r.ID, &r.TaskID, &r.UserID, &r.RemindAt, &sentAt, &r.CreatedAt, &r.UpdatedAt, &deletedAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.TaskID, &r.UserID, &r.RemindAt, &isAutoInt, &sentAt, &r.CreatedAt, &r.UpdatedAt, &deletedAt); err != nil {
 			return nil, fmt.Errorf("scan reminder: %w", err)
 		}
+		r.IsAuto = isAutoInt != 0
 		r.MaybeSentAt = nullStrPtr(sentAt)
 		r.MaybeDeletedAt = nullStrPtr(deletedAt)
 		out = append(out, r)
@@ -184,6 +191,130 @@ func (s *SQLiteStore) SoftDeleteReminder(ctx context.Context, reminderID string,
 		return domainerrors.Wrap(domainerrors.ErrNotFound, "reminder not found")
 	}
 	return nil
+}
+
+func (s *SQLiteStore) SoftDeletePendingAutoReminders(ctx context.Context, taskID string, userID string, deletedAtRFC3339 string) error {
+	_, err := s.db.ExecContext(
+		ctx,
+		`UPDATE reminders
+		 SET deleted_at = ?, updated_at = ?
+		 WHERE task_id = ? AND user_id = ? AND is_auto = 1 AND sent_at IS NULL AND deleted_at IS NULL`,
+		deletedAtRFC3339,
+		deletedAtRFC3339,
+		taskID,
+		userID,
+	)
+	if err != nil {
+		return fmt.Errorf("soft delete pending auto reminders: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) GetPushPreferences(ctx context.Context, userID string) (PushPreferencesRow, error) {
+	var (
+		enabledInt int
+		digestTime string
+	)
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT daily_digest_enabled, daily_digest_time FROM users WHERE id = ?`,
+		userID,
+	).Scan(&enabledInt, &digestTime)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PushPreferencesRow{}, domainerrors.Wrap(domainerrors.ErrNotFound, "user not found")
+	}
+	if err != nil {
+		return PushPreferencesRow{}, fmt.Errorf("get push preferences: %w", err)
+	}
+	if digestTime == "" {
+		digestTime = "08:00"
+	}
+	return PushPreferencesRow{
+		DailyDigestEnabled: enabledInt != 0,
+		DailyDigestTime:    digestTime,
+	}, nil
+}
+
+func (s *SQLiteStore) UpdatePushPreferences(ctx context.Context, userID string, prefs PushPreferencesRow, updatedAtRFC3339 string) error {
+	enabledInt := 0
+	if prefs.DailyDigestEnabled {
+		enabledInt = 1
+	}
+	_, err := s.db.ExecContext(
+		ctx,
+		`UPDATE users SET daily_digest_enabled = ?, daily_digest_time = ?, updated_at = ? WHERE id = ?`,
+		enabledInt,
+		prefs.DailyDigestTime,
+		updatedAtRFC3339,
+		userID,
+	)
+	if err != nil {
+		return fmt.Errorf("update push preferences: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) ListDueDailyDigests(ctx context.Context, todayDate string, currentHHMM string) ([]DueDailyDigestRow, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT
+			u.id,
+			COALESCE(SUM(CASE WHEN t.due_date = ? THEN 1 ELSE 0 END), 0) AS today_count,
+			COALESCE(SUM(CASE WHEN t.due_date < ? THEN 1 ELSE 0 END), 0) AS overdue_count
+		 FROM users u
+		 LEFT JOIN projects p
+		   ON p.deleted_at IS NULL
+		   AND (p.owner_user_id = u.id OR (p.visibility = 'shared' AND u.scope = 'household'))
+		 LEFT JOIN tasks t
+		   ON t.project_id = p.id
+		   AND t.deleted_at IS NULL
+		   AND t.completed_at IS NULL
+		   AND t.due_date IS NOT NULL
+		   AND t.due_date <= ?
+		 WHERE u.daily_digest_enabled = 1
+		   AND u.daily_digest_time <= ?
+		   AND (u.last_daily_digest_date IS NULL OR u.last_daily_digest_date < ?)
+		 GROUP BY u.id`,
+		todayDate,
+		todayDate,
+		todayDate,
+		currentHHMM,
+		todayDate,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list due daily digests: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []DueDailyDigestRow
+	for rows.Next() {
+		var r DueDailyDigestRow
+		if err := rows.Scan(&r.UserID, &r.TodayCount, &r.OverdueCount); err != nil {
+			return nil, fmt.Errorf("scan due daily digest: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) MarkDailyDigestSent(ctx context.Context, userID string, todayDate string) (bool, error) {
+	res, err := s.db.ExecContext(
+		ctx,
+		`UPDATE users
+		 SET last_daily_digest_date = ?
+		 WHERE id = ? AND (last_daily_digest_date IS NULL OR last_daily_digest_date < ?)`,
+		todayDate,
+		userID,
+		todayDate,
+	)
+	if err != nil {
+		return false, fmt.Errorf("mark daily digest sent: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("mark daily digest sent rows affected: %w", err)
+	}
+	return affected == 1, nil
 }
 
 func (s *SQLiteStore) ListDueReminders(ctx context.Context, nowRFC3339 string, limit int) ([]DueReminderRow, error) {

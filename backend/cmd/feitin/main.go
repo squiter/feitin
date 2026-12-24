@@ -22,6 +22,9 @@ import (
 	"github.com/squiter/feitin/backend/migrations"
 )
 
+// buildVersion is overridden at build time via -ldflags "-X main.buildVersion=vX.Y.Z".
+var buildVersion = "dev"
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "gen-vapid" {
 		pub, priv, err := pushout.GenerateVAPIDKeys()
@@ -116,6 +119,7 @@ func run(logger *slog.Logger) error {
 
 	limiter := components.NewRateLimiter(cfg.AuthRateLimit, cfg.AuthRateWindow, time.Now)
 	handler := httpin.NewServer(httpin.ServerOptions{
+		Version:      buildVersion,
 		PublicURL:    cfg.PublicURL,
 		SessionTTL:   cfg.SessionTTL,
 		WebDistDir:   cfg.WebDistDir,

@@ -20,10 +20,17 @@ type Reminder struct {
 	TaskID         string
 	UserID         string
 	RemindAt       time.Time
+	IsAuto         bool
 	MaybeSentAt    *time.Time
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	MaybeDeletedAt *time.Time
+}
+
+// PushPreferences holds per-user notification preferences (e.g. daily digest).
+type PushPreferences struct {
+	DailyDigestEnabled bool
+	DailyDigestTime    string // HH:MM (24h local time)
 }
 
 // DueReminder pairs an unsent, due Reminder with its parent Task title for push delivery.

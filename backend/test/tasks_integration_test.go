@@ -939,4 +939,57 @@ func TestAutoReminderCreatedWhenTaskHasDueTime(t *testing.T) {
 	if len(noTimeRems) != 0 {
 		t.Fatalf("expected 0 auto reminders for task without due_time, got %d", len(noTimeRems))
 	}
+
+	// 4. Rescheduling replaces the old auto reminder while preserving manual reminders.
+	manRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/tasks/"+created.ID+"/reminders", map[string]any{
+		"remind_at": "2027-06-15T14:00:00Z",
+	}, app.publicURL)
+	if manRes.StatusCode != http.StatusCreated {
+		t.Fatalf("create manual reminder status = %d, want 201", manRes.StatusCode)
+	}
+	_ = manRes.Body.Close()
+
+	reschedRes := app.doJSON(t, admin, http.MethodPatch, "/api/v1/tasks/"+created.ID, map[string]any{
+		"due_date": "2027-06-15",
+		"due_time": "16:00",
+	}, app.publicURL)
+	if reschedRes.StatusCode != http.StatusOK {
+		t.Fatalf("reschedule task status = %d, want 200", reschedRes.StatusCode)
+	}
+	_ = reschedRes.Body.Close()
+
+	remRes3 := app.doJSON(t, admin, http.MethodGet, "/api/v1/tasks/"+created.ID+"/reminders", nil, "")
+	rems3 := decodeBody[struct {
+		Reminders []struct {
+			RemindAt string `json:"remind_at"`
+		} `json:"reminders"`
+	}](t, remRes3).Reminders
+	if len(rems3) != 2 || rems3[0].RemindAt != "2027-06-15T14:00:00Z" || rems3[1].RemindAt != "2027-06-15T16:00:00Z" {
+		t.Fatalf("expected manual (14:00) + new auto (16:00) only, got %+v", rems3)
+	}
+
+	// 5. Daily digest preferences GET & PATCH.
+	prefGet := app.doJSON(t, admin, http.MethodGet, "/api/v1/push/preferences", nil, "")
+	prefs0 := decodeBody[struct {
+		DailyDigestEnabled bool   `json:"daily_digest_enabled"`
+		DailyDigestTime    string `json:"daily_digest_time"`
+	}](t, prefGet)
+	if prefs0.DailyDigestEnabled || prefs0.DailyDigestTime != "08:00" {
+		t.Fatalf("default push preferences = %+v, want disabled at 08:00", prefs0)
+	}
+
+	prefPatch := app.doJSON(t, admin, http.MethodPatch, "/api/v1/push/preferences", map[string]any{
+		"daily_digest_enabled": true,
+		"daily_digest_time":    "07:30",
+	}, app.publicURL)
+	if prefPatch.StatusCode != http.StatusOK {
+		t.Fatalf("patch push preferences status = %d, want 200", prefPatch.StatusCode)
+	}
+	prefs1 := decodeBody[struct {
+		DailyDigestEnabled bool   `json:"daily_digest_enabled"`
+		DailyDigestTime    string `json:"daily_digest_time"`
+	}](t, prefPatch)
+	if !prefs1.DailyDigestEnabled || prefs1.DailyDigestTime != "07:30" {
+		t.Fatalf("updated push preferences = %+v, want enabled at 07:30", prefs1)
+	}
 }

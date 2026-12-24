@@ -15,8 +15,9 @@ WORKDIR /src/backend
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 
+ARG FEITIN_VERSION=dev
 COPY backend/ ./
-RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/feitin ./cmd/feitin
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w -X main.buildVersion=${FEITIN_VERSION}" -o /out/feitin ./cmd/feitin
 
 FROM alpine:3.21
 

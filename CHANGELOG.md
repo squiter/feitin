@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-24
+
+### Added
+
+- **Admin server version check (`GET /api/v1/admin/version`):** injects `FEITIN_VERSION` at Docker build time and checks the latest GitHub release (cached 1h), showing a subtle update badge in Settings for admins.
+- **Opt-in Daily Digest Web Push (`0010_auto_reminders_and_digest.sql`):** toggle **Resumo diário** (enabled/disabled) + local time picker (`HH:MM`, default `08:00`) in **Settings → Notificações Web Push** (`GET/PATCH /api/v1/push/preferences`), dispatched once per local day with today's + overdue task count.
+- **Smart auto-reminder replacement (`reminders.is_auto`):** rescheduling or clearing a task's due date/time automatically replaces or removes its previous pending automatic reminder while preserving any extra manual reminders.
+- **Instant offline/slow-4G startup & 1-tap PWA update banner:** switched `sw.js` (`feitin-shell-v13`) to cache-first for hashed `/assets/*` bundles and stale-while-revalidate for the app shell, plus automatic `registration.update()` on foreground return and a non-intrusive **Nova versão disponível · Atualizar** banner when a new build activates.
+
 ## [0.4.1] - 2026-12-24
 
 ### Added

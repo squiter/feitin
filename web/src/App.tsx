@@ -109,6 +109,7 @@ export function App() {
   const [showCompleted, setShowCompleted] = useState(false);
   const [mobileListsOpen, setMobileListsOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
+  const [updateReady, setUpdateReady] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
   const [themePref, setThemePref] = useState<ThemePreference>(
@@ -127,6 +128,12 @@ export function App() {
   const [resetLinkModal, setResetLinkModal] = useState<{ email: string; token: string; expiresAt: string } | null>(null);
   const [adminUsers, setAdminUsers] = useState<User[]>([]);
   const [adminUsersBusy, setAdminUsersBusy] = useState(false);
+  const [versionInfo, setVersionInfo] = useState<{
+    current: string;
+    latest: string;
+    update_available: boolean;
+    release_url: string;
+  } | null>(null);
   const [apiTokens, setApiTokens] = useState<APITokenInfo[]>([]);
   const [newTokenName, setNewTokenName] = useState('');
   const [createdTokenModal, setCreatedTokenModal] = useState<{ name: string; rawToken: string } | null>(null);
@@ -136,6 +143,8 @@ export function App() {
   const [pushSubscribed, setPushSubscribed] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
+  const [dailyDigestEnabled, setDailyDigestEnabled] = useState(false);
+  const [dailyDigestTime, setDailyDigestTime] = useState('08:00');
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [importPreview, setImportPreview] = useState<ImportedTodoistProject[]>([]);
   const [importError, setImportError] = useState<string | null>(null);
@@ -273,6 +282,30 @@ export function App() {
     };
     window.addEventListener('beforeunload', onBeforeUnload);
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, []);
+
+  // Check for Service Worker updates whenever the PWA returns to foreground, and surface a
+  // non-intrusive "Nova versão disponível · Atualizar" banner when a new build takes control.
+  useEffect(() => {
+    if (!('serviceWorker' in navigator)) return;
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    const onControllerChange = () => {
+      if (hadController) {
+        setUpdateReady(true);
+      }
+      hadController = true;
+    };
+    const checkUpdate = () => {
+      if (document.visibilityState === 'visible') {
+        void navigator.serviceWorker.getRegistration().then((reg) => reg?.update()).catch(() => {});
+      }
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    document.addEventListener('visibilitychange', checkUpdate);
+    return () => {
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+      document.removeEventListener('visibilitychange', checkUpdate);
+    };
   }, []);
 
   // Global Cmd/Ctrl+K opens Instant Search; Esc closes modals and task detail drawer.
@@ -1042,6 +1075,13 @@ export function App() {
       .listAPITokens()
       .then((res) => setApiTokens(res.tokens))
       .catch(() => {});
+    void api
+      .getPushPreferences()
+      .then((prefs) => {
+        setDailyDigestEnabled(prefs.daily_digest_enabled);
+        setDailyDigestTime(prefs.daily_digest_time || '08:00');
+      })
+      .catch(() => {});
     if (user?.role === 'admin') {
       setAdminUsersBusy(true);
       void api
@@ -1049,6 +1089,10 @@ export function App() {
         .then((res) => setAdminUsers(res.users))
         .catch(() => {})
         .finally(() => setAdminUsersBusy(false));
+      void api
+        .getAdminVersion()
+        .then((v) => setVersionInfo(v))
+        .catch(() => {});
     }
     try {
       const [vapid, browserSub] = await Promise.all([api.getVAPIDPublicKey(), getActiveBrowserSubscription()]);
@@ -1090,6 +1134,26 @@ export function App() {
       setPushFeedback(err instanceof Error ? err.message : 'Erro ao desativar notificações.');
     } finally {
       setPushBusy(false);
+    }
+  }
+
+  async function handleSaveDailyDigest(enabled: boolean, time: string) {
+    setDailyDigestEnabled(enabled);
+    setDailyDigestTime(time);
+    try {
+      const saved = await api.updatePushPreferences({
+        daily_digest_enabled: enabled,
+        daily_digest_time: time,
+      });
+      setDailyDigestEnabled(saved.daily_digest_enabled);
+      setDailyDigestTime(saved.daily_digest_time);
+      setPushFeedback(
+        saved.daily_digest_enabled
+          ? `Resumo diário ativado para ${saved.daily_digest_time}.`
+          : 'Resumo diário desativado.',
+      );
+    } catch (err) {
+      setPushFeedback(err instanceof ApiError ? err.message : 'Falha ao salvar resumo diário.');
     }
   }
 
@@ -1654,6 +1718,21 @@ export function App() {
         </header>
 
         <div className="canvas-quick-add">
+          {updateReady && (
+            <div
+              className="sync-warning-banner"
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
+            >
+              <span>Nova versão do Feitin disponível.</span>
+              <button
+                type="button"
+                className="seg-btn active"
+                onClick={() => window.location.reload()}
+              >
+                Atualizar
+              </button>
+            </div>
+          )}
           {syncWarning && (
             <div className="error-banner" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 0 }}>
               <span>{syncWarning}</span>
@@ -2516,6 +2595,42 @@ export function App() {
                     </div>
                   </div>
                 )}
+                <div
+                  style={{
+                    marginTop: 12,
+                    paddingTop: 10,
+                    borderTop: '1px solid var(--border)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, color: 'var(--t1)', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={dailyDigestEnabled}
+                      onChange={(e) => void handleSaveDailyDigest(e.target.checked, dailyDigestTime)}
+                    />
+                    <span>Resumo diário (&ldquo;X tarefas para hoje&rdquo;)</span>
+                  </label>
+                  <input
+                    type="time"
+                    aria-label="Horário do resumo diário"
+                    value={dailyDigestTime}
+                    disabled={!dailyDigestEnabled}
+                    onChange={(e) => void handleSaveDailyDigest(dailyDigestEnabled, e.target.value)}
+                    style={{
+                      background: 'var(--bg-input)',
+                      border: '1px solid var(--border)',
+                      borderRadius: 8,
+                      padding: '4px 8px',
+                      color: 'var(--t1)',
+                      opacity: dailyDigestEnabled ? 1 : 0.5,
+                    }}
+                  />
+                </div>
                 {pushFeedback && <p className="auth-sub" style={{ marginTop: 8, marginBottom: 0, color: 'var(--cyan)' }}>{pushFeedback}</p>}
               </div>
 
@@ -2679,6 +2794,24 @@ export function App() {
                     Sair da conta ({user.email})
                   </button>
                 </div>
+                {user.role === 'admin' && versionInfo && (
+                  <p className="auth-sub" style={{ marginTop: 10, marginBottom: 0, fontSize: 12 }}>
+                    Servidor: <strong>{versionInfo.current}</strong>
+                    {versionInfo.update_available && versionInfo.latest && (
+                      <>
+                        {' · '}
+                        <a
+                          href={versionInfo.release_url || 'https://github.com/squiter/feitin/releases'}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ color: 'var(--gold)', fontWeight: 600 }}
+                        >
+                          Nova versão {versionInfo.latest} disponível →
+                        </a>
+                      </>
+                    )}
+                  </p>
+                )}
               </div>
 
               <div className="modal-actions">
