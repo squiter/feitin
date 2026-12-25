@@ -312,10 +312,19 @@ export function App() {
         void navigator.serviceWorker.getRegistration().then((reg) => reg?.update()).catch(() => {});
       }
     };
+    const onSWMessage = (event: MessageEvent) => {
+      const data = event.data as { type?: string; title?: string; body?: string } | null;
+      if (data?.type === 'feitin:push') {
+        const msg = data.body ? `🔔 ${data.title ?? 'Feitin'}: ${data.body}` : `🔔 ${data.title ?? 'Lembrete'}`;
+        showToast(msg);
+      }
+    };
     navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    navigator.serviceWorker.addEventListener('message', onSWMessage);
     document.addEventListener('visibilitychange', checkUpdate);
     return () => {
       navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+      navigator.serviceWorker.removeEventListener('message', onSWMessage);
       document.removeEventListener('visibilitychange', checkUpdate);
     };
   }, []);

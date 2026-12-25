@@ -156,17 +156,25 @@ func SendTestPush(ctx context.Context, actor models.User, deps ReminderDeps) (mo
 	}
 
 	for _, sub := range subs {
-		res, sendErr := deps.PushSender.Send(ctx, sub, payload)
-		if res.Expired {
-			_ = deps.Store.DeleteSubscriptionByID(ctx, sub.ID)
-			summary.PrunedEndpoints++
-			continue
-		}
-		if sendErr != nil {
-			summary.FailedDeliveries++
-			summary.LastError = sendErr.Error()
-			continue
-		}
+			res, sendErr := deps.PushSender.Send(ctx, sub, payload)
+			if sendErr != nil && !res.Expired {
+				// Retry once on transient push-service error (e.g. APNs/Mozilla 502/503 or brief timeout).
+				select {
+				case <-ctx.Done():
+				case <-time.After(1500 * time.Millisecond):
+					res, sendErr = deps.PushSender.Send(ctx, sub, payload)
+				}
+			}
+			if res.Expired {
+				_ = deps.Store.DeleteSubscriptionByID(ctx, sub.ID)
+				summary.PrunedEndpoints++
+				continue
+			}
+			if sendErr != nil {
+				summary.FailedDeliveries++
+				summary.LastError = sendErr.Error()
+				continue
+			}
 		summary.Sent++
 	}
 	return summary, nil

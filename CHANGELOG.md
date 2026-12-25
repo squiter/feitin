@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.3] - 2026-12-25
+
+### Added
+
+- **In-app foreground push toast:** when a Web Push reminder arrives while the PWA is open in the foreground (especially on iOS where system banners may be suppressed), `sw.js` relays the event to the open window and displays an immediate `🔔` in-app toast.
+- **Automatic iOS push endpoint renewal:** added `pushsubscriptionchange` listener in `sw.js` (`feitin-shell-v19`) to re-subscribe and re-register rotated endpoints automatically.
+
+### Improved
+
+- **Faster & more resilient reminder dispatch:** reduced backend reminder ticker from 30s to 15s and added a 1.5s retry on transient push-service errors (e.g. APNs/Mozilla 502/503 or brief timeout).
+
 ## [0.8.2] - 2026-12-25
 
 ### Added
