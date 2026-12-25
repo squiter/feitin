@@ -6,9 +6,11 @@ import {
   formatDueLabel,
   formatRecurrenceLabel,
   groupUpcomingTasks,
+  hasManualSort,
   mergePullIntoState,
   nextSaturdayISO,
   nextSortOrder,
+  sortTasks,
   splitTodayView,
 } from './views';
 import { buildCalendarDays } from '../components/DatePicker';
@@ -64,15 +66,34 @@ describe('date & label helpers', () => {
     expect(computeReorderedIds(['a', 'b'], 'b', 'a', 'before')).toEqual(['b', 'a']);
   });
 
-  it('respects manual sort_order for tasks on the same day and computes nextSortOrder', () => {
+  it('sorts automatically by scheduled date/time -> priority (P1..P4) -> created_at when sort_order is 0', () => {
     const tasks: Task[] = [
-      makeTask({ id: 'second', due_date: '2026-12-23', due_time: '09:00', sort_order: 2 }),
-      makeTask({ id: 'first', due_date: '2026-12-23', due_time: '18:00', sort_order: 0 }),
-      makeTask({ id: 'middle', due_date: '2026-12-23', sort_order: 1 }),
+      makeTask({ id: 'p4-later', due_date: '2026-12-25', priority: 4, sort_order: 0, created_at: '2026-12-20T10:00:00Z' }),
+      makeTask({ id: 'p3-today-b', due_date: '2026-12-23', priority: 3, sort_order: 0, created_at: '2026-12-20T12:00:00Z' }),
+      makeTask({ id: 'p1-today', due_date: '2026-12-23', priority: 1, sort_order: 0, created_at: '2026-12-20T15:00:00Z' }),
+      makeTask({ id: 'p3-today-a', due_date: '2026-12-23', priority: 3, sort_order: 0, created_at: '2026-12-20T09:00:00Z' }),
+      makeTask({ id: 'no-date-p1', priority: 1, sort_order: 0, created_at: '2026-12-20T08:00:00Z' }),
     ];
+    expect(hasManualSort(tasks)).toBe(false);
+    expect(sortTasks(tasks).map((t) => t.id)).toEqual([
+      'p1-today',
+      'p3-today-a',
+      'p3-today-b',
+      'p4-later',
+      'no-date-p1',
+    ]);
+  });
+
+  it('respects manual sort_order (> 0) for dragged tasks and detects hasManualSort', () => {
+    const tasks: Task[] = [
+      makeTask({ id: 'second', due_date: '2026-12-23', due_time: '09:00', priority: 1, sort_order: 30 }),
+      makeTask({ id: 'first', due_date: '2026-12-23', due_time: '18:00', priority: 4, sort_order: 10 }),
+      makeTask({ id: 'middle', due_date: '2026-12-23', priority: 2, sort_order: 20 }),
+    ];
+    expect(hasManualSort(tasks)).toBe(true);
     const todayRes = splitTodayView(tasks, '2026-12-23');
     expect(todayRes.todayTasks.map((t) => t.id)).toEqual(['first', 'middle', 'second']);
-    expect(nextSortOrder(tasks)).toBe(3);
+    expect(nextSortOrder(tasks)).toBe(31);
   });
 });
 

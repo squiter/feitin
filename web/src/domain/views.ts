@@ -96,13 +96,39 @@ export function activeTasks(tasks: Task[]): Task[] {
   return tasks.filter((t) => !t.deleted_at);
 }
 
+/**
+ * Returns true if any task in the list has an explicit manual drag-and-drop sort_order (> 0).
+ */
+export function hasManualSort(tasks: Task[]): boolean {
+  return tasks.some((t) => !t.deleted_at && !t.completed_at && t.sort_order > 0);
+}
+
+function compareAutoOrder(a: Task, b: Task): number {
+  const aDue = a.due_date ?? '9999-12-31';
+  const bDue = b.due_date ?? '9999-12-31';
+  if (aDue !== bDue) return aDue.localeCompare(bDue);
+  const aTime = a.due_time ?? '99:99';
+  const bTime = b.due_time ?? '99:99';
+  if (aTime !== bTime) return aTime.localeCompare(bTime);
+  const aPrio = a.priority ?? 4;
+  const bPrio = b.priority ?? 4;
+  if (aPrio !== bPrio) return aPrio - bPrio;
+  return a.created_at.localeCompare(b.created_at);
+}
+
+/**
+ * Sorts tasks: manually reordered tasks (sort_order > 0) come first in their chosen order;
+ * otherwise tasks are ordered automatically by scheduled date/time -> priority (P1..P4) -> created_at.
+ */
 export function sortTasks(tasks: Task[]): Task[] {
   return [...tasks].sort((a, b) => {
-    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
-    const aTime = a.due_time ?? '99:99';
-    const bTime = b.due_time ?? '99:99';
-    if (aTime !== bTime) return aTime.localeCompare(bTime);
-    return a.created_at.localeCompare(b.created_at);
+    const aManual = a.sort_order > 0;
+    const bManual = b.sort_order > 0;
+    if (aManual && bManual && a.sort_order !== b.sort_order) {
+      return a.sort_order - b.sort_order;
+    }
+    if (aManual !== bManual) return aManual ? -1 : 1;
+    return compareAutoOrder(a, b);
   });
 }
 
@@ -111,11 +137,13 @@ export function sortTasksByDateThenOrder(tasks: Task[]): Task[] {
     const aDue = a.due_date ?? '9999-12-31';
     const bDue = b.due_date ?? '9999-12-31';
     if (aDue !== bDue) return aDue.localeCompare(bDue);
-    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
-    const aTime = a.due_time ?? '99:99';
-    const bTime = b.due_time ?? '99:99';
-    if (aTime !== bTime) return aTime.localeCompare(bTime);
-    return a.created_at.localeCompare(b.created_at);
+    const aManual = a.sort_order > 0;
+    const bManual = b.sort_order > 0;
+    if (aManual && bManual && a.sort_order !== b.sort_order) {
+      return a.sort_order - b.sort_order;
+    }
+    if (aManual !== bManual) return aManual ? -1 : 1;
+    return compareAutoOrder(a, b);
   });
 }
 

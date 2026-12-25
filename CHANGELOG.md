@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-25
+
+### Added
+
+- **Native iOS App (`ios/FeitinApp` + `ios/FeitinCore`):** SwiftUI iOS 17+ app with full webapp parity, offline-first sync + SSE, native `UNUserNotificationCenter` local notifications (foreground banners + daily digest), 1Password AutoFill (`/.well-known/apple-app-site-association` via `FEITIN_APPLE_APP_ID`), AppIcon `1024x1024`, and `scripts/check-ios-harness.sh` + `.github/workflows/ios.yml`.
+- **Smart task sorting & reset:** default ordering by scheduled date → priority (`P1`–`P4`) → creation date, switching cleanly to manual drag-and-drop order with a one-click reset sorting link.
+- **Invite request flow (`0013_invite_requests.sql`):** public invite request submission from the login screen for future App Store onboarding.
+- **Feature parity matrix:** tracked in `docs/feature-matrix.md` and enforced by the harness.
+- Bumped Service Worker shell cache to `feitin-shell-v20`.
+
 ## [0.8.3] - 2026-12-25
 
 ### Added

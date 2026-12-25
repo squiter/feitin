@@ -30,6 +30,7 @@ import {
   formatDueLabel,
   formatRecurrenceLabel,
   groupUpcomingTasks,
+  hasManualSort,
   isDueToday,
   isOverdue,
   mergePullIntoState,
@@ -663,7 +664,8 @@ export function App() {
     const dueDate = parsed.dueDate ?? (activeView.kind === 'today' ? today : undefined);
     const taskId = newID();
     const nowISO = new Date().toISOString();
-    const order = nextSortOrder(stateRef.current.tasks);
+    // 0 = automatic ordering (due date/time -> priority -> created_at); drag-and-drop sets > 0.
+    const order = 0;
 
     const newTask: Task = {
       id: taskId,
@@ -965,7 +967,7 @@ export function App() {
       dragged.due_date !== targetTask.due_date;
 
     const orderMap = new Map<string, number>();
-    reorderedIds.forEach((id, index) => orderMap.set(id, index));
+    reorderedIds.forEach((id, index) => orderMap.set(id, (index + 1) * 10));
 
     const mutations: SyncMutation[] = [];
     for (const [id, order] of orderMap.entries()) {
@@ -1005,6 +1007,24 @@ export function App() {
         };
       }),
     }));
+  }
+
+  function handleResetSortOrder(tasksToReset: Task[]) {
+    const manual = tasksToReset.filter((t) => !t.deleted_at && !t.completed_at && t.sort_order > 0);
+    if (manual.length === 0) return;
+    const nowISO = new Date().toISOString();
+    const ids = new Set(manual.map((t) => t.id));
+    const mutations: SyncMutation[] = manual.map((t) => ({
+      mutation_id: newID(),
+      type: 'task.upsert',
+      entity_id: t.id,
+      sort_order: 0,
+    }));
+    enqueueMutations(mutations, (prev) => ({
+      ...prev,
+      tasks: prev.tasks.map((t) => (ids.has(t.id) ? { ...t, sort_order: 0, updated_at: nowISO } : t)),
+    }));
+    showToast('Ordenação restaurada (data → prioridade → criação)');
   }
 
   function handleDropTaskOnSection(draggedId: string, projectId: string, sectionId: string | undefined) {
@@ -2147,7 +2167,39 @@ export function App() {
           </form>
         </div>
 
-        <div className="canvas-scroll">
+          <div className="canvas-scroll">
+          {(() => {
+            const visibleOpenTasks =
+              activeView.kind === 'today'
+                ? [...todaySplit.overdue, ...todaySplit.todayTasks]
+                : activeView.kind === 'inbox'
+                  ? inboxTasks
+                  : activeView.kind === 'upcoming'
+                    ? upcomingGroups.flatMap((g) => g.tasks)
+                    : activeTasks(localState.tasks).filter(
+                        (t) => t.project_id === activeView.projectId && !t.completed_at,
+                      );
+            if (!hasManualSort(visibleOpenTasks)) return null;
+            return (
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+                <button
+                  type="button"
+                  onClick={() => handleResetSortOrder(visibleOpenTasks)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: '2px 4px',
+                    color: 'var(--t3)',
+                    fontSize: 12,
+                    textDecoration: 'underline',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Resetar ordenação
+                </button>
+              </div>
+            );
+          })()}
           {activeView.kind === 'today' && (
             <>
               {todaySplit.overdue.length > 0 && (
