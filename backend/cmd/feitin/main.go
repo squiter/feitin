@@ -132,6 +132,7 @@ func run(logger *slog.Logger) error {
 		PublicURL:     cfg.PublicURL,
 		SessionTTL:    cfg.SessionTTL,
 		WebDistDir:    cfg.WebDistDir,
+		AppleAppID:    cfg.AppleAppID,
 		AuthDeps:      authDeps,
 		TaskDeps:      taskDeps,
 		SyncDeps:      syncDeps,

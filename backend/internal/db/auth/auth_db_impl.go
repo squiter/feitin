@@ -672,6 +672,62 @@ func (s *SQLiteStore) DeletePasskey(ctx context.Context, userID string, passkeyI
 	return nil
 }
 
+func (s *SQLiteStore) CreateInviteRequest(ctx context.Context, row InviteRequestRow) error {
+	_, err := s.db.ExecContext(
+		ctx,
+		`INSERT INTO invite_requests (id, email, display_name, note, created_at)
+		 VALUES (?, ?, ?, ?, ?)`,
+		row.ID,
+		row.Email,
+		row.DisplayName,
+		row.Note,
+		row.CreatedAt,
+	)
+	if err != nil {
+		return fmt.Errorf("insert invite request: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) ListInviteRequests(ctx context.Context) ([]InviteRequestRow, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT id, email, display_name, note, created_at
+		 FROM invite_requests
+		 ORDER BY created_at DESC
+		 LIMIT 100`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list invite requests: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []InviteRequestRow
+	for rows.Next() {
+		var r InviteRequestRow
+		if err := rows.Scan(&r.ID, &r.Email, &r.DisplayName, &r.Note, &r.CreatedAt); err != nil {
+			return nil, fmt.Errorf("scan invite request: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) DeleteInviteRequest(ctx context.Context, id string) error {
+	res, err := s.db.ExecContext(ctx, `DELETE FROM invite_requests WHERE id = ?`, id)
+	if err != nil {
+		return fmt.Errorf("delete invite request: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete invite request rows affected: %w", err)
+	}
+	if affected == 0 {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "invite request not found")
+	}
+	return nil
+}
+
 func nullableString(maybe *string) sql.NullString {
 	if maybe == nil {
 		return sql.NullString{}

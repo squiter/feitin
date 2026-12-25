@@ -133,6 +133,15 @@ type Passkey struct {
 	MaybeLastUsedAt *string
 }
 
+// InviteRequest represents a public request for an invite submitted from the login screen.
+type InviteRequest struct {
+	ID          string
+	Email       string
+	DisplayName string
+	Note        string
+	CreatedAt   string
+}
+
 // RegistrationStatus describes whether initial admin bootstrap is still needed.
 type RegistrationStatus struct {
 	NeedsBootstrap   bool

@@ -1160,3 +1160,53 @@ func TestPasskeyBeginRegistrationAndDiscoverableLoginOptions(t *testing.T) {
 	}
 	_ = beginLogin.Body.Close()
 }
+
+func TestPublicInviteRequestAndAdminManagement(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	admin, member := setupTwoUsers(t, app)
+
+	// Unauthenticated user submits an invite request from the login screen.
+	anon := newBrowserClient(t)
+	reqRes := app.doJSON(t, anon, http.MethodPost, "/api/v1/auth/invite-requests", map[string]any{
+		"display_name": "New User",
+		"email":        "newuser@example.com",
+		"note":         "Downloaded from the App Store",
+	}, app.publicURL)
+	if reqRes.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /api/v1/auth/invite-requests status = %d, want 201", reqRes.StatusCode)
+	}
+	created := decodeBody[struct {
+		Request struct {
+			ID string `json:"id"`
+		} `json:"request"`
+	}](t, reqRes).Request
+
+	// Non-admin cannot list invite requests -> 403.
+	memberList := app.doJSON(t, member, http.MethodGet, "/api/v1/admin/invite-requests", nil, "")
+	if memberList.StatusCode != http.StatusForbidden {
+		t.Fatalf("member GET /api/v1/admin/invite-requests status = %d, want 403", memberList.StatusCode)
+	}
+	_ = memberList.Body.Close()
+
+	// Admin lists and dismisses the request.
+	adminList := app.doJSON(t, admin, http.MethodGet, "/api/v1/admin/invite-requests", nil, "")
+	if adminList.StatusCode != http.StatusOK {
+		t.Fatalf("admin GET /api/v1/admin/invite-requests status = %d, want 200", adminList.StatusCode)
+	}
+	listed := decodeBody[struct {
+		Requests []struct {
+			ID    string `json:"id"`
+			Email string `json:"email"`
+		} `json:"requests"`
+	}](t, adminList).Requests
+	if len(listed) != 1 || listed[0].Email != "newuser@example.com" {
+		t.Fatalf("unexpected invite requests: %+v", listed)
+	}
+
+	delRes := app.doJSON(t, admin, http.MethodDelete, "/api/v1/admin/invite-requests/"+created.ID, nil, app.publicURL)
+	if delRes.StatusCode != http.StatusNoContent {
+		t.Fatalf("admin DELETE invite request status = %d, want 204", delRes.StatusCode)
+	}
+	_ = delRes.Body.Close()
+}

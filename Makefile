@@ -4,7 +4,7 @@ GO ?= go
 NPM ?= npm
 GIT ?= git
 
-.PHONY: help dev dev-backend dev-web install-cli check-harness check-backend-fast check-backend check-web-fast check-web check-fast check-affected check clean
+.PHONY: help dev dev-backend dev-web install-cli check-harness check-ios-harness check-ios check-backend-fast check-backend check-web-fast check-web check-fast check-affected check clean
 
 DEV_AUTH_SECRET ?= local-dev-secret-do-not-use-in-production-0001
 
@@ -37,6 +37,12 @@ install-cli: ## Install feitin-cli (terminal CLI + stdio MCP server) into GOPATH
 
 check-harness: ## Verify harness docs, .gitignore hygiene, and Go layer boundaries.
 	@bash scripts/check-harness.sh
+
+check-ios-harness: ## Verify iOS harness invariants, layer boundaries, and privacy.
+	@bash scripts/check-ios-harness.sh
+
+check-ios: check-ios-harness ## Run iOS harness checks and FeitinCore Swift tests.
+	@cd ios/FeitinCore && swift test
 
 check-backend-fast: ## Run fast Go checks (vet + pure logic unit tests).
 	@if [ -f backend/go.mod ]; then \

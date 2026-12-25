@@ -31,6 +31,7 @@ type Config struct {
 	VAPIDSubject     string
 	VAPIDPublicKey   string
 	VAPIDPrivateKey  string
+	AppleAppID       string
 	RegistrationMode models.RegistrationMode
 	SessionTTL       time.Duration
 	InviteTTL        time.Duration
@@ -50,6 +51,7 @@ func LoadConfigFromEnv() (Config, error) {
 		VAPIDSubject:    strings.TrimSpace(os.Getenv("FEITIN_VAPID_SUBJECT")),
 		VAPIDPublicKey:  strings.TrimSpace(os.Getenv("FEITIN_VAPID_PUBLIC_KEY")),
 		VAPIDPrivateKey: strings.TrimSpace(os.Getenv("FEITIN_VAPID_PRIVATE_KEY")),
+		AppleAppID:      strings.TrimSpace(os.Getenv("FEITIN_APPLE_APP_ID")),
 		SessionTTL:      DefaultSessionTTL,
 		InviteTTL:      DefaultInviteTTL,
 		AuthRateLimit:  DefaultAuthRateLimit,

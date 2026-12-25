@@ -681,3 +681,50 @@ func TestLoginRateLimitingAndClosedRegistrationMode(t *testing.T) {
 	}
 	_ = afterWindow.Body.Close()
 }
+
+func TestAppleAppSiteAssociation(t *testing.T) {
+	t.Parallel()
+
+	// Unset: 404
+	appUnset := newTestApp(t, appOptions{})
+	client := appUnset.server.Client()
+	res, err := client.Get(appUnset.server.URL + "/.well-known/apple-app-site-association")
+	if err != nil {
+		t.Fatalf("GET AASA (unset): %v", err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("AASA unset status = %d, want 404", res.StatusCode)
+	}
+
+	// Set: 200 with webcredentials.apps
+	srv := httpin.NewServer(httpin.ServerOptions{
+		PublicURL:  "https://feitin.example.com",
+		AppleAppID: "TEAMID.com.example.feitin",
+	})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	res2, err := ts.Client().Get(ts.URL + "/.well-known/apple-app-site-association")
+	if err != nil {
+		t.Fatalf("GET AASA (set): %v", err)
+	}
+	defer res2.Body.Close()
+	if res2.StatusCode != http.StatusOK {
+		t.Fatalf("AASA set status = %d, want 200", res2.StatusCode)
+	}
+	if ct := res2.Header.Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Fatalf("AASA Content-Type = %q, want application/json", ct)
+	}
+	var body struct {
+		WebCredentials struct {
+			Apps []string `json:"apps"`
+		} `json:"webcredentials"`
+	}
+	if err := json.NewDecoder(res2.Body).Decode(&body); err != nil {
+		t.Fatalf("decode AASA: %v", err)
+	}
+	if len(body.WebCredentials.Apps) != 1 || body.WebCredentials.Apps[0] != "TEAMID.com.example.feitin" {
+		t.Fatalf("AASA apps = %#v, want [TEAMID.com.example.feitin]", body.WebCredentials.Apps)
+	}
+}

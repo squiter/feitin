@@ -68,8 +68,10 @@ Explicitly deferred until v0 is in daily use.
 | Recurrence end dates (`até 31/12` / `until dec 31`) | `deferred` | Requires adding `recurrence_until` column and stopping rule in backend recurrence engine |
 | Monthly ordinal recurrence (`toda primeira segunda do mês` / `última sexta` / `every last friday`) | `deferred` | Requires extending backend `RecurrenceRule` with ordinal weekday-of-month semantics |
 | File attachments (images/PDFs in comments stored on Docker volume) | `deferred` | Revisit after comments land in v1 |
-| Native iOS companion app (Swift) | `deferred` | Adds Widgets, Siri/Shortcuts, Share Sheet, geofencing, and offline local notifications on top of the same backend API |
+| Native iOS companion app (SwiftUI) | `in-progress` | `FeitinCore` Swift package (offline-first SQLite/JSON store, outbox sync, SSE) + SwiftUI app (`FeitinApp`) with 1Password AutoFill (`/.well-known/apple-app-site-association`) and local notifications |
 | Desktop wrapper (Tauri) with global Quick Add shortcut | `deferred` | Evaluate only if installed PWA feels insufficient on desktop |
+
+| 3-mode onboarding & monetization (Self-Hosted free / Offline one-time / Feitin Cloud subscription) | `planned` | Detailed in [docs/monetization-plan.md](monetization-plan.md) |
 
 ---
 

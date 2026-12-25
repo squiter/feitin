@@ -557,6 +557,69 @@ func TouchPasskeyCredential(ctx context.Context, passkeyID string, credentialJSO
 	return deps.Store.UpdatePasskeyCredential(ctx, passkeyID, credentialJSON, deps.now().Format(time.RFC3339))
 }
 
+// CreateInviteRequest validates and stores a public invite request submitted from the login screen.
+func CreateInviteRequest(ctx context.Context, rawEmail, rawName, rawNote string, deps AuthDeps) (models.InviteRequest, error) {
+	email, err := logic.NormalizeEmail(rawEmail)
+	if err != nil {
+		return models.InviteRequest{}, err
+	}
+	name, err := logic.ValidateDisplayName(rawName)
+	if err != nil {
+		return models.InviteRequest{}, err
+	}
+	note := strings.TrimSpace(rawNote)
+	if len(note) > 500 {
+		note = note[:500]
+	}
+	req := models.InviteRequest{
+		ID:          deps.newID(),
+		Email:       email,
+		DisplayName: name,
+		Note:        note,
+		CreatedAt:   deps.now().Format(time.RFC3339),
+	}
+	if err := deps.Store.CreateInviteRequest(ctx, authdb.InviteRequestRow{
+		ID:          req.ID,
+		Email:       req.Email,
+		DisplayName: req.DisplayName,
+		Note:        req.Note,
+		CreatedAt:   req.CreatedAt,
+	}); err != nil {
+		return models.InviteRequest{}, err
+	}
+	return req, nil
+}
+
+// ListInviteRequests returns pending invite requests for an authenticated admin.
+func ListInviteRequests(ctx context.Context, actor models.User, deps AuthDeps) ([]models.InviteRequest, error) {
+	if err := logic.CanManageUsers(actor); err != nil {
+		return nil, err
+	}
+	rows, err := deps.Store.ListInviteRequests(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.InviteRequest, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, models.InviteRequest{
+			ID:          r.ID,
+			Email:       r.Email,
+			DisplayName: r.DisplayName,
+			Note:        r.Note,
+			CreatedAt:   r.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+// DeleteInviteRequest dismisses an invite request for an authenticated admin.
+func DeleteInviteRequest(ctx context.Context, actor models.User, id string, deps AuthDeps) error {
+	if err := logic.CanManageUsers(actor); err != nil {
+		return err
+	}
+	return deps.Store.DeleteInviteRequest(ctx, strings.TrimSpace(id))
+}
+
 // CreateSessionForUser issues a new database-backed session for an already verified user (e.g. WebAuthn Passkey).
 func CreateSessionForUser(ctx context.Context, user models.User, deps AuthDeps) (models.AuthResult, error) {
 	rawToken, err := deps.newOpaqueToken()

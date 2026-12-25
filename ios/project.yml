@@ -1,0 +1,32 @@
+name: Feitin
+options:
+  bundleIdPrefix: com.example
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+
+packages:
+  FeitinCore:
+    path: FeitinCore
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    FEITIN_ASSOCIATED_DOMAIN: feitin.example.com
+
+targets:
+  FeitinApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: FeitinApp
+    dependencies:
+      - package: FeitinCore
+    entitlements:
+      path: FeitinApp/Feitin.entitlements
+    info:
+      path: FeitinApp/Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.feitin
+        CODE_SIGN_ENTITLEMENTS: FeitinApp/Feitin.entitlements

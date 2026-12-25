@@ -38,6 +38,7 @@ type ServerOptions struct {
 	PublicURL   string
 	SessionTTL  time.Duration
 	WebDistDir  string
+	AppleAppID  string
 	AuthDeps    controllers.AuthDeps
 	TaskDeps     controllers.TaskDeps
 	SyncDeps     controllers.SyncDeps
@@ -67,6 +68,18 @@ type contextKey string
 
 const userContextKey contextKey = "authenticated_user"
 
+func (s *Server) handleAppleAppSiteAssociation(w http.ResponseWriter, _ *http.Request) {
+	if s.opts.AppleAppID == "" {
+		http.NotFound(w, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"webcredentials": map[string]any{
+			"apps": []string{s.opts.AppleAppID},
+		},
+	})
+}
+
 // NewServer builds the HTTP handler tree with security headers and CSRF origin protection.
 func NewServer(opts ServerOptions) *Server {
 	if opts.Logger == nil {
@@ -78,12 +91,16 @@ func NewServer(opts ServerOptions) *Server {
 	}
 
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+	s.mux.HandleFunc("GET /.well-known/apple-app-site-association", s.handleAppleAppSiteAssociation)
 	s.mux.HandleFunc("GET /api/v1/auth/status", s.handleAuthStatus)
 	s.mux.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.handleLogout)
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.requireAuth(s.handleMe))
 	s.mux.HandleFunc("POST /api/v1/auth/invites", s.requireAuth(s.handleCreateInvite))
+	s.mux.HandleFunc("POST /api/v1/auth/invite-requests", s.handleCreateInviteRequest)
+	s.mux.HandleFunc("GET /api/v1/admin/invite-requests", s.requireAuth(s.handleAdminListInviteRequests))
+	s.mux.HandleFunc("DELETE /api/v1/admin/invite-requests/{id}", s.requireAuth(s.handleAdminDeleteInviteRequest))
 	s.mux.HandleFunc("POST /api/v1/auth/reset-password", s.handleResetPassword)
 	s.mux.HandleFunc("GET /api/v1/auth/tokens", s.requireAuth(s.handleListAPITokens))
 	s.mux.HandleFunc("POST /api/v1/auth/tokens", s.requireAuth(s.handleCreateAPIToken))
@@ -357,6 +374,73 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 		Scope:     string(created.Invite.Scope),
 		ExpiresAt: created.Invite.ExpiresAt.UTC().Format(time.RFC3339),
 	})
+}
+
+func (s *Server) handleCreateInviteRequest(w http.ResponseWriter, r *http.Request) {
+	if !s.allowRateLimit("invite-req:" + clientIP(r)) {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrRateLimited, "too many attempts, try again later"), s.opts.Logger)
+		return
+	}
+	var req struct {
+		Email       string `json:"email"`
+		DisplayName string `json:"display_name"`
+		Note        string `json:"note"`
+	}
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	created, err := controllers.CreateInviteRequest(r.Context(), req.Email, req.DisplayName, req.Note, s.opts.AuthDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"request": map[string]string{
+			"id":           created.ID,
+			"email":        created.Email,
+			"display_name": created.DisplayName,
+			"note":         created.Note,
+			"created_at":   created.CreatedAt,
+		},
+	})
+}
+
+func (s *Server) handleAdminListInviteRequests(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	reqs, err := controllers.ListInviteRequests(r.Context(), actor, s.opts.AuthDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	out := make([]map[string]string, 0, len(reqs))
+	for _, item := range reqs {
+		out = append(out, map[string]string{
+			"id":           item.ID,
+			"email":        item.Email,
+			"display_name": item.DisplayName,
+			"note":         item.Note,
+			"created_at":   item.CreatedAt,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"requests": out})
+}
+
+func (s *Server) handleAdminDeleteInviteRequest(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	if err := controllers.DeleteInviteRequest(r.Context(), actor, r.PathValue("id"), s.opts.AuthDeps); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {

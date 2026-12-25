@@ -12,9 +12,11 @@ Feitin is an open-source, lightweight alternative to subscription to-do apps. It
 ### Desktop — Ametista (Light) · Shared lists & collapsible sections
 ![Feitin Desktop Light — Ametista](docs/screenshots/desktop-light.png)
 
-### Mobile / iOS PWA
+### Mobile — Native iOS App (SwiftUI) & PWA
 <p align="center">
-  <img src="docs/screenshots/mobile-pwa.png" alt="Feitin Mobile PWA" width="320" />
+  <img src="docs/screenshots/ios-native.png" alt="Feitin Native iOS App" width="280" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="docs/screenshots/mobile-pwa.png" alt="Feitin Mobile PWA" width="280" />
 </p>
 
 ## AI-Generated Project Disclosure

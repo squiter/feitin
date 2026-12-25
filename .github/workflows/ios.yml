@@ -1,0 +1,27 @@
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - 'scripts/check-ios-harness.sh'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths:
+      - 'ios/**'
+      - 'scripts/check-ios-harness.sh'
+      - '.github/workflows/ios.yml'
+
+jobs:
+  ios-core:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check iOS harness
+        run: bash scripts/check-ios-harness.sh
+
+      - name: Run FeitinCore tests
+        working-directory: ios/FeitinCore
+        run: swift test
