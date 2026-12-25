@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.8.2] - 2026-12-25
+
+### Added
+
+- **Compact natural-language Quick Add shorthands (PT-BR + EN):** `hj` (today), `amn`/`tmr`/`tmrw` (tomorrow), `dda`/`dep amn` (+2 days), `fds`/`wknd` (weekend), `prox sem`/`sem q vem`/`nxt wk`, `prox mes`/`mes q vem`/`nxt mo`, `fim do mes`/`eom`, `+Nd`/`+Ns`/`+Nw`/`+Nm`, `td`/`evd` (every day), and `du` (workdays Mon–Fri).
+- **First-session Web Push opt-in banner:** prompts users once per session when Web Push is supported and not yet enabled (`Ativar agora` / `Agora não`).
+
+### Changed
+
+- Removed the redundant theme switcher pill from the page header (theme selection stays centralized in Settings → Geral).
+- Bumped Service Worker shell cache to `feitin-shell-v18`.
+
 ## [0.8.1] - 2026-12-24
 
 ### Changed

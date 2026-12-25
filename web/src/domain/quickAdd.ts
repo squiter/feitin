@@ -311,7 +311,17 @@ function extractSingleDate(working: string, today: string, now: Date): { dueDate
     }
   }
 
-  // 5. Relative intervals: "em 3 dias", "daqui a 2 semanas", "in 2 weeks", "in 1 month"
+  // 5a. Compact relative offsets: "+3d", "+2s" / "+2w", "+1m" (leading '+' prevents false positives like "3d")
+  const plusOffset = working.match(/(?:^|\s)\+(\d{1,3})([dswm])(?=$|[\s,;.])/i);
+  if (plusOffset) {
+    const count = Number(plusOffset[1]);
+    const u = plusOffset[2].toLowerCase();
+    if (u === 'd') return { dueDate: addDaysISO(today, count), rest: working.replace(plusOffset[0], ' ') };
+    if (u === 's' || u === 'w') return { dueDate: addDaysISO(today, count * 7), rest: working.replace(plusOffset[0], ' ') };
+    if (u === 'm') return { dueDate: addMonthsClampedISO(today, count), rest: working.replace(plusOffset[0], ' ') };
+  }
+
+  // 5b. Relative intervals: "em 3 dias", "daqui a 2 semanas", "in 2 weeks", "in 1 month"
   const inInterval = working.match(
     /(?:^|\s)(?:em|daqui\s+a|in)\s+(\d{1,3})\s+(dias?|days?|semanas?|sem|weeks?|wks?|m[eê]s|meses|months?|mos?)(?=$|[\s,;.])/i,
   );
@@ -323,27 +333,33 @@ function extractSingleDate(working: string, today: string, now: Date): { dueDate
     if (unit === 'month') return { dueDate: addMonthsClampedISO(today, count), rest: working.replace(inInterval[0], ' ') };
   }
 
-  // 6. Compound relative phrases (PT-BR + EN)
-  const afterTomorrow = working.match(/(?:^|\s)depois\s+de\s+amanh[aã](?=$|[\s,;.])/i);
+  // 6. Compound relative phrases & shorthands (PT-BR + EN)
+  const afterTomorrow = working.match(/(?:^|\s)(?:depois\s+de\s+amanh[aã]|dep\s+amn|dda)(?=$|[\s,;.])/i);
   if (afterTomorrow) return { dueDate: addDaysISO(today, 2), rest: working.replace(afterTomorrow[0], ' ') };
 
-  const endOfMonth = working.match(/(?:^|\s)(?:final\s+do\s+m[eê]s|[uú]ltimo\s+dia\s+do\s+m[eê]s|end\s+of\s+month)(?=$|[\s,;.])/i);
+  const endOfMonth = working.match(
+    /(?:^|\s)(?:final\s+do\s+m[eê]s|fim\s+do\s+m[eê]s|[uú]ltimo\s+dia\s+do\s+m[eê]s|end\s+of\s+month|eom)(?=$|[\s,;.])/i,
+  );
   if (endOfMonth) return { dueDate: endOfMonthISO(today), rest: working.replace(endOfMonth[0], ' ') };
 
-  const nextWeek = working.match(/(?:^|\s)(?:pr[oó]xima\s+semana|semana\s+que\s+vem|next\s+week)(?=$|[\s,;.])/i);
+  const nextWeek = working.match(
+    /(?:^|\s)(?:pr[oó]xima\s+semana|prox\s+sem|semana\s+que\s+vem|sem\s+q\s+vem|next\s+week|nxt\s+wk)(?=$|[\s,;.])/i,
+  );
   if (nextWeek) return { dueDate: nextWeekdayISO(today, 1), rest: working.replace(nextWeek[0], ' ') };
 
-  const nextMonth = working.match(/(?:^|\s)(?:pr[oó]ximo\s+m[eê]s|m[eê]s\s+que\s+vem|next\s+month)(?=$|[\s,;.])/i);
+  const nextMonth = working.match(
+    /(?:^|\s)(?:pr[oó]ximo\s+m[eê]s|prox\s+m[eê]s|m[eê]s\s+que\s+vem|m[eê]s\s+q\s+vem|next\s+month|nxt\s+mo)(?=$|[\s,;.])/i,
+  );
   if (nextMonth) return { dueDate: startOfNextMonthISO(today), rest: working.replace(nextMonth[0], ' ') };
 
-  const weekend = working.match(/(?:^|\s)(?:fim\s+de\s+semana|weekend)(?=$|[\s,;.])/i);
+  const weekend = working.match(/(?:^|\s)(?:fim\s+de\s+semana|fds|weekend|wknd)(?=$|[\s,;.])/i);
   if (weekend) return { dueDate: nextWeekdayISO(today, 6), rest: working.replace(weekend[0], ' ') };
 
-  // 7. Tomorrow / Today (PT-BR + EN)
-  const tomorrow = working.match(/(?:^|\s)(?:amanh[aã]|tomorrow|tom)(?=$|[\s,;.])/i);
+  // 7. Tomorrow / Today (PT-BR + EN + shorthands)
+  const tomorrow = working.match(/(?:^|\s)(?:amanh[aã]|amn|tomorrow|tmrw|tmr|tom)(?=$|[\s,;.])/i);
   if (tomorrow) return { dueDate: addDaysISO(today, 1), rest: working.replace(tomorrow[0], ' ') };
 
-  const todayRe = working.match(/(?:^|\s)(?:hoje|today|tod)(?=$|[\s,;.])/i);
+  const todayRe = working.match(/(?:^|\s)(?:hoje|hj|today|tod)(?=$|[\s,;.])/i);
   if (todayRe) return { dueDate: today, rest: working.replace(todayRe[0], ' ') };
 
   // 8. Weekday with optional "próxima / esta / next / this"
@@ -660,10 +676,19 @@ export function parseQuickAdd(
       }
     }
 
-    // 2h. Simple periodic phrases (PT-BR + EN)
+    // 2h. Simple periodic phrases & shorthands (PT-BR + EN: "td", "evd", "du")
+    if (!recurrence) {
+      const duMatch = working.match(/(?:^|\s)du(?=$|[\s,;.])/i);
+      if (duMatch) {
+        recurrence = { mode: 'fixed', unit: 'week', interval: 1, weekdays: [1, 2, 3, 4, 5] };
+        dueDate = startingDate ?? nextOfWeekdaysISO(today, [1, 2, 3, 4, 5]);
+        working = working.replace(duMatch[0], ' ');
+      }
+    }
+
     if (!recurrence) {
       const simpleRec: Array<{ re: RegExp; unit: RecurrenceUnit }> = [
-        { re: /(?:^|\s)(?:todo!?\s+dia|todos\s+os\s+dias|diariamente|(?:every!?|ev!?)\s+day|daily)(?=$|[\s,;.])/i, unit: 'day' },
+        { re: /(?:^|\s)(?:td|evd|todo!?\s+dia|todos\s+os\s+dias|diariamente|(?:every!?|ev!?)\s+day|daily)(?=$|[\s,;.])/i, unit: 'day' },
         { re: /(?:^|\s)(?:toda!?\s+semana|semanalmente|(?:every!?|ev!?)\s+week|weekly)(?=$|[\s,;.])/i, unit: 'week' },
         { re: /(?:^|\s)(?:todo!?\s+m[eê]s|mensalmente|(?:every!?|ev!?)\s+month|monthly)(?=$|[\s,;.])/i, unit: 'month' },
         { re: /(?:^|\s)(?:todo!?\s+ano|anualmente|(?:every!?|ev!?)\s+year|yearly|annually)(?=$|[\s,;.])/i, unit: 'year' },

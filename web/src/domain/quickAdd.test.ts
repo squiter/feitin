@@ -261,4 +261,50 @@ describe('parseQuickAdd (PT-BR & EN)', () => {
     expect(r4.dueDate).toBe('2027-10-08');
     expect(r4.dueTime).toBe('18:00');
   });
+
+  it('supports compact natural-language shorthands (hj, amn, dda, fds, eom, +Nd/+Ns/+Nm, td, du) without false positives', () => {
+    expect(parseQuickAdd('Ligar banco hj 15h', projects, fixedNow, [])).toMatchObject({
+      title: 'Ligar banco',
+      dueDate: '2026-12-23',
+      dueTime: '15:00',
+    });
+    expect(parseQuickAdd('Pagar boleto amn', projects, fixedNow, [])).toMatchObject({
+      title: 'Pagar boleto',
+      dueDate: '2026-12-24',
+    });
+    expect(parseQuickAdd('Revisar PR dda', projects, fixedNow, [])).toMatchObject({
+      title: 'Revisar PR',
+      dueDate: '2026-12-25',
+    });
+    expect(parseQuickAdd('Lavar carro fds', projects, fixedNow, [])).toMatchObject({
+      title: 'Lavar carro',
+      dueDate: '2026-12-26',
+    });
+    expect(parseQuickAdd('Fechar contas eom', projects, fixedNow, [])).toMatchObject({
+      title: 'Fechar contas',
+      dueDate: '2026-12-31',
+    });
+    expect(parseQuickAdd('Follow-up +3d', projects, fixedNow, [])).toMatchObject({
+      title: 'Follow-up',
+      dueDate: '2026-12-26',
+    });
+    expect(parseQuickAdd('Revisao +2s', projects, fixedNow, [])).toMatchObject({
+      title: 'Revisao',
+      dueDate: '2027-01-06',
+    });
+    expect(parseQuickAdd('Tomar vitamina td 08h', projects, fixedNow, [])).toMatchObject({
+      title: 'Tomar vitamina',
+      dueTime: '08:00',
+      recurrence: { mode: 'fixed', unit: 'day', interval: 1 },
+    });
+    expect(parseQuickAdd('Checar emails du 09h', projects, fixedNow, [])).toMatchObject({
+      title: 'Checar emails',
+      dueTime: '09:00',
+      recurrence: { mode: 'fixed', unit: 'week', interval: 1, weekdays: [1, 2, 3, 4, 5] },
+    });
+    // Negative case: "3d" without '+' must NOT be parsed as a date.
+    const neg = parseQuickAdd('Comprar impressora 3d', projects, fixedNow, []);
+    expect(neg.dueDate).toBeUndefined();
+    expect(neg.title).toBe('Comprar impressora 3d');
+  });
 });
