@@ -31,7 +31,7 @@ struct TaskListView: View {
             switch filter {
             case .inbox:
                 if let inboxID = viewModel.inboxProject?.id {
-                    return task.projectId == inboxID
+                    return task.projectID == inboxID
                 }
                 return true
             case .today:
@@ -138,15 +138,12 @@ struct TaskListView: View {
             if !quickAddText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        if let priority = parsedPreview.priority {
-                            chip("P\(priority)", color: FeitinTheme.priorityColor(priority))
+                        if parsedPreview.priority < 4 {
+                            chip("P\(parsedPreview.priority)", color: FeitinTheme.priorityColor(parsedPreview.priority))
                         }
                         if let due = parsedPreview.dueDate {
                             let label = parsedPreview.dueTime.map { "\(due) \($0)" } ?? due
                             chip(label, color: FeitinTheme.cyan)
-                        }
-                        if let deadline = parsedPreview.deadlineDate {
-                            chip("🎯 \(deadline)", color: FeitinTheme.coral)
                         }
                         ForEach(parsedPreview.labels, id: \.self) { label in
                             chip("@\(label)", color: FeitinTheme.lavender)

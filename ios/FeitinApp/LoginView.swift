@@ -92,9 +92,9 @@ struct LoginView: View {
                     .disabled(isSubmitting || serverURL.isEmpty || email.isEmpty || password.isEmpty)
 
                     Button {
-                        startPasskeySignIn()
+                        Task { await submitPasskeyLogin() }
                     } label: {
-                        Label("Sign in with Passkey", systemImage: "person.badge.key.fill")
+                        Label("Entrar com Passkey", systemImage: "person.badge.key.fill")
                             .font(.subheadline.weight(.semibold))
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
@@ -102,6 +102,7 @@ struct LoginView: View {
                             .foregroundStyle(FeitinTheme.lavender)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
+                    .disabled(isSubmitting || serverURL.isEmpty)
 
                     VStack(alignment: .leading, spacing: 6) {
                         Label("1Password & iOS AutoFill", systemImage: "key.fill")
@@ -135,15 +136,15 @@ struct LoginView: View {
         }
     }
 
-    private func startPasskeySignIn() {
-        let host = URL(string: serverURL)?.host ?? serverURL
-        guard !host.isEmpty else {
-            errorMessage = "Enter your Server URL first so Passkey knows which relying party to query."
-            return
+    private func submitPasskeyLogin() async {
+        isSubmitting = true
+        errorMessage = nil
+        defer { isSubmitting = false }
+
+        do {
+            try await viewModel.loginWithPasskey(serverURL: serverURL)
+        } catch {
+            errorMessage = error.localizedDescription
         }
-        // Hook for ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: host)
-        // Requires Associated Domains (webcredentials:<host>) and backend WebAuthn challenge endpoint.
-        _ = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: host)
-        errorMessage = "Passkey sign-in requires Associated Domains (webcredentials:\(host)) configured on your server."
     }
 }

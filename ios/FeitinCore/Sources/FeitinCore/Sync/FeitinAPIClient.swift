@@ -15,21 +15,13 @@ public struct AuthStatus: Codable, Sendable, Equatable {
     }
 }
 
-public struct APITokenInfo: Codable, Sendable, Equatable, Identifiable {
-    public let id: String
-    public let name: String
-    public let createdAt: String
+public struct PasskeyBeginResponse: Sendable, Equatable {
+    public let challengeID: String
+    public let optionsJSON: Data
 
-    enum CodingKeys: String, CodingKey {
-        case id
-        case name
-        case createdAt = "created_at"
-    }
-
-    public init(id: String, name: String, createdAt: String) {
-        self.id = id
-        self.name = name
-        self.createdAt = createdAt
+    public init(challengeID: String, optionsJSON: Data) {
+        self.challengeID = challengeID
+        self.optionsJSON = optionsJSON
     }
 }
 
@@ -106,12 +98,27 @@ public protocol FeitinAPI: Sendable {
     func login(email: String, password: String) async throws -> User
     func register(email: String, displayName: String, password: String, inviteToken: String?) async throws -> User
     func me() async throws -> User
+    func listAPITokens() async throws -> [APITokenInfo]
     func createAPIToken(name: String) async throws -> CreatedAPIToken
+    func revokeAPIToken(id: String) async throws
+    func listPasskeys() async throws -> [PasskeyInfo]
+    func deletePasskey(id: String) async throws
+    func beginPasskeyLogin() async throws -> PasskeyBeginResponse
+    func finishPasskeyLogin(challengeID: String, credentialJSON: Data) async throws -> User
+    func createInvite(scope: String) async throws -> InviteResponse
+    func listAdminUsers() async throws -> [User]
+    func deleteAdminUser(id: String) async throws
+    func createPasswordReset(userID: String) async throws -> PasswordResetResponse
+    func listAdminBackups() async throws -> [BackupFileInfo]
+    func createAdminBackup() async throws -> BackupFileInfo
+    func getAdminVersion() async throws -> AdminVersionInfo
     func syncPull(since cursor: Int64) async throws -> SyncPullResponse
     func syncPush(mutations: [SyncMutation]) async throws -> SyncPushResponse
     func getPushPreferences() async throws -> PushPreferences
     func updatePushPreferences(enabled: Bool, time: String) async throws -> PushPreferences
     func exportAccountJSON() async throws -> Data
+    func importAccountJSON(data: Data) async throws
+    func clearAccountData() async throws
 }
 
 private struct AuthUserResponse: Decodable {
@@ -122,6 +129,8 @@ private struct APIErrorWire: Decodable {
     let error: String?
     let message: String?
 }
+
+public typealias FeitinAPIClient = URLSessionFeitinAPI
 
 public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
     private let baseURL: URL
@@ -209,6 +218,110 @@ public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
         )
     }
 
+    public func listAPITokens() async throws -> [APITokenInfo] {
+        struct TokensResponse: Decodable {
+            let tokens: [APITokenInfo]
+        }
+        let response: TokensResponse = try await request(path: "/api/v1/auth/tokens", method: "GET")
+        return response.tokens
+    }
+
+    public func revokeAPIToken(id: String) async throws {
+        let encodedID = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        _ = try await performRaw(path: "/api/v1/auth/tokens/\(encodedID)", method: "DELETE", bodyData: nil)
+    }
+
+    public func listPasskeys() async throws -> [PasskeyInfo] {
+        struct PasskeysResponse: Decodable {
+            let passkeys: [PasskeyInfo]
+        }
+        let response: PasskeysResponse = try await request(path: "/api/v1/auth/passkeys", method: "GET")
+        return response.passkeys
+    }
+
+    public func deletePasskey(id: String) async throws {
+        let encodedID = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        _ = try await performRaw(path: "/api/v1/auth/passkeys/\(encodedID)", method: "DELETE", bodyData: nil)
+    }
+
+    public func beginPasskeyLogin() async throws -> PasskeyBeginResponse {
+        let (data, _) = try await performRaw(path: "/api/v1/auth/passkeys/login/begin", method: "POST", bodyData: nil)
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let challengeID = json["challenge_id"] as? String,
+              let options = json["options"] else {
+            throw FeitinAPIError.decodingError("Invalid passkey begin response")
+        }
+        let optionsData = try JSONSerialization.data(withJSONObject: options)
+        return PasskeyBeginResponse(challengeID: challengeID, optionsJSON: optionsData)
+    }
+
+    public func finishPasskeyLogin(challengeID: String, credentialJSON: Data) async throws -> User {
+        let credentialObj = try JSONSerialization.jsonObject(with: credentialJSON)
+        let payload: [String: Any] = [
+            "challenge_id": challengeID,
+            "credential": credentialObj
+        ]
+        let bodyData = try JSONSerialization.data(withJSONObject: payload)
+        let (data, _) = try await performRaw(path: "/api/v1/auth/passkeys/login/finish", method: "POST", bodyData: bodyData)
+        do {
+            return try JSONDecoder().decode(AuthUserResponse.self, from: data).user
+        } catch {
+            throw FeitinAPIError.decodingError(error.localizedDescription)
+        }
+    }
+
+    public func createInvite(scope: String) async throws -> InviteResponse {
+        struct InviteBody: Encodable {
+            let scope: String
+        }
+        return try await request(
+            path: "/api/v1/auth/invites",
+            method: "POST",
+            body: InviteBody(scope: scope)
+        )
+    }
+
+    public func listAdminUsers() async throws -> [User] {
+        struct UsersResponse: Decodable {
+            let users: [User]
+        }
+        let response: UsersResponse = try await request(path: "/api/v1/admin/users", method: "GET")
+        return response.users
+    }
+
+    public func deleteAdminUser(id: String) async throws {
+        let encodedID = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        _ = try await performRaw(path: "/api/v1/admin/users/\(encodedID)", method: "DELETE", bodyData: nil)
+    }
+
+    public func createPasswordReset(userID: String) async throws -> PasswordResetResponse {
+        let encodedID = userID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? userID
+        return try await request(
+            path: "/api/v1/admin/users/\(encodedID)/reset-password",
+            method: "POST"
+        )
+    }
+
+    public func listAdminBackups() async throws -> [BackupFileInfo] {
+        struct BackupsResponse: Decodable {
+            let backups: [BackupFileInfo]
+        }
+        let response: BackupsResponse = try await request(path: "/api/v1/admin/backups", method: "GET")
+        return response.backups
+    }
+
+    public func createAdminBackup() async throws -> BackupFileInfo {
+        struct BackupResponse: Decodable {
+            let backup: BackupFileInfo
+        }
+        let response: BackupResponse = try await request(path: "/api/v1/admin/backups", method: "POST")
+        return response.backup
+    }
+
+    public func getAdminVersion() async throws -> AdminVersionInfo {
+        try await request(path: "/api/v1/admin/version", method: "GET")
+    }
+
     public func syncPull(since cursor: Int64) async throws -> SyncPullResponse {
         try await request(path: "/api/v1/sync/pull?since=\(cursor)", method: "GET")
     }
@@ -239,6 +352,14 @@ public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
     public func exportAccountJSON() async throws -> Data {
         let (data, _) = try await performRaw(path: "/api/v1/account/export", method: "GET", bodyData: nil)
         return data
+    }
+
+    public func importAccountJSON(data: Data) async throws {
+        _ = try await performRaw(path: "/api/v1/account/import", method: "POST", bodyData: data)
+    }
+
+    public func clearAccountData() async throws {
+        _ = try await performRaw(path: "/api/v1/account/clear-data", method: "POST", bodyData: nil)
     }
 
     private func request<Response: Decodable>(

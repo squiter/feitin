@@ -1,5 +1,7 @@
 import Foundation
 
+public typealias QuickAddResult = ParsedQuickAdd
+
 public struct ParsedQuickAdd: Sendable, Equatable {
     public var title: String
     public var projectID: String?

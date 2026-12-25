@@ -60,6 +60,34 @@ private actor MockFeitinAPI: FeitinAPI {
     func exportAccountJSON() async throws -> Data {
         Data("{}".utf8)
     }
+
+    func listAPITokens() async throws -> [APITokenInfo] { [] }
+    func revokeAPIToken(id: String) async throws {}
+    func listPasskeys() async throws -> [PasskeyInfo] { [] }
+    func deletePasskey(id: String) async throws {}
+    func beginPasskeyLogin() async throws -> PasskeyBeginResponse {
+        PasskeyBeginResponse(challengeID: "c1", optionsJSON: Data("{}".utf8))
+    }
+    func finishPasskeyLogin(challengeID: String, credentialJSON: Data) async throws -> User {
+        User(id: "u1", email: "user@example.com", displayName: "User", role: .admin, createdAt: "2026-01-01T00:00:00Z")
+    }
+    func createInvite(scope: String) async throws -> InviteResponse {
+        InviteResponse(id: "inv1", token: "tok1", scope: scope, expiresAt: "2026-01-02T00:00:00Z")
+    }
+    func listAdminUsers() async throws -> [User] { [] }
+    func deleteAdminUser(id: String) async throws {}
+    func createPasswordReset(userID: String) async throws -> PasswordResetResponse {
+        PasswordResetResponse(id: "rst1", token: "tok1", expiresAt: "2026-01-02T00:00:00Z")
+    }
+    func listAdminBackups() async throws -> [BackupFileInfo] { [] }
+    func createAdminBackup() async throws -> BackupFileInfo {
+        BackupFileInfo(filename: "feitin-backup.db", sizeBytes: 1024, createdAt: "2026-01-01T00:00:00Z")
+    }
+    func getAdminVersion() async throws -> AdminVersionInfo {
+        AdminVersionInfo(current: "1.0.0", latest: "1.0.0", updateAvailable: false, releaseURL: "https://example.com")
+    }
+    func importAccountJSON(data: Data) async throws {}
+    func clearAccountData() async throws {}
 }
 
 @Suite("SyncEngineTests")
@@ -166,5 +194,13 @@ struct SyncEngineTests {
 
         let pulledCursors = await api.pulledCursors
         #expect(pulledCursors == [10, 0])
+    }
+
+    @Test("parseSSECursor parses JSON and plain integer SSE data lines")
+    func parseSSECursorLine() {
+        #expect(SSEClient.parseSSECursor(from: #"data: {"cursor":42}"#) == 42)
+        #expect(SSEClient.parseSSECursor(from: "data: 128") == 128)
+        #expect(SSEClient.parseSSECursor(from: "data:   ") == nil)
+        #expect(SSEClient.parseSSECursor(from: "data: invalid") == nil)
     }
 }

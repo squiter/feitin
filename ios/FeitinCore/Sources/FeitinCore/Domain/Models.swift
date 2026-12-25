@@ -109,6 +109,9 @@ public struct Project: Sendable, Codable, Equatable, Identifiable {
     }
 }
 
+/// Alias avoiding collision with `SwiftUI.Section` in SwiftUI views.
+public typealias FeitinSection = Section
+
 public struct Section: Sendable, Codable, Equatable, Identifiable {
     public var id: String
     public var projectID: String
@@ -428,5 +431,124 @@ public struct LocalState: Sendable, Codable, Equatable {
         self.sections = sections
         self.tasks = tasks
         self.outbox = outbox
+    }
+}
+
+public struct APITokenInfo: Sendable, Codable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case createdAt = "created_at"
+    }
+
+    public init(id: String, name: String, createdAt: String) {
+        self.id = id
+        self.name = name
+        self.createdAt = createdAt
+    }
+}
+
+public struct PasskeyInfo: Sendable, Codable, Equatable, Identifiable {
+    public let id: String
+    public let name: String
+    public let createdAt: String
+    public let lastUsedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case name
+        case createdAt = "created_at"
+        case lastUsedAt = "last_used_at"
+    }
+
+    public init(id: String, name: String, createdAt: String, lastUsedAt: String? = nil) {
+        self.id = id
+        self.name = name
+        self.createdAt = createdAt
+        self.lastUsedAt = lastUsedAt
+    }
+}
+
+public struct BackupFileInfo: Sendable, Codable, Equatable, Identifiable {
+    public var id: String { filename }
+    public let filename: String
+    public let sizeBytes: Int64
+    public let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case filename
+        case sizeBytes = "size_bytes"
+        case createdAt = "created_at"
+    }
+
+    public init(filename: String, sizeBytes: Int64, createdAt: String) {
+        self.filename = filename
+        self.sizeBytes = sizeBytes
+        self.createdAt = createdAt
+    }
+}
+
+public struct InviteResponse: Sendable, Codable, Equatable, Identifiable {
+    public let id: String
+    public let token: String
+    public let scope: String
+    public let expiresAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case token
+        case scope
+        case expiresAt = "expires_at"
+    }
+
+    public init(id: String, token: String, scope: String, expiresAt: String) {
+        self.id = id
+        self.token = token
+        self.scope = scope
+        self.expiresAt = expiresAt
+    }
+}
+
+public struct PasswordResetResponse: Sendable, Codable, Equatable, Identifiable {
+    public let id: String
+    public let token: String
+    public let expiresAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case token
+        case expiresAt = "expires_at"
+    }
+
+    public init(id: String, token: String, expiresAt: String) {
+        self.id = id
+        self.token = token
+        self.expiresAt = expiresAt
+    }
+}
+
+public struct AdminVersionInfo: Sendable, Codable, Equatable, Identifiable {
+    public var id: String { current }
+    public let current: String
+    public let latest: String
+    public let updateAvailable: Bool
+    public let releaseURL: String
+
+    enum CodingKeys: String, CodingKey {
+        case current
+        case latest
+        case updateAvailable = "update_available"
+        case releaseURL = "release_url"
+    }
+
+    public init(current: String, latest: String, updateAvailable: Bool, releaseURL: String) {
+        self.current = current
+        self.latest = latest
+        self.updateAvailable = updateAvailable
+        self.releaseURL = releaseURL
     }
 }

@@ -96,7 +96,7 @@ struct TaskDetailSheet: View {
 
         let recurrence: RecurrenceRule? = {
             guard recurrenceUnit != "none",
-                  let unit = RecurrenceRule.Unit(rawValue: recurrenceUnit) else {
+                  let unit = RecurrenceUnit(rawValue: recurrenceUnit) else {
                 return nil
             }
             return RecurrenceRule(
@@ -110,9 +110,9 @@ struct TaskDetailSheet: View {
 
         let updated = FeitinTask(
             id: task.id,
-            projectId: task.projectId,
-            sectionId: task.sectionId,
-            createdByUserId: task.createdByUserId,
+            projectID: task.projectID,
+            sectionID: task.sectionID,
+            createdByUserID: task.createdByUserID,
             title: title.trimmingCharacters(in: .whitespacesAndNewlines),
             description: descriptionText.isEmpty ? nil : descriptionText,
             priority: priority,

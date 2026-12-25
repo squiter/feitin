@@ -43,11 +43,16 @@ final class LocalNotificationManager: NSObject, UNUserNotificationCenterDelegate
             .filter { $0.hasPrefix(managedPrefix) }
         center.removePendingNotificationRequests(withIdentifiers: managedIDs)
 
-        let planned = NotificationPlanner.planNotifications(
+        let digestTuple: (hour: Int, minute: Int)? = {
+            guard dailyDigestEnabled else { return nil }
+            let parts = dailyDigestTime.split(separator: ":").compactMap { Int($0) }
+            guard parts.count == 2 else { return (8, 0) }
+            return (parts[0], parts[1])
+        }()
+        let planned = NotificationPlanner.plan(
             tasks: tasks,
-            dailyDigestEnabled: dailyDigestEnabled,
-            dailyDigestTime: dailyDigestTime,
-            now: Date()
+            now: Date(),
+            dailyDigestTime: digestTuple
         )
 
         for item in planned {
