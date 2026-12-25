@@ -38,6 +38,7 @@ type ServerOptions struct {
 	PublicURL   string
 	SessionTTL  time.Duration
 	WebDistDir  string
+	AppleAppID  string
 	AuthDeps    controllers.AuthDeps
 	TaskDeps     controllers.TaskDeps
 	SyncDeps     controllers.SyncDeps
@@ -67,6 +68,18 @@ type contextKey string
 
 const userContextKey contextKey = "authenticated_user"
 
+func (s *Server) handleAppleAppSiteAssociation(w http.ResponseWriter, _ *http.Request) {
+	if s.opts.AppleAppID == "" {
+		http.NotFound(w, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"webcredentials": map[string]any{
+			"apps": []string{s.opts.AppleAppID},
+		},
+	})
+}
+
 // NewServer builds the HTTP handler tree with security headers and CSRF origin protection.
 func NewServer(opts ServerOptions) *Server {
 	if opts.Logger == nil {
@@ -78,6 +91,7 @@ func NewServer(opts ServerOptions) *Server {
 	}
 
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
+	s.mux.HandleFunc("GET /.well-known/apple-app-site-association", s.handleAppleAppSiteAssociation)
 	s.mux.HandleFunc("GET /api/v1/auth/status", s.handleAuthStatus)
 	s.mux.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)

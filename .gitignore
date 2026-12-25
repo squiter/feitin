@@ -55,6 +55,12 @@ web/.vite/
 web/playwright-report/
 web/test-results/
 
+# Xcode / iOS
+ios/*.xcodeproj/
+ios/DerivedData/
+ios/**/.build/
+*.xcuserstate
+
 # OS & editor files
 .DS_Store
 Thumbs.db
