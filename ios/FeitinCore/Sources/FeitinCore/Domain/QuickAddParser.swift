@@ -432,4 +432,76 @@ public enum QuickAddParser {
 
         return (working, nil, nil)
     }
+
+    public static func hashSuggestions(
+        for query: String,
+        projects: [Project],
+        sections: [Section]
+    ) -> [HashSuggestion] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let activeProjects = projects.filter { !$0.isDeleted }
+        let activeSections = sections.filter { !$0.isDeleted }
+        let projectByID = Dictionary(uniqueKeysWithValues: activeProjects.map { ($0.id, $0) })
+
+        var results: [HashSuggestion] = []
+
+        if let slashIndex = trimmed.firstIndex(of: "/") {
+            let projQuery = fold(String(trimmed[..<slashIndex]))
+            let secQuery = fold(String(trimmed[trimmed.index(after: slashIndex)...]))
+
+            for section in activeSections {
+                guard let project = projectByID[section.projectID] else { continue }
+                let projMatch = projQuery.isEmpty || fold(project.name).contains(projQuery)
+                let secMatch = secQuery.isEmpty || fold(section.name).contains(secQuery)
+                if projMatch && secMatch {
+                    let path = "\(project.name)/\(section.name)"
+                    results.append(HashSuggestion(
+                        id: "section:\(section.id)",
+                        display: path,
+                        insertText: "#\(path)"
+                    ))
+                }
+            }
+            return Array(results.prefix(12))
+        }
+
+        let foldedQuery = fold(trimmed)
+        for project in activeProjects {
+            if foldedQuery.isEmpty || fold(project.name).contains(foldedQuery) {
+                results.append(HashSuggestion(
+                    id: "project:\(project.id)",
+                    display: project.name,
+                    insertText: "#\(project.name)"
+                ))
+            }
+        }
+
+        if !foldedQuery.isEmpty {
+            for section in activeSections {
+                guard let project = projectByID[section.projectID] else { continue }
+                if fold(section.name).contains(foldedQuery) {
+                    let path = "\(project.name)/\(section.name)"
+                    results.append(HashSuggestion(
+                        id: "section:\(section.id)",
+                        display: path,
+                        insertText: "#\(path)"
+                    ))
+                }
+            }
+        }
+
+        return Array(results.prefix(12))
+    }
+}
+
+public struct HashSuggestion: Sendable, Equatable, Identifiable {
+    public var id: String
+    public var display: String
+    public var insertText: String
+
+    public init(id: String, display: String, insertText: String) {
+        self.id = id
+        self.display = display
+        self.insertText = insertText
+    }
 }

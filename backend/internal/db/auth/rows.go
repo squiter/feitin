@@ -66,3 +66,12 @@ type PasskeyRow struct {
 	CreatedAt       string
 	MaybeLastUsedAt *string
 }
+
+// InviteRequestRow represents a pending invite request in the invite_requests table.
+type InviteRequestRow struct {
+	ID          string
+	Email       string
+	DisplayName string
+	Note        string
+	CreatedAt   string
+}

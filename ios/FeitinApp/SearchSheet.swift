@@ -4,6 +4,7 @@ import FeitinCore
 struct SearchSheet: View {
     @Environment(AppViewModel.self) private var viewModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var query: String = ""
     @State private var selectedTask: FeitinTask?
@@ -44,17 +45,19 @@ struct SearchSheet: View {
                         if let due = task.dueDate {
                             Text(due)
                                 .font(.caption)
-                                .foregroundStyle(FeitinTheme.cyan)
+                                .foregroundStyle(FeitinTheme.cyanText(colorScheme))
                         }
                     }
                 }
+                .listRowBackground(FeitinTheme.cardSurface(colorScheme))
             }
-            .searchable(text: $query, prompt: "Search tasks, descriptions, @labels")
-            .navigationTitle("Search")
+            .feitinScreenBackground()
+            .searchable(text: $query, prompt: "Buscar tarefas, descrições, @etiquetas")
+            .navigationTitle("Buscar")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                    Button("Fechar") { dismiss() }
                 }
             }
             .sheet(item: $selectedTask) { task in

@@ -59,6 +59,9 @@ web/test-results/
 ios/*.xcodeproj/
 ios/DerivedData/
 ios/**/.build/
+**/.swiftpm/
+ios/Local.xcconfig
+ios/Local.xcconfig
 *.xcuserstate
 
 # OS & editor files

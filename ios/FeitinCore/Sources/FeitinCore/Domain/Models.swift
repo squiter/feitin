@@ -552,3 +552,24 @@ public struct AdminVersionInfo: Sendable, Codable, Equatable, Identifiable {
         self.releaseURL = releaseURL
     }
 }
+
+public struct TaskReminderInfo: Sendable, Codable, Equatable, Identifiable {
+    public var id: String
+    public var taskID: String
+    public var remindAt: String
+    public var sentAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case taskID = "task_id"
+        case remindAt = "remind_at"
+        case sentAt = "sent_at"
+    }
+
+    public init(id: String, taskID: String, remindAt: String, sentAt: String? = nil) {
+        self.id = id
+        self.taskID = taskID
+        self.remindAt = remindAt
+        self.sentAt = sentAt
+    }
+}

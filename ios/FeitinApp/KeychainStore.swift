@@ -24,10 +24,14 @@ final class KeychainStore: Sendable {
         ]
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else {
-            return nil
+        if status == errSecSuccess, let data = result as? Data {
+            return String(data: data, encoding: .utf8)
         }
-        return String(data: data, encoding: .utf8)
+        #if targetEnvironment(simulator)
+        return UserDefaults.standard.string(forKey: "feitin.sim.kc.\(key.rawValue)")
+        #else
+        return nil
+        #endif
     }
 
     func set(_ value: String, for key: Key) {
@@ -42,7 +46,12 @@ final class KeychainStore: Sendable {
         var insert = query
         insert[kSecValueData as String] = data
         insert[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(insert as CFDictionary, nil)
+        let status = SecItemAdd(insert as CFDictionary, nil)
+        #if targetEnvironment(simulator)
+        if status == errSecMissingEntitlement {
+            UserDefaults.standard.set(value, forKey: "feitin.sim.kc.\(key.rawValue)")
+        }
+        #endif
     }
 
     func delete(_ key: Key) {
@@ -52,6 +61,9 @@ final class KeychainStore: Sendable {
             kSecAttrAccount as String: key.rawValue
         ]
         SecItemDelete(query as CFDictionary)
+        #if targetEnvironment(simulator)
+        UserDefaults.standard.removeObject(forKey: "feitin.sim.kc.\(key.rawValue)")
+        #endif
     }
 
     func clearAll() {

@@ -36,6 +36,18 @@ struct PasskeyAssertionPayload: Codable, Sendable {
     let response: ResponsePayload
 }
 
+struct PasskeyRegistrationPayload: Codable, Sendable {
+    struct ResponsePayload: Codable, Sendable {
+        let attestationObject: String
+        let clientDataJSON: String
+    }
+
+    let id: String
+    let rawId: String
+    let type: String
+    let response: ResponsePayload
+}
+
 @MainActor
 final class PasskeyAuthManager: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
     private var continuation: CheckedContinuation<Data, Error>?
@@ -62,6 +74,33 @@ final class PasskeyAuthManager: NSObject, ASAuthorizationControllerDelegate, ASA
         }
     }
 
+    func registerPasskey(
+        challengeBase64URL: String,
+        rpID: String,
+        userName: String,
+        userIDBase64URL: String
+    ) async throws -> Data {
+        guard let challengeData = Data(base64URLEncoded: challengeBase64URL),
+              let userIDData = Data(base64URLEncoded: userIDBase64URL) else {
+            throw PasskeyAuthError.invalidChallenge
+        }
+
+        let provider = ASAuthorizationPlatformPublicKeyCredentialProvider(relyingPartyIdentifier: rpID)
+        let request = provider.createCredentialRegistrationRequest(
+            challenge: challengeData,
+            name: userName,
+            userID: userIDData
+        )
+        let controller = ASAuthorizationController(authorizationRequests: [request])
+        controller.delegate = self
+        controller.presentationContextProvider = self
+
+        return try await withCheckedThrowingContinuation { continuation in
+            self.continuation = continuation
+            controller.performRequests()
+        }
+    }
+
     func presentationAnchor(for controller: ASAuthorizationController) -> ASPresentationAnchor {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         if let keyWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow) {
@@ -77,30 +116,50 @@ final class PasskeyAuthManager: NSObject, ASAuthorizationControllerDelegate, ASA
         controller: ASAuthorizationController,
         didCompleteWithAuthorization authorization: ASAuthorization
     ) {
-        guard let credential = authorization.credential as? ASAuthorizationPlatformPublicKeyCredentialAssertion else {
-            finish(with: .failure(PasskeyAuthError.missingCredential))
+        if let credential = authorization.credential as? ASAuthorizationPlatformPublicKeyCredentialAssertion {
+            let credentialID = credential.credentialID.base64URLEncodedString()
+            let payload = PasskeyAssertionPayload(
+                id: credentialID,
+                rawId: credentialID,
+                type: "public-key",
+                response: PasskeyAssertionPayload.ResponsePayload(
+                    authenticatorData: credential.rawAuthenticatorData.base64URLEncodedString(),
+                    clientDataJSON: credential.rawClientDataJSON.base64URLEncodedString(),
+                    signature: credential.signature.base64URLEncodedString(),
+                    userHandle: credential.userID?.base64URLEncodedString()
+                )
+            )
+            do {
+                let encoded = try JSONEncoder().encode(payload)
+                finish(with: .success(encoded))
+            } catch {
+                finish(with: .failure(PasskeyAuthError.invalidResponseEncoding))
+            }
             return
         }
 
-        let credentialID = credential.credentialID.base64URLEncodedString()
-        let payload = PasskeyAssertionPayload(
-            id: credentialID,
-            rawId: credentialID,
-            type: "public-key",
-            response: PasskeyAssertionPayload.ResponsePayload(
-                authenticatorData: credential.rawAuthenticatorData.base64URLEncodedString(),
-                clientDataJSON: credential.rawClientDataJSON.base64URLEncodedString(),
-                signature: credential.signature.base64URLEncodedString(),
-                userHandle: credential.userID?.base64URLEncodedString()
+        if let credential = authorization.credential as? ASAuthorizationPlatformPublicKeyCredentialRegistration,
+           let attestationObject = credential.rawAttestationObject {
+            let credentialID = credential.credentialID.base64URLEncodedString()
+            let payload = PasskeyRegistrationPayload(
+                id: credentialID,
+                rawId: credentialID,
+                type: "public-key",
+                response: PasskeyRegistrationPayload.ResponsePayload(
+                    attestationObject: attestationObject.base64URLEncodedString(),
+                    clientDataJSON: credential.rawClientDataJSON.base64URLEncodedString()
+                )
             )
-        )
-
-        do {
-            let encoded = try JSONEncoder().encode(payload)
-            finish(with: .success(encoded))
-        } catch {
-            finish(with: .failure(PasskeyAuthError.invalidResponseEncoding))
+            do {
+                let encoded = try JSONEncoder().encode(payload)
+                finish(with: .success(encoded))
+            } catch {
+                finish(with: .failure(PasskeyAuthError.invalidResponseEncoding))
+            }
+            return
         }
+
+        finish(with: .failure(PasskeyAuthError.missingCredential))
     }
 
     func authorizationController(

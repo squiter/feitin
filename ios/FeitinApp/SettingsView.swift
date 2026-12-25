@@ -12,6 +12,7 @@ struct SettingsView: View {
     }
 
     @Environment(AppViewModel.self) private var viewModel
+    @Environment(\.colorScheme) private var colorScheme
     @State private var selectedTab: Tab = .geral
 
     // Segurança state
@@ -24,6 +25,7 @@ struct SettingsView: View {
     @State private var isShowingRestoreImporter: Bool = false
     @State private var isShowingClearAccountConfirm: Bool = false
     @State private var dataStatusMessage: String?
+    @State private var isShowingTodoistImporter: Bool = false
 
     // Admin state
     @State private var generatedInviteLink: String?
@@ -51,19 +53,24 @@ struct SettingsView: View {
                 .padding()
 
                 Form {
-                    switch selectedTab {
-                    case .geral:
-                        geralTab(vm: Bindable(viewModel))
-                    case .seguranca:
-                        segurancaTab
-                    case .dados:
-                        dadosTab
-                    case .admin:
-                        adminTab
+                    Group {
+                        switch selectedTab {
+                        case .geral:
+                            geralTab(vm: Bindable(viewModel))
+                        case .seguranca:
+                            segurancaTab
+                        case .dados:
+                            dadosTab
+                        case .admin:
+                            adminTab
+                        }
                     }
+                    .listRowBackground(FeitinTheme.cardSurface(colorScheme))
                 }
+                .scrollContentBackground(.hidden)
             }
-            .navigationTitle("Configurações")
+            .background(FeitinTheme.appGradient(colorScheme).ignoresSafeArea())
+            .navigationTitle("Ajustes")
             .task(id: selectedTab) {
                 if selectedTab == .seguranca {
                     await viewModel.fetchSecurityData()
@@ -77,6 +84,13 @@ struct SettingsView: View {
                 allowsMultipleSelection: false
             ) { result in
                 handleRestoreImport(result)
+            }
+            .fileImporter(
+                isPresented: $isShowingTodoistImporter,
+                allowedContentTypes: [.commaSeparatedText, .plainText],
+                allowsMultipleSelection: true
+            ) { result in
+                handleTodoistImport(result)
             }
             .confirmationDialog(
                 "Limpar minha conta",
@@ -136,6 +150,20 @@ struct SettingsView: View {
         }
 
         Section("Passkeys") {
+            Button {
+                Task {
+                    securityError = nil
+                    do {
+                        try await viewModel.registerPasskey(name: UIDevice.current.name)
+                    } catch {
+                        securityError = error.localizedDescription
+                    }
+                }
+            } label: {
+                Label("Adicionar passkey", systemImage: "person.badge.key.fill")
+                    .foregroundStyle(FeitinTheme.goldText(colorScheme))
+            }
+
             if viewModel.passkeys.isEmpty {
                 Text("Nenhuma passkey cadastrada.")
                     .foregroundStyle(.secondary)
@@ -144,8 +172,8 @@ struct SettingsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(passkey.name)
-                            if let createdAt = passkey.createdAt {
-                                Text(createdAt)
+                            if !passkey.createdAt.isEmpty {
+                                Text(passkey.createdAt)
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -227,7 +255,7 @@ struct SettingsView: View {
             Section {
                 Text(securityError)
                     .font(.caption)
-                    .foregroundStyle(FeitinTheme.coral)
+                    .foregroundStyle(FeitinTheme.coralText(colorScheme))
             }
         }
 
@@ -248,7 +276,7 @@ struct SettingsView: View {
             if let syncError = viewModel.syncError {
                 Text(syncError)
                     .font(.caption)
-                    .foregroundStyle(FeitinTheme.coral)
+                    .foregroundStyle(FeitinTheme.coralText(colorScheme))
             }
             Button("Ressincronizar cache local") {
                 Task { await viewModel.resyncLocalCache() }
@@ -275,6 +303,10 @@ struct SettingsView: View {
 
             Button("Restaurar .json") {
                 isShowingRestoreImporter = true
+            }
+
+            Button("Importar do Todoist (.csv)") {
+                isShowingTodoistImporter = true
             }
 
             if let dataStatusMessage {
@@ -410,6 +442,33 @@ struct SettingsView: View {
             generatedInviteLink = try await viewModel.createInvite(scope: scope)
         } catch {
             adminStatusMessage = error.localizedDescription
+        }
+    }
+
+    private func handleTodoistImport(_ result: Result<[URL], Error>) {
+        switch result {
+        case let .success(urls):
+            Task {
+                var files: [(name: String, text: String)] = []
+                for url in urls {
+                    let granted = url.startAccessingSecurityScopedResource()
+                    defer {
+                        if granted { url.stopAccessingSecurityScopedResource() }
+                    }
+                    if let data = try? Data(contentsOf: url),
+                       let text = String(data: data, encoding: .utf8) {
+                        files.append((name: url.lastPathComponent, text: text))
+                    }
+                }
+                guard !files.isEmpty else {
+                    dataStatusMessage = "Nenhum arquivo CSV válido selecionado."
+                    return
+                }
+                let summary = await viewModel.importTodoistCSVFiles(files)
+                dataStatusMessage = "Importados \(summary.projects) projeto(s) e \(summary.tasks) tarefa(s) do Todoist."
+            }
+        case let .failure(error):
+            dataStatusMessage = error.localizedDescription
         }
     }
 

@@ -71,6 +71,8 @@ Explicitly deferred until v0 is in daily use.
 | Native iOS companion app (SwiftUI) | `in-progress` | `FeitinCore` Swift package (offline-first SQLite/JSON store, outbox sync, SSE) + SwiftUI app (`FeitinApp`) with 1Password AutoFill (`/.well-known/apple-app-site-association`) and local notifications |
 | Desktop wrapper (Tauri) with global Quick Add shortcut | `deferred` | Evaluate only if installed PWA feels insufficient on desktop |
 
+| 3-mode onboarding & monetization (Self-Hosted free / Offline one-time / Feitin Cloud subscription) | `planned` | Detailed in [docs/monetization-plan.md](monetization-plan.md) |
+
 ---
 
 ## Declined (Out of Scope)

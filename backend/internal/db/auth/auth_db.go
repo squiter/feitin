@@ -42,4 +42,7 @@ type Store interface {
 	MaybeGetPasskeyByCredentialID(ctx context.Context, credentialID string) (*PasskeyRow, error)
 	UpdatePasskeyCredential(ctx context.Context, id string, credentialJSON string, lastUsedAt string) error
 	DeletePasskey(ctx context.Context, userID string, passkeyID string) error
+	CreateInviteRequest(ctx context.Context, row InviteRequestRow) error
+	ListInviteRequests(ctx context.Context) ([]InviteRequestRow, error)
+	DeleteInviteRequest(ctx context.Context, id string) error
 }

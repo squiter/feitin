@@ -88,6 +88,11 @@ private actor MockFeitinAPI: FeitinAPI {
     }
     func importAccountJSON(data: Data) async throws {}
     func clearAccountData() async throws {}
+    func listTaskReminders(taskID: String) async throws -> [TaskReminderInfo] { [] }
+    func createTaskReminder(taskID: String, remindAt: String) async throws -> TaskReminderInfo {
+        TaskReminderInfo(id: "rem1", taskID: taskID, remindAt: remindAt)
+    }
+    func deleteReminder(id: String) async throws {}
 }
 
 @Suite("SyncEngineTests")

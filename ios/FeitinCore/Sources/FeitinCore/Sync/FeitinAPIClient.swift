@@ -86,11 +86,24 @@ public struct SyncPushResponse: Codable, Sendable, Equatable {
     }
 }
 
-public enum FeitinAPIError: Error, Sendable, Equatable {
+public enum FeitinAPIError: Error, LocalizedError, Sendable, Equatable {
     case invalidURL
     case unauthorized
     case httpError(statusCode: Int, message: String)
     case decodingError(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidURL:
+            return "URL do servidor inválida."
+        case .unauthorized:
+            return "E-mail ou senha inválidos (ou sessão expirada)."
+        case let .httpError(code, message):
+            return "Erro \(code): \(message)"
+        case let .decodingError(detail):
+            return "Resposta inesperada do servidor: \(detail)"
+        }
+    }
 }
 
 public protocol FeitinAPI: Sendable {
@@ -119,6 +132,9 @@ public protocol FeitinAPI: Sendable {
     func exportAccountJSON() async throws -> Data
     func importAccountJSON(data: Data) async throws
     func clearAccountData() async throws
+    func listTaskReminders(taskID: String) async throws -> [TaskReminderInfo]
+    func createTaskReminder(taskID: String, remindAt: String) async throws -> TaskReminderInfo
+    func deleteReminder(id: String) async throws
 }
 
 private struct AuthUserResponse: Decodable {
@@ -362,6 +378,39 @@ public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
         _ = try await performRaw(path: "/api/v1/account/clear-data", method: "POST", bodyData: nil)
     }
 
+    public func listTaskReminders(taskID: String) async throws -> [TaskReminderInfo] {
+        struct Response: Decodable {
+            let reminders: [TaskReminderInfo]
+        }
+        let encoded = taskID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? taskID
+        let res: Response = try await request(path: "/api/v1/tasks/\(encoded)/reminders", method: "GET")
+        return res.reminders
+    }
+
+    public func createTaskReminder(taskID: String, remindAt: String) async throws -> TaskReminderInfo {
+        struct Body: Encodable {
+            let remindAt: String
+            enum CodingKeys: String, CodingKey {
+                case remindAt = "remind_at"
+            }
+        }
+        struct Response: Decodable {
+            let reminder: TaskReminderInfo
+        }
+        let encoded = taskID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? taskID
+        let res: Response = try await request(
+            path: "/api/v1/tasks/\(encoded)/reminders",
+            method: "POST",
+            body: Body(remindAt: remindAt)
+        )
+        return res.reminder
+    }
+
+    public func deleteReminder(id: String) async throws {
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
+        _ = try await performRaw(path: "/api/v1/reminders/\(encoded)", method: "DELETE", bodyData: nil)
+    }
+
     private func request<Response: Decodable>(
         path: String,
         method: String
@@ -397,6 +446,9 @@ public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token = currentBearerToken(), !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        } else if let scheme = baseURL.scheme, let host = baseURL.host {
+            let portPart = baseURL.port.map { ":\($0)" } ?? ""
+            req.setValue("\(scheme)://\(host)\(portPart)", forHTTPHeaderField: "Origin")
         }
         if let bodyData {
             req.httpBody = bodyData

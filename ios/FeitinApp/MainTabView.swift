@@ -2,31 +2,35 @@ import SwiftUI
 
 struct MainTabView: View {
     @Environment(AppViewModel.self) private var viewModel
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isShowingSearch = false
 
     var body: some View {
         TabView {
-            TaskListView(filter: .inbox)
-                .tabItem {
-                    Label("Inbox", systemImage: "tray.fill")
-                }
-
             TaskListView(filter: .today)
                 .tabItem {
-                    Label("Today", systemImage: "calendar")
+                    Label("Hoje", systemImage: "sun.max.fill")
                 }
 
             TaskListView(filter: .upcoming)
                 .tabItem {
-                    Label("Upcoming", systemImage: "calendar.badge.clock")
+                    Label("Em breve", systemImage: "calendar")
+                }
+
+            ProjectsView()
+                .tabItem {
+                    Label("Listas", systemImage: "list.bullet")
                 }
 
             SettingsView()
                 .tabItem {
-                    Label("Settings", systemImage: "gearshape.fill")
+                    Label("Ajustes", systemImage: "gearshape.fill")
                 }
         }
-        .tint(FeitinTheme.gold)
+        .tint(colorScheme == .dark ? FeitinTheme.gold : Color(hex: "#6D28D9"))
+        .toolbarBackground(Color(hex: "#181734"), for: .tabBar)
+        .toolbarBackground(.visible, for: .tabBar)
+        .toolbarColorScheme(.dark, for: .tabBar)
         .sheet(isPresented: $isShowingSearch) {
             SearchSheet()
         }

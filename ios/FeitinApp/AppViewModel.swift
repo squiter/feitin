@@ -3,17 +3,6 @@ import Observation
 import SwiftUI
 import FeitinCore
 
-struct PasskeyInfo: Codable, Sendable, Identifiable, Equatable {
-    let id: String
-    let name: String
-    let createdAt: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id
-        case name
-        case createdAt = "created_at"
-    }
-}
 
 struct AdminUser: Codable, Sendable, Identifiable, Equatable {
     let id: String
@@ -108,6 +97,7 @@ final class AppViewModel {
     var isSyncing: Bool = false
     var syncError: String?
     var lastSyncedAt: Date?
+    var undoBannerMessage: String?
 
     var passkeys: [PasskeyInfo] = []
     var apiTokens: [APITokenInfo] = []
@@ -142,7 +132,7 @@ final class AppViewModel {
         }
     }
 
-    var preferredTheme: String = "system" {
+    var preferredTheme: String = "dark" {
         didSet {
             UserDefaults.standard.set(preferredTheme, forKey: "feitin.preferredTheme")
         }
@@ -167,6 +157,8 @@ final class AppViewModel {
     private var store: OfflineStore?
     private var apiClient: FeitinAPIClient?
     private var syncEngine: SyncEngine?
+    private var undoAction: (() async -> Void)?
+    private var undoDismissTask: Task<Void, Never>?
 
     init() {
         self.soundEnabled = UserDefaults.standard.object(forKey: "feitin.soundEnabled") as? Bool ?? true
@@ -392,13 +384,25 @@ final class AppViewModel {
 
     func toggleComplete(_ task: FeitinTask) async {
         guard let syncEngine else { return }
-        let mutType = task.completedAt == nil ? "task.complete" : "task.reopen"
+        let wasCompleted = task.completedAt != nil
+        let mutType = wasCompleted ? "task.reopen" : "task.complete"
         let mut = SyncMutation(
             mutationID: UUID().uuidString.lowercased(),
             type: mutType,
             entityID: task.id
         )
         try? await syncEngine.enqueue(mut)
+        setUndo(message: wasCompleted ? "Tarefa reaberta" : "Tarefa concluída") { [weak self] in
+            guard let self, let syncEngine = self.syncEngine else { return }
+            let undoMut = SyncMutation(
+                mutationID: UUID().uuidString.lowercased(),
+                type: wasCompleted ? "task.complete" : "task.reopen",
+                entityID: task.id
+            )
+            try? await syncEngine.enqueue(undoMut)
+            await self.reconcileNotifications()
+            await self.syncNow()
+        }
         await reconcileNotifications()
         await syncNow()
     }
@@ -429,6 +433,68 @@ final class AppViewModel {
         await syncNow()
     }
 
+    func createProject(name: String, visibility: ProjectVisibility, color: String) async {
+        let now = ISO8601DateFormatter().string(from: Date())
+        let id = UUID().uuidString.lowercased()
+        let nextOrder = (projects.map(\.sortOrder).max() ?? 0) + 1
+        let project = Project(
+            id: id,
+            ownerUserID: currentUser?.id ?? "local",
+            name: name,
+            visibility: visibility,
+            isInbox: false,
+            color: color,
+            sortOrder: nextOrder,
+            createdAt: now,
+            updatedAt: now
+        )
+        projects.append(project)
+        guard let syncEngine else { return }
+        let mut = SyncMutation(
+            mutationID: UUID().uuidString.lowercased(),
+            type: "project.upsert",
+            entityID: id,
+            name: name,
+            visibility: visibility,
+            color: color,
+            sortOrder: nextOrder
+        )
+        try? await syncEngine.enqueue(mut)
+        await syncNow()
+    }
+
+    func deleteProject(_ project: Project) async {
+        guard !project.isInbox else { return }
+        projects.removeAll { $0.id == project.id }
+        guard let syncEngine else { return }
+        let mut = SyncMutation(
+            mutationID: UUID().uuidString.lowercased(),
+            type: "project.delete",
+            entityID: project.id
+        )
+        try? await syncEngine.enqueue(mut)
+        await syncNow()
+    }
+
+    func reorderTasks(_ ordered: [FeitinTask]) async {
+        for (idx, item) in ordered.enumerated() {
+            let newOrder = idx * 10
+            if let existingIdx = tasks.firstIndex(where: { $0.id == item.id }) {
+                tasks[existingIdx].sortOrder = newOrder
+            }
+            if let syncEngine {
+                let mut = SyncMutation(
+                    mutationID: UUID().uuidString.lowercased(),
+                    type: "task.upsert",
+                    entityID: item.id,
+                    sortOrder: newOrder
+                )
+                try? await syncEngine.enqueue(mut)
+            }
+        }
+        await syncNow()
+    }
+
     func deleteTask(_ task: FeitinTask) async {
         guard let syncEngine else { return }
         let mut = SyncMutation(
@@ -437,8 +503,298 @@ final class AppViewModel {
             entityID: task.id
         )
         try? await syncEngine.enqueue(mut)
+        setUndo(message: "Tarefa excluída") { [weak self] in
+            guard let self, let syncEngine = self.syncEngine else { return }
+            if !self.tasks.contains(where: { $0.id == task.id }) {
+                self.tasks.append(task)
+            }
+            let restoreMut = SyncMutation(
+                mutationID: UUID().uuidString.lowercased(),
+                type: "task.upsert",
+                entityID: task.id,
+                sortOrder: task.sortOrder,
+                projectID: task.projectID,
+                sectionID: task.sectionID,
+                title: task.title,
+                description: task.description,
+                priority: task.priority,
+                labels: task.labels,
+                dueDate: task.dueDate,
+                dueTime: task.dueTime,
+                deadlineDate: task.deadlineDate,
+                recurrence: task.recurrence
+            )
+            try? await syncEngine.enqueue(restoreMut)
+            await self.reconcileNotifications()
+            await self.syncNow()
+        }
         await reconcileNotifications()
         await syncNow()
+    }
+
+    func undoLastAction() async {
+        undoDismissTask?.cancel()
+        undoDismissTask = nil
+        let action = undoAction
+        undoBannerMessage = nil
+        undoAction = nil
+        await action?()
+    }
+
+    private func setUndo(message: String, action: @escaping () async -> Void) {
+        undoDismissTask?.cancel()
+        undoBannerMessage = message
+        undoAction = action
+        undoDismissTask = Task {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if !Task.isCancelled {
+                self.undoBannerMessage = nil
+                self.undoAction = nil
+            }
+        }
+    }
+
+    func updateProject(_ project: Project, name: String, visibility: ProjectVisibility, color: String) async {
+        let now = ISO8601DateFormatter().string(from: Date())
+        if let idx = projects.firstIndex(where: { $0.id == project.id }) {
+            projects[idx].name = name
+            projects[idx].visibility = visibility
+            projects[idx].color = color
+            projects[idx].updatedAt = now
+        }
+        guard let syncEngine else { return }
+        let mut = SyncMutation(
+            mutationID: UUID().uuidString.lowercased(),
+            type: "project.upsert",
+            entityID: project.id,
+            name: name,
+            visibility: visibility,
+            color: color,
+            sortOrder: project.sortOrder
+        )
+        try? await syncEngine.enqueue(mut)
+        await syncNow()
+    }
+
+    func createSection(projectID: String, name: String) async {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let now = ISO8601DateFormatter().string(from: Date())
+        let id = UUID().uuidString.lowercased()
+        let nextOrder = (sections.filter { $0.projectID == projectID }.map(\.sortOrder).max() ?? 0) + 1
+        let section = FeitinSection(
+            id: id,
+            projectID: projectID,
+            name: trimmed,
+            sortOrder: nextOrder,
+            createdAt: now,
+            updatedAt: now,
+            deletedAt: nil
+        )
+        sections.append(section)
+        guard let syncEngine else { return }
+        let mut = SyncMutation(
+            mutationID: UUID().uuidString.lowercased(),
+            type: "section.upsert",
+            entityID: id,
+            name: trimmed,
+            sortOrder: nextOrder,
+            projectID: projectID
+        )
+        try? await syncEngine.enqueue(mut)
+        await syncNow()
+    }
+
+    func deleteSection(_ section: FeitinSection) async {
+        sections.removeAll { $0.id == section.id }
+        for idx in tasks.indices where tasks[idx].sectionID == section.id {
+            tasks[idx].sectionID = nil
+        }
+        guard let syncEngine else { return }
+        let mut = SyncMutation(
+            mutationID: UUID().uuidString.lowercased(),
+            type: "section.delete",
+            entityID: section.id
+        )
+        try? await syncEngine.enqueue(mut)
+        await syncNow()
+    }
+
+    func rescheduleOverdueToToday() async {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        let todayString = formatter.string(from: Date())
+        let now = ISO8601DateFormatter().string(from: Date())
+
+        let overdue = activeTasks.filter { task in
+            guard let due = task.dueDate else { return false }
+            return due < todayString
+        }
+        guard !overdue.isEmpty else { return }
+
+        for task in overdue {
+            if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
+                tasks[idx].dueDate = todayString
+                tasks[idx].updatedAt = now
+            }
+            if let syncEngine {
+                let mut = SyncMutation(
+                    mutationID: UUID().uuidString.lowercased(),
+                    type: "task.upsert",
+                    entityID: task.id,
+                    dueDate: todayString
+                )
+                try? await syncEngine.enqueue(mut)
+            }
+        }
+        await reconcileNotifications()
+        await syncNow()
+    }
+
+    func fetchTaskReminders(taskID: String) async -> [TaskReminderInfo] {
+        guard let apiClient else { return [] }
+        return (try? await apiClient.listTaskReminders(taskID: taskID)) ?? []
+    }
+
+    func addTaskReminder(taskID: String, remindAt: Date) async -> TaskReminderInfo? {
+        guard let apiClient else { return nil }
+        let iso = ISO8601DateFormatter().string(from: remindAt)
+        return try? await apiClient.createTaskReminder(taskID: taskID, remindAt: iso)
+    }
+
+    func removeTaskReminder(id: String) async {
+        guard let apiClient else { return }
+        try? await apiClient.deleteReminder(id: id)
+    }
+
+    func importTodoistCSVFiles(_ files: [(name: String, text: String)]) async -> (projects: Int, tasks: Int) {
+        var importedProjects = 0
+        var importedTasks = 0
+        let now = ISO8601DateFormatter().string(from: Date())
+
+        for file in files {
+            let parsed = TodoistImporter.parseCSV(file.text, filename: file.name)
+            let targetProjectID: String
+            if parsed.isInbox {
+                targetProjectID = inboxProject?.id ?? activeProjects.first?.id ?? "inbox"
+            } else if let existing = activeProjects.first(where: { $0.name.compare(parsed.name, options: .caseInsensitive) == .orderedSame }) {
+                targetProjectID = existing.id
+            } else {
+                let newID = UUID().uuidString.lowercased()
+                let nextOrder = (projects.map(\.sortOrder).max() ?? 0) + 1
+                let project = Project(
+                    id: newID,
+                    ownerUserID: currentUser?.id ?? "local",
+                    name: parsed.name,
+                    visibility: .personal,
+                    isInbox: false,
+                    color: "#7C3AED",
+                    sortOrder: nextOrder,
+                    createdAt: now,
+                    updatedAt: now
+                )
+                projects.append(project)
+                importedProjects += 1
+                if let syncEngine {
+                    let mut = SyncMutation(
+                        mutationID: UUID().uuidString.lowercased(),
+                        type: "project.upsert",
+                        entityID: newID,
+                        name: parsed.name,
+                        visibility: .personal,
+                        color: "#7C3AED",
+                        sortOrder: nextOrder
+                    )
+                    try? await syncEngine.enqueue(mut)
+                }
+                targetProjectID = newID
+            }
+
+            var sectionMap: [String: String] = [:]
+            for existing in sections where existing.projectID == targetProjectID && existing.deletedAt == nil {
+                sectionMap[existing.name.lowercased()] = existing.id
+            }
+            for secName in parsed.sections {
+                let key = secName.lowercased()
+                if sectionMap[key] == nil {
+                    let secID = UUID().uuidString.lowercased()
+                    let nextOrder = (sections.filter { $0.projectID == targetProjectID }.map(\.sortOrder).max() ?? 0) + 1
+                    let sec = FeitinSection(
+                        id: secID,
+                        projectID: targetProjectID,
+                        name: secName,
+                        sortOrder: nextOrder,
+                        createdAt: now,
+                        updatedAt: now,
+                        deletedAt: nil
+                    )
+                    sections.append(sec)
+                    sectionMap[key] = secID
+                    if let syncEngine {
+                        let mut = SyncMutation(
+                            mutationID: UUID().uuidString.lowercased(),
+                            type: "section.upsert",
+                            entityID: secID,
+                            name: secName,
+                            sortOrder: nextOrder,
+                            projectID: targetProjectID
+                        )
+                        try? await syncEngine.enqueue(mut)
+                    }
+                }
+            }
+
+            for item in parsed.tasks {
+                let taskID = UUID().uuidString.lowercased()
+                let nextOrder = (tasks.map(\.sortOrder).max() ?? 0) + 1
+                let resolvedSectionID = item.sectionName.flatMap { sectionMap[$0.lowercased()] }
+                let task = FeitinTask(
+                    id: taskID,
+                    projectID: targetProjectID,
+                    sectionID: resolvedSectionID,
+                    createdByUserID: currentUser?.id ?? "local",
+                    title: item.title,
+                    description: item.description,
+                    priority: item.priority ?? 4,
+                    labels: item.labels,
+                    dueDate: item.dueDate,
+                    dueTime: item.dueTime,
+                    deadlineDate: item.deadlineDate,
+                    recurrence: item.recurrence,
+                    completedAt: nil,
+                    sortOrder: nextOrder,
+                    createdAt: now,
+                    updatedAt: now,
+                    deletedAt: nil
+                )
+                tasks.append(task)
+                importedTasks += 1
+                if let syncEngine {
+                    let mut = SyncMutation(
+                        mutationID: UUID().uuidString.lowercased(),
+                        type: "task.upsert",
+                        entityID: taskID,
+                        sortOrder: nextOrder,
+                        projectID: targetProjectID,
+                        sectionID: resolvedSectionID,
+                        title: item.title,
+                        description: item.description,
+                        priority: item.priority ?? 4,
+                        labels: item.labels,
+                        dueDate: item.dueDate,
+                        dueTime: item.dueTime,
+                        deadlineDate: item.deadlineDate,
+                        recurrence: item.recurrence
+                    )
+                    try? await syncEngine.enqueue(mut)
+                }
+            }
+        }
+
+        await reconcileNotifications()
+        await syncNow()
+        return (projects: importedProjects, tasks: importedTasks)
     }
 
     func reconcileNotifications() async {
@@ -452,15 +808,63 @@ final class AppViewModel {
     // MARK: - Security, Data & Admin
 
     func fetchSecurityData() async {
-        guard let baseURL = URL(string: serverURL), let token = keychain.get(.apiToken) else { return }
-        if let data = try? await rawRequest(baseURL: baseURL, path: "/api/v1/auth/passkeys", method: "GET", body: nil, token: token),
-           let decoded = try? JSONDecoder().decode([PasskeyInfo].self, from: data) {
-            passkeys = decoded
+        guard let apiClient else { return }
+        if let list = try? await apiClient.listPasskeys() {
+            passkeys = list
         }
-        if let data = try? await rawRequest(baseURL: baseURL, path: "/api/v1/auth/tokens", method: "GET", body: nil, token: token),
-           let decoded = try? JSONDecoder().decode([APITokenInfo].self, from: data) {
-            apiTokens = decoded
+        if let list = try? await apiClient.listAPITokens() {
+            apiTokens = list
         }
+    }
+
+    func registerPasskey(name: String) async throws {
+        guard let baseURL = URL(string: serverURL), let token = keychain.get(.apiToken) else {
+            throw URLError(.userAuthenticationRequired)
+        }
+        let beginData = try await rawRequest(
+            baseURL: baseURL,
+            path: "/api/v1/auth/passkeys/register/begin",
+            method: "POST",
+            body: Data("{}".utf8),
+            token: token
+        )
+        guard let beginJSON = try JSONSerialization.jsonObject(with: beginData) as? [String: Any],
+              let challengeID = beginJSON["challenge_id"] as? String,
+              let options = beginJSON["options"] as? [String: Any],
+              let publicKey = (options["publicKey"] as? [String: Any]) ?? options as [String: Any]?,
+              let challenge = publicKey["challenge"] as? String,
+              let userObj = publicKey["user"] as? [String: Any],
+              let userID = userObj["id"] as? String else {
+            throw PasskeyAuthError.invalidChallenge
+        }
+        let rpObj = publicKey["rp"] as? [String: Any]
+        let rpID = (rpObj?["id"] as? String) ?? baseURL.host ?? "localhost"
+        let userName = (userObj["name"] as? String) ?? userEmail
+
+        let credentialData = try await PasskeyAuthManager().registerPasskey(
+            challengeBase64URL: challenge,
+            rpID: rpID,
+            userName: userName,
+            userIDBase64URL: userID
+        )
+        guard let credentialObj = try JSONSerialization.jsonObject(with: credentialData) as? [String: Any] else {
+            throw PasskeyAuthError.invalidResponseEncoding
+        }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finishPayload: [String: Any] = [
+            "challenge_id": challengeID,
+            "name": trimmedName.isEmpty ? "iPhone" : trimmedName,
+            "credential": credentialObj
+        ]
+        let finishBody = try JSONSerialization.data(withJSONObject: finishPayload)
+        _ = try await rawRequest(
+            baseURL: baseURL,
+            path: "/api/v1/auth/passkeys/register/finish",
+            method: "POST",
+            body: finishBody,
+            token: token
+        )
+        await fetchSecurityData()
     }
 
     func deletePasskey(id: String) async throws {
