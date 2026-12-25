@@ -80,12 +80,47 @@ self.addEventListener('push', (event) => {
   }
 
   event.waitUntil(
-    self.registration.showNotification(data.title, {
-      body: data.body,
-      icon: '/icon-192.png',
-      badge: '/icon-192.png',
-      data: { url: data.url },
-    }),
+    Promise.all([
+      self.registration.showNotification(data.title, {
+        body: data.body,
+        icon: '/icon-192.png',
+        badge: '/icon-192.png',
+        data: { url: data.url },
+      }),
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windowClients) => {
+        for (const client of windowClients) {
+          client.postMessage({ type: 'feitin:push', title: data.title, body: data.body, url: data.url });
+        }
+      }),
+    ]),
+  );
+});
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        const opts = event.oldSubscription?.options || { userVisibleOnly: true };
+        const newSub = await self.registration.pushManager.subscribe(opts);
+        const json = newSub.toJSON();
+        if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return;
+        await fetch('/api/v1/push/subscriptions', {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            Origin: self.location.origin,
+          },
+          body: JSON.stringify({
+            endpoint: json.endpoint,
+            p256dh: json.keys.p256dh,
+            auth: json.keys.auth,
+          }),
+        });
+      } catch {
+        // Best-effort renewal; user can re-enable in Settings if session expired.
+      }
+    })(),
   );
 });
 

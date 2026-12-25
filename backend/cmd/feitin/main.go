@@ -111,7 +111,7 @@ func run(logger *slog.Logger) error {
 	}
 
 	if pushSender != nil {
-		scheduler := components.NewReminderScheduler(30*time.Second, func(tickCtx context.Context) error {
+		scheduler := components.NewReminderScheduler(15*time.Second, func(tickCtx context.Context) error {
 			_, dispatchErr := controllers.DispatchDueReminders(tickCtx, reminderDeps)
 			return dispatchErr
 		}, logger)
