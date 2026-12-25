@@ -30,6 +30,7 @@ required_files=(
   "docs/testing.md"
   "docs/security.md"
   "docs/implementation-plan.md"
+  "docs/feature-matrix.md"
   ".agents/skills/feitin-change/SKILL.md"
   ".agents/skills/feitin-review/SKILL.md"
 )
