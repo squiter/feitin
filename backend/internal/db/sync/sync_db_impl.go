@@ -118,10 +118,17 @@ func queryRevokedProjectIDs(ctx context.Context, tx *sql.Tx, userID string, sinc
 		 FROM project_revocations r
 		 INNER JOIN projects p ON p.id = r.project_id
 		 WHERE r.sync_seq > ?
-		   AND p.visibility != 'shared'
 		   AND p.owner_user_id != ?
+		   AND (
+			   p.visibility != 'shared'
+			   OR NOT EXISTS (
+				   SELECT 1 FROM project_members pm
+				   WHERE pm.project_id = r.project_id AND pm.user_id = ?
+			   )
+		   )
 		 ORDER BY r.project_id ASC`,
 		sinceSeq,
+		userID,
 		userID,
 	)
 	if err != nil {
@@ -140,18 +147,18 @@ func queryRevokedProjectIDs(ctx context.Context, tx *sql.Tx, userID string, sinc
 	return out, rows.Err()
 }
 
-func queryDeltaProjects(ctx context.Context, tx *sql.Tx, userID string, includeShared bool, sinceSeq int64) ([]tasksdb.ProjectRow, error) {
-	visClause := "owner_user_id = ?"
-	if includeShared {
-		visClause = "(visibility = 'shared' OR owner_user_id = ?)"
-	}
+func queryDeltaProjects(ctx context.Context, tx *sql.Tx, userID string, _ bool, sinceSeq int64) ([]tasksdb.ProjectRow, error) {
 	rows, err := tx.QueryContext(
 		ctx,
 		`SELECT id, owner_user_id, name, visibility, is_inbox, color, sort_order, created_at, updated_at, deleted_at
 		 FROM projects
-		 WHERE sync_seq > ? AND `+visClause+`
+		 WHERE sync_seq > ? AND (
+			 owner_user_id = ?
+			 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = projects.id AND pm.user_id = ?)
+		 )
 		 ORDER BY sync_seq ASC`,
 		sinceSeq,
+		userID,
 		userID,
 	)
 	if err != nil {
@@ -180,19 +187,19 @@ func queryDeltaProjects(ctx context.Context, tx *sql.Tx, userID string, includeS
 	return out, rows.Err()
 }
 
-func queryDeltaSections(ctx context.Context, tx *sql.Tx, userID string, includeShared bool, sinceSeq int64) ([]tasksdb.SectionRow, error) {
-	visClause := "p.owner_user_id = ?"
-	if includeShared {
-		visClause = "(p.visibility = 'shared' OR p.owner_user_id = ?)"
-	}
+func queryDeltaSections(ctx context.Context, tx *sql.Tx, userID string, _ bool, sinceSeq int64) ([]tasksdb.SectionRow, error) {
 	rows, err := tx.QueryContext(
 		ctx,
 		`SELECT s.id, s.project_id, s.name, s.sort_order, s.created_at, s.updated_at, s.deleted_at
 		 FROM sections s
 		 INNER JOIN projects p ON p.id = s.project_id
-		 WHERE s.sync_seq > ? AND `+visClause+`
+		 WHERE s.sync_seq > ? AND (
+			 p.owner_user_id = ?
+			 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ?)
+		 )
 		 ORDER BY s.sync_seq ASC`,
 		sinceSeq,
+		userID,
 		userID,
 	)
 	if err != nil {
@@ -221,11 +228,7 @@ func queryDeltaSections(ctx context.Context, tx *sql.Tx, userID string, includeS
 	return out, rows.Err()
 }
 
-func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, includeShared bool, sinceSeq int64) ([]tasksdb.TaskRow, error) {
-	visClause := "p.owner_user_id = ?"
-	if includeShared {
-		visClause = "(p.visibility = 'shared' OR p.owner_user_id = ?)"
-	}
+func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, _ bool, sinceSeq int64) ([]tasksdb.TaskRow, error) {
 	rows, err := tx.QueryContext(
 		ctx,
 		`SELECT t.id, t.project_id, t.section_id, t.created_by_user_id, t.title, t.description, t.priority, t.labels,
@@ -234,9 +237,13 @@ func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, includeShar
 		        t.completed_at, t.sort_order, t.created_at, t.updated_at, t.deleted_at
 		 FROM tasks t
 		 INNER JOIN projects p ON p.id = t.project_id
-		 WHERE t.sync_seq > ? AND `+visClause+`
+		 WHERE t.sync_seq > ? AND (
+			 p.owner_user_id = ?
+			 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ?)
+		 )
 		 ORDER BY t.sync_seq ASC`,
 		sinceSeq,
+		userID,
 		userID,
 	)
 	if err != nil {

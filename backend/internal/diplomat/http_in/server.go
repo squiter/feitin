@@ -115,6 +115,9 @@ func NewServer(opts ServerOptions) *Server {
 	s.mux.HandleFunc("GET /api/v1/account/export", s.requireAuth(s.handleAccountExport))
 	s.mux.HandleFunc("POST /api/v1/account/import", s.requireAuth(s.handleAccountImport))
 
+	if s.opts.TaskDeps.AuthStore == nil {
+		s.opts.TaskDeps.AuthStore = opts.AuthDeps.Store
+	}
 	if opts.TaskDeps.Store != nil {
 		s.registerTaskRoutes()
 	}

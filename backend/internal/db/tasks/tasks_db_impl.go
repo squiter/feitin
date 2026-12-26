@@ -102,17 +102,17 @@ func (s *SQLiteStore) GetProjectByID(ctx context.Context, projectID string) (Pro
 	return row, nil
 }
 
-func (s *SQLiteStore) ListVisibleProjects(ctx context.Context, userID string, includeShared bool) ([]ProjectRow, error) {
-	visClause := "owner_user_id = ?"
-	if includeShared {
-		visClause = "(visibility = 'shared' OR owner_user_id = ?)"
-	}
+func (s *SQLiteStore) ListVisibleProjects(ctx context.Context, userID string, _ bool) ([]ProjectRow, error) {
 	rows, err := s.db.QueryContext(
 		ctx,
 		`SELECT id, owner_user_id, name, visibility, is_inbox, color, sort_order, created_at, updated_at, deleted_at
 		 FROM projects
-		 WHERE deleted_at IS NULL AND `+visClause+`
+		 WHERE deleted_at IS NULL AND (
+			 owner_user_id = ?
+			 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = projects.id AND pm.user_id = ?)
+		 )
 		 ORDER BY is_inbox DESC, sort_order ASC, created_at ASC`,
+		userID,
 		userID,
 	)
 	if err != nil {
@@ -544,12 +544,12 @@ func (s *SQLiteStore) ListVisibleTasks(
 	var where []string
 	var args []any
 
-	visClause := "p.owner_user_id = ?"
-	if includeShared {
-		visClause = "(p.visibility = 'shared' OR p.owner_user_id = ?)"
-	}
-	where = append(where, "t.deleted_at IS NULL", "p.deleted_at IS NULL", visClause)
-	args = append(args, userID)
+	where = append(where,
+		"t.deleted_at IS NULL",
+		"p.deleted_at IS NULL",
+		"(p.owner_user_id = ? OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ?))",
+	)
+	args = append(args, userID, userID)
 
 	if maybeProjectID != nil {
 		where = append(where, "t.project_id = ?")
@@ -909,4 +909,402 @@ func isUniqueConstraintError(err error) bool {
 	}
 	msg := err.Error()
 	return strings.Contains(msg, "UNIQUE constraint failed") || strings.Contains(msg, "constraint failed: UNIQUE")
+}
+
+func (s *SQLiteStore) IsProjectMember(ctx context.Context, projectID string, userID string) (bool, error) {
+	var count int
+	if err := s.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM project_members WHERE project_id = ? AND user_id = ?`,
+		projectID,
+		userID,
+	).Scan(&count); err != nil {
+		return false, fmt.Errorf("check project membership: %w", err)
+	}
+	return count > 0, nil
+}
+
+func (s *SQLiteStore) ListProjectMemberIDs(ctx context.Context, projectID string) ([]string, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT user_id FROM project_members WHERE project_id = ? ORDER BY created_at ASC`,
+		projectID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list project member ids: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan project member id: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) ListProjectShares(ctx context.Context, projectID string) (ProjectOwnerRow, []ProjectMemberRow, []ProjectShareInviteRow, error) {
+	var owner ProjectOwnerRow
+	err := s.db.QueryRowContext(
+		ctx,
+		`SELECT u.id, u.email, u.display_name
+		 FROM projects p
+		 INNER JOIN users u ON u.id = p.owner_user_id
+		 WHERE p.id = ? AND p.deleted_at IS NULL`,
+		projectID,
+	).Scan(&owner.UserID, &owner.Email, &owner.DisplayName)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ProjectOwnerRow{}, nil, nil, domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
+	}
+	if err != nil {
+		return ProjectOwnerRow{}, nil, nil, fmt.Errorf("get project owner: %w", err)
+	}
+
+	memberRows, err := s.db.QueryContext(
+		ctx,
+		`SELECT pm.project_id, pm.user_id, u.email, u.display_name, pm.role, pm.created_at
+		 FROM project_members pm
+		 INNER JOIN users u ON u.id = pm.user_id
+		 WHERE pm.project_id = ?
+		 ORDER BY pm.created_at ASC`,
+		projectID,
+	)
+	if err != nil {
+		return ProjectOwnerRow{}, nil, nil, fmt.Errorf("list project members: %w", err)
+	}
+	defer func() { _ = memberRows.Close() }()
+
+	var members []ProjectMemberRow
+	for memberRows.Next() {
+		var m ProjectMemberRow
+		if err := memberRows.Scan(&m.ProjectID, &m.UserID, &m.Email, &m.DisplayName, &m.Role, &m.CreatedAt); err != nil {
+			return ProjectOwnerRow{}, nil, nil, fmt.Errorf("scan project member: %w", err)
+		}
+		members = append(members, m)
+	}
+	if err := memberRows.Err(); err != nil {
+		return ProjectOwnerRow{}, nil, nil, err
+	}
+
+	inviteRows, err := s.db.QueryContext(
+		ctx,
+		`SELECT psi.id, psi.project_id, p.name, p.color, psi.invited_by_user_id, u.display_name, u.email, psi.invitee_email, psi.status, psi.created_at, psi.responded_at
+		 FROM project_share_invites psi
+		 INNER JOIN projects p ON p.id = psi.project_id
+		 INNER JOIN users u ON u.id = psi.invited_by_user_id
+		 WHERE psi.project_id = ? AND psi.status = 'pending'
+		 ORDER BY psi.created_at DESC`,
+		projectID,
+	)
+	if err != nil {
+		return ProjectOwnerRow{}, nil, nil, fmt.Errorf("list pending project share invites: %w", err)
+	}
+	defer func() { _ = inviteRows.Close() }()
+
+	var invites []ProjectShareInviteRow
+	for inviteRows.Next() {
+		inv, err := scanProjectShareInvite(inviteRows)
+		if err != nil {
+			return ProjectOwnerRow{}, nil, nil, fmt.Errorf("scan project share invite: %w", err)
+		}
+		invites = append(invites, inv)
+	}
+	if err := inviteRows.Err(); err != nil {
+		return ProjectOwnerRow{}, nil, nil, err
+	}
+
+	return owner, members, invites, nil
+}
+
+func (s *SQLiteStore) CreateProjectShareInvite(ctx context.Context, row ProjectShareInviteRow) error {
+	_, err := s.db.ExecContext(
+		ctx,
+		`INSERT INTO project_share_invites (id, project_id, invited_by_user_id, invitee_email, status, created_at, responded_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		row.ID,
+		row.ProjectID,
+		row.InvitedByUserID,
+		row.InviteeEmail,
+		row.Status,
+		row.CreatedAt,
+		nullableString(row.MaybeRespondedAt),
+	)
+	if err != nil {
+		if isUniqueConstraintError(err) {
+			return domainerrors.Wrap(domainerrors.ErrConflict, "a pending invite for this email already exists")
+		}
+		return fmt.Errorf("create project share invite: %w", err)
+	}
+	return nil
+}
+
+func (s *SQLiteStore) ListPendingProjectShareInvitesByEmail(ctx context.Context, email string) ([]ProjectShareInviteRow, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT psi.id, psi.project_id, p.name, p.color, psi.invited_by_user_id, u.display_name, u.email, psi.invitee_email, psi.status, psi.created_at, psi.responded_at
+		 FROM project_share_invites psi
+		 INNER JOIN projects p ON p.id = psi.project_id
+		 INNER JOIN users u ON u.id = psi.invited_by_user_id
+		 WHERE lower(psi.invitee_email) = lower(?) AND psi.status = 'pending' AND p.deleted_at IS NULL
+		 ORDER BY psi.created_at DESC`,
+		email,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list pending project share invites by email: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []ProjectShareInviteRow
+	for rows.Next() {
+		inv, err := scanProjectShareInvite(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan project share invite: %w", err)
+		}
+		out = append(out, inv)
+	}
+	return out, rows.Err()
+}
+
+func (s *SQLiteStore) GetProjectShareInviteByID(ctx context.Context, inviteID string) (ProjectShareInviteRow, error) {
+	row := s.db.QueryRowContext(
+		ctx,
+		`SELECT psi.id, psi.project_id, p.name, p.color, psi.invited_by_user_id, u.display_name, u.email, psi.invitee_email, psi.status, psi.created_at, psi.responded_at
+		 FROM project_share_invites psi
+		 INNER JOIN projects p ON p.id = psi.project_id
+		 INNER JOIN users u ON u.id = psi.invited_by_user_id
+		 WHERE psi.id = ? AND p.deleted_at IS NULL`,
+		inviteID,
+	)
+	inv, err := scanProjectShareInvite(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ProjectShareInviteRow{}, domainerrors.Wrap(domainerrors.ErrNotFound, "project invite not found")
+	}
+	if err != nil {
+		return ProjectShareInviteRow{}, fmt.Errorf("get project share invite: %w", err)
+	}
+	return inv, nil
+}
+
+func (s *SQLiteStore) AcceptProjectShareInvite(ctx context.Context, inviteID string, userID string, nowRFC3339 string) (string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("begin accept project share invite tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var projectID string
+	err = tx.QueryRowContext(
+		ctx,
+		`SELECT project_id FROM project_share_invites WHERE id = ? AND status = 'pending'`,
+		inviteID,
+	).Scan(&projectID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", domainerrors.Wrap(domainerrors.ErrNotFound, "pending project invite not found")
+	}
+	if err != nil {
+		return "", fmt.Errorf("read project share invite: %w", err)
+	}
+
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE project_share_invites SET status = 'accepted', responded_at = ? WHERE id = ?`,
+		nowRFC3339,
+		inviteID,
+	); err != nil {
+		return "", fmt.Errorf("mark project share invite accepted: %w", err)
+	}
+
+	if _, err := tx.ExecContext(
+		ctx,
+		`INSERT OR IGNORE INTO project_members (project_id, user_id, role, created_at) VALUES (?, ?, 'editor', ?)`,
+		projectID,
+		userID,
+		nowRFC3339,
+	); err != nil {
+		return "", fmt.Errorf("insert project member: %w", err)
+	}
+
+	seq, err := nextSyncSeqTx(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE projects SET visibility = 'shared', updated_at = ?, sync_seq = ? WHERE id = ?`,
+		nowRFC3339,
+		seq,
+		projectID,
+	); err != nil {
+		return "", fmt.Errorf("update project visibility on accept: %w", err)
+	}
+
+	// Bump sync_seq on existing sections and tasks so the new collaborator receives them in delta sync.
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE sections SET sync_seq = ? WHERE project_id = ? AND deleted_at IS NULL`,
+		seq,
+		projectID,
+	); err != nil {
+		return "", fmt.Errorf("bump sections sync_seq on accept: %w", err)
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE tasks SET sync_seq = ? WHERE project_id = ? AND deleted_at IS NULL`,
+		seq,
+		projectID,
+	); err != nil {
+		return "", fmt.Errorf("bump tasks sync_seq on accept: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("commit accept project share invite tx: %w", err)
+	}
+	return projectID, nil
+}
+
+func (s *SQLiteStore) DeclineProjectShareInvite(ctx context.Context, inviteID string, nowRFC3339 string) error {
+	res, err := s.db.ExecContext(
+		ctx,
+		`UPDATE project_share_invites SET status = 'declined', responded_at = ? WHERE id = ? AND status = 'pending'`,
+		nowRFC3339,
+		inviteID,
+	)
+	if err != nil {
+		return fmt.Errorf("decline project share invite: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("decline project share invite rows affected: %w", err)
+	}
+	if n == 0 {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "pending project invite not found")
+	}
+	return nil
+}
+
+func (s *SQLiteStore) RevokeProjectShareInvite(ctx context.Context, projectID string, inviteID string, nowRFC3339 string) error {
+	res, err := s.db.ExecContext(
+		ctx,
+		`UPDATE project_share_invites SET status = 'revoked', responded_at = ? WHERE id = ? AND project_id = ? AND status = 'pending'`,
+		nowRFC3339,
+		inviteID,
+		projectID,
+	)
+	if err != nil {
+		return fmt.Errorf("revoke project share invite: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("revoke project share invite rows affected: %w", err)
+	}
+	if n == 0 {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "pending project invite not found")
+	}
+	return nil
+}
+
+func (s *SQLiteStore) RemoveProjectMember(ctx context.Context, projectID string, userID string, nowRFC3339 string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin remove project member tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	res, err := tx.ExecContext(
+		ctx,
+		`DELETE FROM project_members WHERE project_id = ? AND user_id = ?`,
+		projectID,
+		userID,
+	)
+	if err != nil {
+		return fmt.Errorf("delete project member: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("delete project member rows affected: %w", err)
+	}
+	if n == 0 {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "project member not found")
+	}
+
+	var remaining int
+	if err := tx.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM project_members WHERE project_id = ?`,
+		projectID,
+	).Scan(&remaining); err != nil {
+		return fmt.Errorf("count remaining project members: %w", err)
+	}
+
+	seq, err := nextSyncSeqTx(ctx, tx)
+	if err != nil {
+		return err
+	}
+
+	if remaining == 0 {
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE projects SET visibility = 'personal', updated_at = ?, sync_seq = ? WHERE id = ?`,
+			nowRFC3339,
+			seq,
+			projectID,
+		); err != nil {
+			return fmt.Errorf("update project visibility on member removal: %w", err)
+		}
+	} else {
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE projects SET sync_seq = ? WHERE id = ?`,
+			seq,
+			projectID,
+		); err != nil {
+			return fmt.Errorf("bump project sync_seq on member removal: %w", err)
+		}
+	}
+
+	if _, err := tx.ExecContext(
+		ctx,
+		`INSERT INTO project_revocations (project_id, sync_seq, revoked_at) VALUES (?, ?, ?)`,
+		projectID,
+		seq,
+		nowRFC3339,
+	); err != nil {
+		return fmt.Errorf("record project revocation: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit remove project member tx: %w", err)
+	}
+	return nil
+}
+
+func scanProjectShareInvite(scanner interface{ Scan(dest ...any) error }) (ProjectShareInviteRow, error) {
+	var (
+		row         ProjectShareInviteRow
+		respondedAt sql.NullString
+	)
+	err := scanner.Scan(
+		&row.ID,
+		&row.ProjectID,
+		&row.ProjectName,
+		&row.ProjectColor,
+		&row.InvitedByUserID,
+		&row.InvitedByName,
+		&row.InvitedByEmail,
+		&row.InviteeEmail,
+		&row.Status,
+		&row.CreatedAt,
+		&respondedAt,
+	)
+	if err != nil {
+		return ProjectShareInviteRow{}, err
+	}
+	if respondedAt.Valid {
+		v := respondedAt.String
+		row.MaybeRespondedAt = &v
+	}
+	return row, nil
 }

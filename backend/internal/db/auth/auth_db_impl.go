@@ -36,7 +36,7 @@ func (s *SQLiteStore) GetUserByID(ctx context.Context, userID string) (UserRow, 
 	var row UserRow
 	err := s.db.QueryRowContext(
 		ctx,
-		`SELECT id, email, display_name, password_hash, role, scope, created_at, updated_at
+		`SELECT id, email, display_name, password_hash, role, scope, invite_quota, created_at, updated_at
 		 FROM users WHERE id = ?`,
 		userID,
 	).Scan(
@@ -46,6 +46,7 @@ func (s *SQLiteStore) GetUserByID(ctx context.Context, userID string) (UserRow, 
 		&row.PasswordHash,
 		&row.Role,
 		&row.Scope,
+		&row.InviteQuota,
 		&row.CreatedAt,
 		&row.UpdatedAt,
 	)
@@ -62,7 +63,7 @@ func (s *SQLiteStore) MaybeGetUserByEmail(ctx context.Context, normalizedEmail s
 	var row UserRow
 	err := s.db.QueryRowContext(
 		ctx,
-		`SELECT id, email, display_name, password_hash, role, scope, created_at, updated_at
+		`SELECT id, email, display_name, password_hash, role, scope, invite_quota, created_at, updated_at
 		 FROM users WHERE email = ?`,
 		normalizedEmail,
 	).Scan(
@@ -72,6 +73,7 @@ func (s *SQLiteStore) MaybeGetUserByEmail(ctx context.Context, normalizedEmail s
 		&row.PasswordHash,
 		&row.Role,
 		&row.Scope,
+		&row.InviteQuota,
 		&row.CreatedAt,
 		&row.UpdatedAt,
 	)
@@ -118,15 +120,29 @@ func (s *SQLiteStore) RedeemInviteAndCreateUserAndSession(
 	nowRFC3339 string,
 	user UserRow,
 	session SessionRow,
-) error {
+) (*string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin redeem invite tx: %w", err)
+		return nil, fmt.Errorf("begin redeem invite tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
 	if err := insertUserTx(ctx, tx, user); err != nil {
-		return err
+		return nil, err
+	}
+
+	var projectID sql.NullString
+	err = tx.QueryRowContext(
+		ctx,
+		`SELECT project_id FROM invites WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`,
+		inviteTokenHash,
+		nowRFC3339,
+	).Scan(&projectID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, domainerrors.Wrap(domainerrors.ErrForbidden, "invite is invalid, expired, or already used")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read invite project_id: %w", err)
 	}
 
 	res, err := tx.ExecContext(
@@ -140,24 +156,48 @@ func (s *SQLiteStore) RedeemInviteAndCreateUserAndSession(
 		nowRFC3339,
 	)
 	if err != nil {
-		return fmt.Errorf("consume invite: %w", err)
+		return nil, fmt.Errorf("consume invite: %w", err)
 	}
 	affected, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("invite rows affected: %w", err)
+		return nil, fmt.Errorf("invite rows affected: %w", err)
 	}
 	if affected != 1 {
-		return domainerrors.Wrap(domainerrors.ErrForbidden, "invite is invalid, expired, or already used")
+		return nil, domainerrors.Wrap(domainerrors.ErrForbidden, "invite is invalid, expired, or already used")
+	}
+
+	var joinedProjectID *string
+	if projectID.Valid && projectID.String != "" {
+		v := projectID.String
+		joinedProjectID = &v
+		if _, err := tx.ExecContext(
+			ctx,
+			`INSERT OR IGNORE INTO project_members (project_id, user_id, role, created_at)
+			 VALUES (?, ?, 'editor', ?)`,
+			v,
+			user.ID,
+			nowRFC3339,
+		); err != nil {
+			return nil, fmt.Errorf("add invited user to project: %w", err)
+		}
+		if _, err := tx.ExecContext(
+			ctx,
+			`UPDATE projects SET visibility = 'shared', updated_at = ? WHERE id = ? AND visibility != 'shared'`,
+			nowRFC3339,
+			v,
+		); err != nil {
+			return nil, fmt.Errorf("mark invited project shared: %w", err)
+		}
 	}
 
 	if err := insertSessionTx(ctx, tx, session); err != nil {
-		return err
+		return nil, err
 	}
 
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit redeem invite tx: %w", err)
+		return nil, fmt.Errorf("commit redeem invite tx: %w", err)
 	}
-	return nil
+	return joinedProjectID, nil
 }
 
 func (s *SQLiteStore) CreateSession(ctx context.Context, session SessionRow) error {
@@ -222,12 +262,13 @@ func (s *SQLiteStore) DeleteSessionByTokenHash(ctx context.Context, tokenHash st
 func (s *SQLiteStore) CreateInvite(ctx context.Context, invite InviteRow) error {
 	_, err := s.db.ExecContext(
 		ctx,
-		`INSERT INTO invites (id, token_hash, created_by_user_id, scope, expires_at, used_by_user_id, used_at, created_at)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO invites (id, token_hash, created_by_user_id, scope, project_id, expires_at, used_by_user_id, used_at, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		invite.ID,
 		invite.TokenHash,
 		invite.CreatedByUserID,
 		invite.Scope,
+		nullableString(invite.MaybeProjectID),
 		invite.ExpiresAt,
 		nullableString(invite.MaybeUsedByUserID),
 		nullableString(invite.MaybeUsedAt),
@@ -242,15 +283,28 @@ func (s *SQLiteStore) CreateInvite(ctx context.Context, invite InviteRow) error 
 	return nil
 }
 
+func (s *SQLiteStore) CountInvitesByUser(ctx context.Context, userID string) (int, error) {
+	var count int
+	if err := s.db.QueryRowContext(
+		ctx,
+		`SELECT COUNT(*) FROM invites WHERE created_by_user_id = ?`,
+		userID,
+	).Scan(&count); err != nil {
+		return 0, fmt.Errorf("count invites by user: %w", err)
+	}
+	return count, nil
+}
+
 func (s *SQLiteStore) MaybeGetInviteByTokenHash(ctx context.Context, tokenHash string) (*InviteRow, error) {
 	var (
 		row        InviteRow
+		projectID  sql.NullString
 		usedByUser sql.NullString
 		usedAt     sql.NullString
 	)
 	err := s.db.QueryRowContext(
 		ctx,
-		`SELECT id, token_hash, created_by_user_id, scope, expires_at, used_by_user_id, used_at, created_at
+		`SELECT id, token_hash, created_by_user_id, scope, project_id, expires_at, used_by_user_id, used_at, created_at
 		 FROM invites WHERE token_hash = ?`,
 		tokenHash,
 	).Scan(
@@ -258,6 +312,7 @@ func (s *SQLiteStore) MaybeGetInviteByTokenHash(ctx context.Context, tokenHash s
 		&row.TokenHash,
 		&row.CreatedByUserID,
 		&row.Scope,
+		&projectID,
 		&row.ExpiresAt,
 		&usedByUser,
 		&usedAt,
@@ -268,6 +323,10 @@ func (s *SQLiteStore) MaybeGetInviteByTokenHash(ctx context.Context, tokenHash s
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get invite by token hash: %w", err)
+	}
+	if projectID.Valid {
+		v := projectID.String
+		row.MaybeProjectID = &v
 	}
 	if usedByUser.Valid {
 		v := usedByUser.String
@@ -283,7 +342,7 @@ func (s *SQLiteStore) MaybeGetInviteByTokenHash(ctx context.Context, tokenHash s
 func (s *SQLiteStore) ListUsers(ctx context.Context) ([]UserRow, error) {
 	rows, err := s.db.QueryContext(
 		ctx,
-		`SELECT id, email, display_name, password_hash, role, scope, created_at, updated_at
+		`SELECT id, email, display_name, password_hash, role, scope, invite_quota, created_at, updated_at
 		 FROM users
 		 ORDER BY created_at ASC`,
 	)
@@ -302,6 +361,7 @@ func (s *SQLiteStore) ListUsers(ctx context.Context) ([]UserRow, error) {
 			&row.PasswordHash,
 			&row.Role,
 			&row.Scope,
+			&row.InviteQuota,
 			&row.CreatedAt,
 			&row.UpdatedAt,
 		); err != nil {

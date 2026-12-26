@@ -147,7 +147,7 @@ func Register(ctx context.Context, input models.RegisterInput, deps AuthDeps) (m
 		}
 	} else {
 		nowStr := now.UTC().Format(time.RFC3339)
-		if err := deps.Store.RedeemInviteAndCreateUserAndSession(ctx, inviteTokenHash, nowStr, userRow, sessionRow); err != nil {
+		if _, err := deps.Store.RedeemInviteAndCreateUserAndSession(ctx, inviteTokenHash, nowStr, userRow, sessionRow); err != nil {
 			return models.AuthResult{}, err
 		}
 	}

@@ -51,6 +51,72 @@ type Project struct {
 	MaybeDeletedAt *time.Time
 }
 
+// ProjectMemberRole defines a collaborator's role in a shared project.
+type ProjectMemberRole string
+
+const (
+	ProjectMemberRoleEditor ProjectMemberRole = "editor"
+)
+
+// ProjectMember represents a user who has been granted access to a project.
+type ProjectMember struct {
+	ProjectID   string
+	UserID      string
+	Email       string
+	DisplayName string
+	Role        ProjectMemberRole
+	CreatedAt   time.Time
+}
+
+// ProjectShareInviteStatus represents the lifecycle state of a per-project share invite.
+type ProjectShareInviteStatus string
+
+const (
+	ProjectShareInviteStatusPending  ProjectShareInviteStatus = "pending"
+	ProjectShareInviteStatusAccepted ProjectShareInviteStatus = "accepted"
+	ProjectShareInviteStatusDeclined ProjectShareInviteStatus = "declined"
+	ProjectShareInviteStatusRevoked  ProjectShareInviteStatus = "revoked"
+)
+
+// ProjectShareInvite represents an invitation for an existing user to join a project.
+type ProjectShareInvite struct {
+	ID               string
+	ProjectID        string
+	ProjectName      string
+	ProjectColor     string
+	InvitedByUserID  string
+	InvitedByName    string
+	InvitedByEmail   string
+	InviteeEmail     string
+	Status           ProjectShareInviteStatus
+	CreatedAt        time.Time
+	MaybeRespondedAt *time.Time
+}
+
+// ProjectOwnerSummary identifies the owner of a shared project.
+type ProjectOwnerSummary struct {
+	UserID      string
+	Email       string
+	DisplayName string
+}
+
+// ProjectSharesSummary bundles the owner, active members, and pending invites for a project.
+type ProjectSharesSummary struct {
+	Owner          ProjectOwnerSummary
+	Members        []ProjectMember
+	PendingInvites []ProjectShareInvite
+}
+
+// ShareProjectResult represents the outcome of inviting someone to a project.
+type ShareProjectResult struct {
+	Kind                  string
+	MaybeInvite           *ProjectShareInvite
+	MaybeAccountInviteURL *string
+	MaybeAccountToken     *string
+	MaybeAccountExpiresAt *time.Time
+	MaybeRemainingQuota   *int
+}
+
 // Section is a collapsible grouping of tasks inside a Project.
 type Section struct {
 	ID             string

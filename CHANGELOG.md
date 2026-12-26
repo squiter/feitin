@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-26
+
+### Added
+
+- **Granular per-project sharing (`0014_project_shares.sql`):** replaced all-or-nothing household sharing with per-list `project_members` and `project_share_invites` across Backend, Webapp, and iOS.
+  - Share any non-Inbox list by email: existing users receive an in-app invite (Accept/Decline); unknown emails generate a single-use account registration link automatically bound to that list.
+  - Configurable per-user account invite quota (`users.invite_quota`, default `3` via SQL, unlimited for `admin`).
+  - Collaborators are task/section editors and can leave a shared list (with automatic delta-sync revocation and SSE fan-out); only the project owner renames/deletes the list and manages members.
+- Bumped Service Worker shell cache to `feitin-shell-v21`.
+
 ## [0.9.1] - 2026-12-26
 
 ### Fixed

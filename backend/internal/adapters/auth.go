@@ -29,6 +29,7 @@ func UserRowToModel(row authdb.UserRow) (models.User, error) {
 		PasswordHash: row.PasswordHash,
 		Role:         models.UserRole(row.Role),
 		Scope:        scope,
+		InviteQuota:  row.InviteQuota,
 		CreatedAt:    createdAt.UTC(),
 		UpdatedAt:    updatedAt.UTC(),
 	}, nil
@@ -47,6 +48,7 @@ func UserModelToRow(user models.User) authdb.UserRow {
 		PasswordHash: user.PasswordHash,
 		Role:         string(user.Role),
 		Scope:        string(scope),
+		InviteQuota:  user.InviteQuota,
 		CreatedAt:    user.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:    user.UpdatedAt.UTC().Format(time.RFC3339),
 	}
@@ -124,6 +126,7 @@ func InviteRowToModel(row authdb.InviteRow) (models.Invite, error) {
 		TokenHash:       row.TokenHash,
 		CreatedByUserID: row.CreatedByUserID,
 		Scope:           scope,
+		MaybeProjectID:  row.MaybeProjectID,
 		ExpiresAt:       expiresAt.UTC(),
 		MaybeUsedByID:   maybeUsedBy,
 		MaybeUsedAt:     maybeUsedAt,
@@ -155,6 +158,7 @@ func InviteModelToRow(invite models.Invite) authdb.InviteRow {
 		TokenHash:         invite.TokenHash,
 		CreatedByUserID:   invite.CreatedByUserID,
 		Scope:             string(scope),
+		MaybeProjectID:    invite.MaybeProjectID,
 		ExpiresAt:         invite.ExpiresAt.UTC().Format(time.RFC3339),
 		MaybeUsedByUserID: maybeUsedBy,
 		MaybeUsedAt:       maybeUsedAt,

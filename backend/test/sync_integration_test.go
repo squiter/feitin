@@ -101,6 +101,13 @@ func TestSyncPushIdempotencyPullDeltasAndTombstones(t *testing.T) {
 	if pushReplay.Cursor != push1.Cursor {
 		t.Fatalf("replay advanced cursor from %d to %d", push1.Cursor, pushReplay.Cursor)
 	}
+
+	meB := decodeBody[struct {
+		User struct {
+			Email string `json:"email"`
+		} `json:"user"`
+	}](t, app.doJSON(t, userB, http.MethodGet, "/api/v1/auth/me", nil, ""))
+	shareAndAcceptProject(t, app, userA, userB, "proj-shared-1", meB.User.Email)
 	for _, r := range pushReplay.Results {
 		if r.Status != "already_applied" {
 			t.Fatalf("expected status=already_applied on replay for %s, got %s", r.MutationID, r.Status)

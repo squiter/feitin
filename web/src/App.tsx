@@ -4,8 +4,10 @@ import type {
   ActiveView,
   APITokenInfo,
   AuthStatus,
+  IncomingProjectInvite,
   LocalState,
   Project,
+  ProjectSharesResponse,
   ProjectVisibility,
   RecurrenceRule,
   SyncMutation,
@@ -167,6 +169,16 @@ export function App() {
   const lastGKeyRef = useRef<number>(0);
   const [newSectionName, setNewSectionName] = useState('');
   const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [shareProjectModal, setShareProjectModal] = useState<Project | null>(null);
+  const [shareDetails, setShareDetails] = useState<ProjectSharesResponse | null>(null);
+  const [shareLoading, setShareLoading] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
+  const [shareEmail, setShareEmail] = useState('');
+  const [shareSubmitting, setShareSubmitting] = useState(false);
+  const [shareInviteUrl, setShareInviteUrl] = useState<string | null>(null);
+  const [shareRemainingQuota, setShareRemainingQuota] = useState<number | null>(null);
+  const [incomingProjectInvites, setIncomingProjectInvites] = useState<IncomingProjectInvite[]>([]);
+  const [inviteActionBusyId, setInviteActionBusyId] = useState<string | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
   const [inlineSecAddId, setInlineSecAddId] = useState<string | null>(null);
   const [inlineSecTitle, setInlineSecTitle] = useState('');
@@ -268,6 +280,12 @@ export function App() {
       } else {
         updateState((prev) => mergePullIntoState(prev, delta));
       }
+      try {
+        const pendingInvites = await api.listPendingProjectInvites();
+        setIncomingProjectInvites(pendingInvites.invites);
+      } catch {
+        // Non-fatal; keep existing list
+      }
       setIsOnline(true);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
@@ -343,6 +361,7 @@ export function App() {
         if (shortcutsOpen) setShortcutsOpen(false);
         else if (searchOpen) setSearchOpen(false);
         else if (newProjectModal) setNewProjectModal(false);
+        else if (shareProjectModal) setShareProjectModal(null);
         else if (editingProject) setEditingProject(null);
         else if (settingsOpen) setSettingsOpen(false);
         else if (importModalOpen) setImportModalOpen(false);
@@ -359,7 +378,7 @@ export function App() {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (searchOpen || settingsOpen || newProjectModal || editingProject || importModalOpen || inviteModal || shortcutsOpen) {
+      if (searchOpen || settingsOpen || newProjectModal || editingProject || shareProjectModal || importModalOpen || inviteModal || shortcutsOpen) {
         return;
       }
 
@@ -878,6 +897,112 @@ export function App() {
     setEditingProject(null);
     setActiveView({ kind: 'today' });
   }
+
+  const openShareProjectModal = async (project: Project) => {
+    setShareProjectModal(project);
+    setShareDetails(null);
+    setShareError(null);
+    setShareEmail('');
+    setShareInviteUrl(null);
+    setShareRemainingQuota(null);
+    setShareLoading(true);
+    try {
+      const details = await api.listProjectShares(project.id);
+      setShareDetails(details);
+    } catch (err) {
+      setShareError(err instanceof Error ? err.message : 'Erro ao carregar compartilhamentos');
+    } finally {
+      setShareLoading(false);
+    }
+  };
+
+  const handleShareProjectSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!shareProjectModal) return;
+    const email = shareEmail.trim().toLowerCase();
+    if (!email) return;
+    setShareSubmitting(true);
+    setShareError(null);
+    setShareInviteUrl(null);
+    try {
+      const res = await api.shareProject(shareProjectModal.id, email);
+      setShareEmail('');
+      if (res.kind === 'account_invite') {
+        setShareInviteUrl(res.invite_url);
+        setShareRemainingQuota(res.remaining_quota);
+        showToast('Link de convite criado');
+      } else {
+        showToast('Convite enviado');
+      }
+      const details = await api.listProjectShares(shareProjectModal.id);
+      setShareDetails(details);
+    } catch (err) {
+      setShareError(err instanceof Error ? err.message : 'Erro ao compartilhar lista');
+    } finally {
+      setShareSubmitting(false);
+    }
+  };
+
+  const handleRemoveProjectMember = async (projectId: string, userId: string) => {
+    setShareError(null);
+    try {
+      await api.removeProjectMember(projectId, userId);
+      const isSelf = user?.id === userId;
+      if (isSelf) {
+        setShareProjectModal(null);
+        if (activeView.kind === 'project' && activeView.projectId === projectId) {
+          setActiveView({ kind: 'today' });
+        }
+        await runSync();
+        showToast('Você saiu da lista');
+      } else {
+        const details = await api.listProjectShares(projectId);
+        setShareDetails(details);
+        showToast('Membro removido');
+      }
+    } catch (err) {
+      setShareError(err instanceof Error ? err.message : 'Erro ao remover membro');
+    }
+  };
+
+  const handleRevokeProjectInvite = async (projectId: string, inviteId: string) => {
+    setShareError(null);
+    try {
+      await api.revokeProjectShareInvite(projectId, inviteId);
+      const details = await api.listProjectShares(projectId);
+      setShareDetails(details);
+      showToast('Convite revogado');
+    } catch (err) {
+      setShareError(err instanceof Error ? err.message : 'Erro ao revogar convite');
+    }
+  };
+
+  const handleAcceptProjectInvite = async (invite: IncomingProjectInvite) => {
+    setInviteActionBusyId(invite.id);
+    try {
+      await api.acceptProjectShareInvite(invite.id);
+      setIncomingProjectInvites((prev) => prev.filter((i) => i.id !== invite.id));
+      await runSync();
+      showToast(`Lista "${invite.project_name}" adicionada`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao aceitar convite');
+    } finally {
+      setInviteActionBusyId(null);
+    }
+  };
+
+  const handleDeclineProjectInvite = async (invite: IncomingProjectInvite) => {
+    setInviteActionBusyId(invite.id);
+    try {
+      await api.declineProjectShareInvite(invite.id);
+      setIncomingProjectInvites((prev) => prev.filter((i) => i.id !== invite.id));
+      showToast('Convite recusado');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Erro ao recusar convite');
+    } finally {
+      setInviteActionBusyId(null);
+    }
+  };
 
   function handleDeleteSection(sectionId: string, sectionName: string) {
     if (!window.confirm(`Excluir a seção "${sectionName}"? As tarefas continuarão na lista.`)) return;
@@ -1934,13 +2059,24 @@ export function App() {
               🔍
             </button>
             {currentProject && !currentProject.is_inbox && (
-              <button
-                type="button"
-                className="pill-btn"
-                onClick={() => setEditingProject({ ...currentProject })}
-              >
-                Editar lista
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={() => void openShareProjectModal(currentProject)}
+                >
+                  Compartilhar
+                </button>
+                {user && currentProject.owner_user_id === user.id && (
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    onClick={() => setEditingProject({ ...currentProject })}
+                  >
+                    Editar lista
+                  </button>
+                )}
+              </>
             )}
             <button
               type="button"
@@ -1970,6 +2106,42 @@ export function App() {
               </button>
             </div>
           )}
+          {incomingProjectInvites.map((invite) => (
+            <div
+              key={invite.id}
+              className="sync-warning-banner"
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}
+            >
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <span
+                  className="project-dot"
+                  style={{ background: invite.project_color || '#8b5cf6', display: 'inline-block' }}
+                />
+                <span>
+                  <strong>{invite.invited_by_name || invite.invited_by_email}</strong> quer compartilhar a lista{' '}
+                  <strong>{invite.project_name}</strong> com você
+                </span>
+              </span>
+              <div style={{ display: 'flex', gap: 6 }}>
+                <button
+                  type="button"
+                  className="seg-btn active"
+                  disabled={inviteActionBusyId === invite.id}
+                  onClick={() => void handleAcceptProjectInvite(invite)}
+                >
+                  {inviteActionBusyId === invite.id ? 'Aceitando...' : 'Aceitar'}
+                </button>
+                <button
+                  type="button"
+                  className="seg-btn"
+                  disabled={inviteActionBusyId === invite.id}
+                  onClick={() => void handleDeclineProjectInvite(invite)}
+                >
+                  Recusar
+                </button>
+              </div>
+            </div>
+          ))}
           {showPushPrompt && (
             <div
               className="sync-warning-banner"
@@ -2600,6 +2772,152 @@ export function App() {
               Desfazer
             </button>
           )}
+        </div>
+      )}
+
+      {shareProjectModal && (
+        <div className="modal-backdrop" onClick={() => setShareProjectModal(null)}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <h2>Compartilhar "{shareProjectModal.name}"</h2>
+            {shareError && <div className="auth-error">{shareError}</div>}
+            {shareLoading && <p className="muted-copy">Carregando...</p>}
+            {!shareLoading && shareDetails && (
+              <>
+                <div className="form-field">
+                  <label>Dono da lista</label>
+                  <div className="share-row">
+                    <span>
+                      <strong>{shareDetails.owner.display_name || shareDetails.owner.email}</strong>{' '}
+                      <span className="muted-copy">({shareDetails.owner.email})</span>
+                    </span>
+                  </div>
+                </div>
+
+                {user && shareProjectModal.owner_user_id === user.id && (
+                  <form onSubmit={handleShareProjectSubmit} style={{ marginBottom: 14 }}>
+                    <div className="form-field">
+                      <label htmlFor="share-project-email">Convidar por e-mail</label>
+                      <div style={{ display: 'flex', gap: 8 }}>
+                        <input
+                          id="share-project-email"
+                          type="email"
+                          required
+                          placeholder="pessoa@exemplo.com"
+                          value={shareEmail}
+                          onChange={(e) => setShareEmail(e.target.value)}
+                          style={{ flex: 1 }}
+                        />
+                        <button
+                          type="submit"
+                          className="btn-primary"
+                          style={{ width: 'auto', marginTop: 0 }}
+                          disabled={shareSubmitting}
+                        >
+                          {shareSubmitting ? 'Enviando...' : 'Convidar'}
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                )}
+
+                {shareInviteUrl && (
+                  <div className="form-field">
+                    <label>Link de convite criado</label>
+                    <p className="muted-copy" style={{ marginTop: 0 }}>
+                      Este e-mail ainda não tem conta. Envie este link para a pessoa se cadastrar e entrar na lista
+                      {shareRemainingQuota !== null && shareRemainingQuota >= 0
+                        ? ` (${shareRemainingQuota} convite(s) restante(s)).`
+                        : '.'}
+                    </p>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <input type="text" readOnly value={shareInviteUrl} style={{ flex: 1 }} />
+                      <button
+                        type="button"
+                        className="btn-secondary"
+                        onClick={() => {
+                          void navigator.clipboard.writeText(shareInviteUrl);
+                          showToast('Link copiado');
+                        }}
+                      >
+                        Copiar
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                <div className="form-field">
+                  <label>Membros ({shareDetails.members.length})</label>
+                  {shareDetails.members.length === 0 ? (
+                    <p className="muted-copy" style={{ margin: '4px 0' }}>
+                      Nenhum colaborador ainda.
+                    </p>
+                  ) : (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {shareDetails.members.map((m) => (
+                        <div
+                          key={m.user_id}
+                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+                        >
+                          <span>
+                            {m.display_name || m.email}{' '}
+                            <span className="muted-copy">({m.email})</span>
+                          </span>
+                          {user && shareProjectModal.owner_user_id === user.id && (
+                            <button
+                              type="button"
+                              className="btn-secondary"
+                              onClick={() => void handleRemoveProjectMember(shareProjectModal.id, m.user_id)}
+                            >
+                              Remover
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {user && shareProjectModal.owner_user_id === user.id && shareDetails.pending_invites.length > 0 && (
+                  <div className="form-field">
+                    <label>Convites pendentes ({shareDetails.pending_invites.length})</label>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {shareDetails.pending_invites.map((inv) => (
+                        <div
+                          key={inv.id}
+                          style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}
+                        >
+                          <span>{inv.invitee_email}</span>
+                          <button
+                            type="button"
+                            className="btn-secondary"
+                            onClick={() => void handleRevokeProjectInvite(shareProjectModal.id, inv.id)}
+                          >
+                            Revogar
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
+            <div className="modal-actions" style={{ justifyContent: 'space-between' }}>
+              {user && shareProjectModal.owner_user_id !== user.id ? (
+                <button
+                  type="button"
+                  className="danger-btn"
+                  onClick={() => void handleRemoveProjectMember(shareProjectModal.id, user.id)}
+                >
+                  Sair da lista
+                </button>
+              ) : (
+                <span />
+              )}
+              <button type="button" className="btn-secondary" onClick={() => setShareProjectModal(null)}>
+                Fechar
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

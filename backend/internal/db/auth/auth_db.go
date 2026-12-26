@@ -15,12 +15,13 @@ type Store interface {
 		nowRFC3339 string,
 		user UserRow,
 		session SessionRow,
-	) error
+	) (*string, error)
 	CreateSession(ctx context.Context, session SessionRow) error
 	MaybeGetSessionByTokenHash(ctx context.Context, tokenHash string) (*SessionRow, error)
 	TouchSession(ctx context.Context, sessionID string, lastSeenAtRFC3339 string) error
 	DeleteSessionByTokenHash(ctx context.Context, tokenHash string) error
 	CreateInvite(ctx context.Context, invite InviteRow) error
+	CountInvitesByUser(ctx context.Context, userID string) (int, error)
 	MaybeGetInviteByTokenHash(ctx context.Context, tokenHash string) (*InviteRow, error)
 	ListUsers(ctx context.Context) ([]UserRow, error)
 	DeleteUserByID(ctx context.Context, userID string) error

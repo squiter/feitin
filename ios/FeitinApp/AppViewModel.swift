@@ -104,6 +104,7 @@ final class AppViewModel {
     var adminUsers: [AdminUser] = []
     var lastBackup: AdminBackupInfo?
     var serverVersion: String = "—"
+    var pendingProjectInvites: [PendingProjectInvite] = []
 
     var soundEnabled: Bool = true {
         didSet {
@@ -318,6 +319,7 @@ final class AppViewModel {
         apiTokens = []
         adminUsers = []
         lastBackup = nil
+        pendingProjectInvites = []
         authState = .signedOut
     }
 
@@ -335,9 +337,64 @@ final class AppViewModel {
             self.outboxCount = state.outbox.count
             lastSyncedAt = Date()
             await reconcileNotifications()
+            await refreshPendingProjectInvites()
         } catch {
             syncError = error.localizedDescription
         }
+    }
+
+    func refreshPendingProjectInvites() async {
+        guard let apiClient else { return }
+        if let invites = try? await apiClient.listPendingProjectInvites() {
+            self.pendingProjectInvites = invites
+        }
+    }
+
+    func acceptProjectInvite(_ invite: PendingProjectInvite) async {
+        guard let apiClient else { return }
+        do {
+            _ = try await apiClient.acceptProjectShareInvite(inviteID: invite.id)
+            pendingProjectInvites.removeAll { $0.id == invite.id }
+            await syncNow()
+        } catch {
+            syncError = error.localizedDescription
+        }
+    }
+
+    func declineProjectInvite(_ invite: PendingProjectInvite) async {
+        guard let apiClient else { return }
+        do {
+            try await apiClient.declineProjectShareInvite(inviteID: invite.id)
+            pendingProjectInvites.removeAll { $0.id == invite.id }
+        } catch {
+            syncError = error.localizedDescription
+        }
+    }
+
+    func listProjectShares(projectID: String) async throws -> ProjectSharesResponse {
+        guard let apiClient else { throw FeitinAPIError.unauthorized }
+        return try await apiClient.listProjectShares(projectID: projectID)
+    }
+
+    func shareProject(projectID: String, email: String) async throws -> ShareProjectResult {
+        guard let apiClient else { throw FeitinAPIError.unauthorized }
+        return try await apiClient.shareProject(projectID: projectID, email: email)
+    }
+
+    func removeProjectMember(projectID: String, userID: String) async throws {
+        guard let apiClient else { throw FeitinAPIError.unauthorized }
+        try await apiClient.removeProjectMember(projectID: projectID, userID: userID)
+    }
+
+    func revokeProjectShareInvite(projectID: String, inviteID: String) async throws {
+        guard let apiClient else { throw FeitinAPIError.unauthorized }
+        try await apiClient.revokeProjectShareInvite(projectID: projectID, inviteID: inviteID)
+    }
+
+    func leaveProject(_ project: Project) async throws {
+        guard let apiClient, let userID = currentUser?.id else { throw FeitinAPIError.unauthorized }
+        try await apiClient.removeProjectMember(projectID: project.id, userID: userID)
+        await syncNow()
     }
 
     func addTaskFromQuickAdd(_ input: String, defaultProjectID: String? = nil) async {

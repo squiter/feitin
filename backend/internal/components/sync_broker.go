@@ -8,9 +8,10 @@ import (
 
 // SyncEvent is a lightweight cursor nudge pushed over SSE to connected clients.
 type SyncEvent struct {
-	Cursor      int64
-	Visibility  models.ProjectVisibility
-	OwnerUserID string
+	Cursor        int64
+	Visibility    models.ProjectVisibility
+	OwnerUserID   string
+	MemberUserIDs []string
 }
 
 type syncSubscriber struct {
@@ -69,10 +70,20 @@ func (b *SyncBroker) Publish(event SyncEvent) {
 	defer b.mu.RUnlock()
 
 	for _, sub := range b.subscribers {
-		if sub.userID != event.OwnerUserID {
-			if event.Visibility != models.ProjectVisibilityShared || sub.scope != models.AccountScopeHousehold {
-				continue
+		allowed := sub.userID == event.OwnerUserID
+		if !allowed && len(event.MemberUserIDs) > 0 {
+			for _, mid := range event.MemberUserIDs {
+				if mid == sub.userID {
+					allowed = true
+					break
+				}
 			}
+		}
+		if !allowed && len(event.MemberUserIDs) == 0 && event.Visibility == models.ProjectVisibilityShared && sub.scope == models.AccountScopeHousehold {
+			allowed = true
+		}
+		if !allowed {
+			continue
 		}
 		select {
 		case sub.ch <- event:

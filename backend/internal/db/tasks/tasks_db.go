@@ -34,6 +34,18 @@ type Store interface {
 	UpdateTask(ctx context.Context, row TaskRow) error
 	SoftDeleteTask(ctx context.Context, taskID string, deletedAtRFC3339 string) error
 
+	// Project sharing
+	IsProjectMember(ctx context.Context, projectID string, userID string) (bool, error)
+	ListProjectMemberIDs(ctx context.Context, projectID string) ([]string, error)
+	ListProjectShares(ctx context.Context, projectID string) (ProjectOwnerRow, []ProjectMemberRow, []ProjectShareInviteRow, error)
+	CreateProjectShareInvite(ctx context.Context, row ProjectShareInviteRow) error
+	ListPendingProjectShareInvitesByEmail(ctx context.Context, email string) ([]ProjectShareInviteRow, error)
+	GetProjectShareInviteByID(ctx context.Context, inviteID string) (ProjectShareInviteRow, error)
+	AcceptProjectShareInvite(ctx context.Context, inviteID string, userID string, nowRFC3339 string) (string, error)
+	DeclineProjectShareInvite(ctx context.Context, inviteID string, nowRFC3339 string) error
+	RevokeProjectShareInvite(ctx context.Context, projectID string, inviteID string, nowRFC3339 string) error
+	RemoveProjectMember(ctx context.Context, projectID string, userID string, nowRFC3339 string) error
+
 	// Account reset
 	ClearUserAccountData(ctx context.Context, ownerUserID string, deletedAtRFC3339 string) (deletedProjects int, deletedSections int, deletedTasks int, err error)
 }

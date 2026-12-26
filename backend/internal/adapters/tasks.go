@@ -270,3 +270,58 @@ func cloneIntPtr(p *int) *int {
 	v := *p
 	return &v
 }
+
+// ProjectOwnerFromRow converts a ProjectOwnerRow to a domain ProjectOwnerSummary.
+func ProjectOwnerFromRow(row tasksdb.ProjectOwnerRow) models.ProjectOwnerSummary {
+	return models.ProjectOwnerSummary{
+		UserID:      row.UserID,
+		Email:       row.Email,
+		DisplayName: row.DisplayName,
+	}
+}
+
+// ProjectMemberFromRow converts a ProjectMemberRow to a domain ProjectMember.
+func ProjectMemberFromRow(row tasksdb.ProjectMemberRow) (models.ProjectMember, error) {
+	createdAt, err := time.Parse(time.RFC3339, row.CreatedAt)
+	if err != nil {
+		return models.ProjectMember{}, fmt.Errorf("parse project member created_at: %w", err)
+	}
+	return models.ProjectMember{
+		ProjectID:   row.ProjectID,
+		UserID:      row.UserID,
+		Email:       row.Email,
+		DisplayName: row.DisplayName,
+		Role:        models.ProjectMemberRole(row.Role),
+		CreatedAt:   createdAt.UTC(),
+	}, nil
+}
+
+// ProjectShareInviteFromRow converts a ProjectShareInviteRow to a domain ProjectShareInvite.
+func ProjectShareInviteFromRow(row tasksdb.ProjectShareInviteRow) (models.ProjectShareInvite, error) {
+	createdAt, err := time.Parse(time.RFC3339, row.CreatedAt)
+	if err != nil {
+		return models.ProjectShareInvite{}, fmt.Errorf("parse project share invite created_at: %w", err)
+	}
+	var respondedAt *time.Time
+	if row.MaybeRespondedAt != nil {
+		t, err := time.Parse(time.RFC3339, *row.MaybeRespondedAt)
+		if err != nil {
+			return models.ProjectShareInvite{}, fmt.Errorf("parse project share invite responded_at: %w", err)
+		}
+		u := t.UTC()
+		respondedAt = &u
+	}
+	return models.ProjectShareInvite{
+		ID:               row.ID,
+		ProjectID:        row.ProjectID,
+		ProjectName:      row.ProjectName,
+		ProjectColor:     row.ProjectColor,
+		InvitedByUserID:  row.InvitedByUserID,
+		InvitedByName:    row.InvitedByName,
+		InvitedByEmail:   row.InvitedByEmail,
+		InviteeEmail:     row.InviteeEmail,
+		Status:           models.ProjectShareInviteStatus(row.Status),
+		CreatedAt:        createdAt.UTC(),
+		MaybeRespondedAt: respondedAt,
+	}, nil
+}

@@ -2,7 +2,10 @@ import type {
   AccountScope,
   APITokenInfo,
   AuthStatus,
+  IncomingProjectInvite,
+  ProjectSharesResponse,
   Reminder,
+  ShareProjectResponse,
   SyncMutation,
   SyncPullResponse,
   SyncPushResponse,
@@ -271,5 +274,46 @@ export const api = {
       '/api/v1/account/clear-data',
       { method: 'POST' },
     );
+  },
+
+  listProjectShares(projectId: string): Promise<ProjectSharesResponse> {
+    return requestJSON<ProjectSharesResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/shares`);
+  },
+
+  shareProject(projectId: string, email: string): Promise<ShareProjectResponse> {
+    return requestJSON<ShareProjectResponse>(`/api/v1/projects/${encodeURIComponent(projectId)}/shares`, {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    });
+  },
+
+  removeProjectMember(projectId: string, userId: string): Promise<void> {
+    return requestJSON<void>(`/api/v1/projects/${encodeURIComponent(projectId)}/shares/${encodeURIComponent(userId)}`, {
+      method: 'DELETE',
+    });
+  },
+
+  revokeProjectShareInvite(projectId: string, inviteId: string): Promise<void> {
+    return requestJSON<void>(
+      `/api/v1/projects/${encodeURIComponent(projectId)}/share-invites/${encodeURIComponent(inviteId)}`,
+      { method: 'DELETE' },
+    );
+  },
+
+  listPendingProjectInvites(): Promise<{ invites: IncomingProjectInvite[] }> {
+    return requestJSON<{ invites: IncomingProjectInvite[] }>('/api/v1/project-invites');
+  },
+
+  acceptProjectShareInvite(inviteId: string): Promise<{ project_id: string }> {
+    return requestJSON<{ project_id: string }>(
+      `/api/v1/project-invites/${encodeURIComponent(inviteId)}/accept`,
+      { method: 'POST' },
+    );
+  },
+
+  declineProjectShareInvite(inviteId: string): Promise<void> {
+    return requestJSON<void>(`/api/v1/project-invites/${encodeURIComponent(inviteId)}/decline`, {
+      method: 'POST',
+    });
   },
 };

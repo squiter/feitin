@@ -10,6 +10,7 @@ struct ProjectsView: View {
     @State private var newVisibility: ProjectVisibility = .personal
     @State private var newColor = "#b362ff"
     @State private var editingProject: Project?
+    @State private var sharingProject: Project?
     @State private var editName = ""
     @State private var editVisibility: ProjectVisibility = .personal
     @State private var editColor = "#b362ff"
@@ -35,6 +36,45 @@ struct ProjectsView: View {
     var body: some View {
         NavigationStack {
             List {
+                if !viewModel.pendingProjectInvites.isEmpty {
+                    SwiftUI.Section("Convites de listas") {
+                        ForEach(viewModel.pendingProjectInvites) { invite in
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack(spacing: 8) {
+                                    Circle()
+                                        .fill(Color(hex: invite.projectColor.isEmpty ? "#b362ff" : invite.projectColor))
+                                        .frame(width: 10, height: 10)
+                                    Text(invite.projectName)
+                                        .font(.body.weight(.semibold))
+                                }
+                                Text("Convidado por \(invite.invitedByName?.isEmpty == false ? (invite.invitedByName ?? invite.invitedByEmail) : invite.invitedByEmail)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                HStack(spacing: 12) {
+                                    Button {
+                                        Task { await viewModel.acceptProjectInvite(invite) }
+                                    } label: {
+                                        Text("Aceitar")
+                                            .font(.subheadline.weight(.semibold))
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(FeitinTheme.lavenderText(colorScheme))
+
+                                    Button(role: .destructive) {
+                                        Task { await viewModel.declineProjectInvite(invite) }
+                                    } label: {
+                                        Text("Recusar")
+                                            .font(.subheadline.weight(.semibold))
+                                    }
+                                    .buttonStyle(.bordered)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                            .listRowBackground(FeitinTheme.cardSurface(colorScheme))
+                        }
+                    }
+                }
+
                 SwiftUI.Section {
                     NavigationLink {
                         TaskListView(filter: .inbox)
@@ -109,6 +149,9 @@ struct ProjectsView: View {
             .sheet(item: $editingProject) { project in
                 editProjectSheet(project)
             }
+            .sheet(item: $sharingProject) { project in
+                ProjectShareSheet(project: project)
+            }
         }
     }
 
@@ -135,16 +178,49 @@ struct ProjectsView: View {
             }
         }
         .listRowBackground(FeitinTheme.cardSurface(colorScheme))
-        .swipeActions(edge: .leading) {
+        .contextMenu {
             Button {
-                editName = project.name
-                editVisibility = project.visibility
-                editColor = project.color.isEmpty ? "#b362ff" : project.color
-                editingProject = project
+                sharingProject = project
             } label: {
-                Label("Editar", systemImage: "pencil")
+                Label("Compartilhar", systemImage: "person.badge.plus")
             }
-            .tint(FeitinTheme.lavenderText(colorScheme))
+
+            if project.ownerUserID == viewModel.currentUser?.id {
+                Button {
+                    editName = project.name
+                    editVisibility = project.visibility
+                    editColor = project.color.isEmpty ? "#b362ff" : project.color
+                    editingProject = project
+                } label: {
+                    Label("Editar", systemImage: "pencil")
+                }
+
+                Button(role: .destructive) {
+                    Task { await viewModel.deleteProject(project) }
+                } label: {
+                    Label("Excluir", systemImage: "trash")
+                }
+            }
+        }
+        .swipeActions(edge: .leading) {
+            if project.ownerUserID == viewModel.currentUser?.id {
+                Button {
+                    editName = project.name
+                    editVisibility = project.visibility
+                    editColor = project.color.isEmpty ? "#b362ff" : project.color
+                    editingProject = project
+                } label: {
+                    Label("Editar", systemImage: "pencil")
+                }
+                .tint(FeitinTheme.lavenderText(colorScheme))
+            } else {
+                Button {
+                    sharingProject = project
+                } label: {
+                    Label("Compartilhar", systemImage: "person.2")
+                }
+                .tint(FeitinTheme.lavenderText(colorScheme))
+            }
         }
         .swipeActions(edge: .trailing) {
             if project.ownerUserID == viewModel.currentUser?.id {
@@ -194,6 +270,17 @@ struct ProjectsView: View {
                         }
                     }
                     .padding(.vertical, 4)
+                    .listRowBackground(FeitinTheme.cardSurface(colorScheme))
+                }
+
+                SwiftUI.Section {
+                    Button {
+                        editingProject = nil
+                        sharingProject = project
+                    } label: {
+                        Label("Compartilhar lista", systemImage: "person.badge.plus")
+                            .foregroundStyle(FeitinTheme.lavenderText(colorScheme))
+                    }
                     .listRowBackground(FeitinTheme.cardSurface(colorScheme))
                 }
             }

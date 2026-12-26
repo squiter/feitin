@@ -8,6 +8,7 @@ type UserRow struct {
 	PasswordHash string
 	Role         string
 	Scope        string
+	InviteQuota  int
 	CreatedAt    string
 	UpdatedAt    string
 }
@@ -28,6 +29,7 @@ type InviteRow struct {
 	TokenHash         string
 	CreatedByUserID   string
 	Scope             string
+	MaybeProjectID    *string
 	ExpiresAt         string
 	MaybeUsedByUserID *string
 	MaybeUsedAt       *string

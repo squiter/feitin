@@ -135,6 +135,13 @@ public protocol FeitinAPI: Sendable {
     func listTaskReminders(taskID: String) async throws -> [TaskReminderInfo]
     func createTaskReminder(taskID: String, remindAt: String) async throws -> TaskReminderInfo
     func deleteReminder(id: String) async throws
+    func listProjectShares(projectID: String) async throws -> ProjectSharesResponse
+    func shareProject(projectID: String, email: String) async throws -> ShareProjectResult
+    func removeProjectMember(projectID: String, userID: String) async throws
+    func revokeProjectShareInvite(projectID: String, inviteID: String) async throws
+    func listPendingProjectInvites() async throws -> [PendingProjectInvite]
+    func acceptProjectShareInvite(inviteID: String) async throws -> String
+    func declineProjectShareInvite(inviteID: String) async throws
 }
 
 private struct AuthUserResponse: Decodable {
@@ -421,6 +428,48 @@ public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
     public func deleteReminder(id: String) async throws {
         let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
         _ = try await performRaw(path: "/api/v1/reminders/\(encoded)", method: "DELETE", bodyData: nil)
+    }
+
+    public func listProjectShares(projectID: String) async throws -> ProjectSharesResponse {
+        try await request(path: "/api/v1/projects/\(projectID)/shares", method: "GET")
+    }
+
+    public func shareProject(projectID: String, email: String) async throws -> ShareProjectResult {
+        struct ShareBody: Encodable {
+            let email: String
+        }
+        return try await request(
+            path: "/api/v1/projects/\(projectID)/shares",
+            method: "POST",
+            body: ShareBody(email: email)
+        )
+    }
+
+    public func removeProjectMember(projectID: String, userID: String) async throws {
+        _ = try await performRaw(path: "/api/v1/projects/\(projectID)/shares/\(userID)", method: "DELETE", bodyData: nil)
+    }
+
+    public func revokeProjectShareInvite(projectID: String, inviteID: String) async throws {
+        _ = try await performRaw(path: "/api/v1/projects/\(projectID)/share-invites/\(inviteID)", method: "DELETE", bodyData: nil)
+    }
+
+    public func listPendingProjectInvites() async throws -> [PendingProjectInvite] {
+        let res: PendingProjectInvitesResponse = try await request(path: "/api/v1/project-invites", method: "GET")
+        return res.invites
+    }
+
+    public func acceptProjectShareInvite(inviteID: String) async throws -> String {
+        struct EmptyBody: Encodable {}
+        let res: AcceptProjectInviteResponse = try await request(
+            path: "/api/v1/project-invites/\(inviteID)/accept",
+            method: "POST",
+            body: EmptyBody()
+        )
+        return res.projectID
+    }
+
+    public func declineProjectShareInvite(inviteID: String) async throws {
+        _ = try await performRaw(path: "/api/v1/project-invites/\(inviteID)/decline", method: "POST", bodyData: nil)
     }
 
     private func request<Response: Decodable>(

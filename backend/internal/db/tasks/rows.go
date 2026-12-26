@@ -49,3 +49,35 @@ type TaskRow struct {
 	UpdatedAt               string
 	MaybeDeletedAt          *string
 }
+
+// ProjectOwnerRow represents a project owner's summary fields.
+type ProjectOwnerRow struct {
+	UserID      string
+	Email       string
+	DisplayName string
+}
+
+// ProjectMemberRow represents a persisted record in project_members joined with user details.
+type ProjectMemberRow struct {
+	ProjectID   string
+	UserID      string
+	Email       string
+	DisplayName string
+	Role        string
+	CreatedAt   string
+}
+
+// ProjectShareInviteRow represents a persisted record in project_share_invites joined with project/inviter details.
+type ProjectShareInviteRow struct {
+	ID               string
+	ProjectID        string
+	ProjectName      string
+	ProjectColor     string
+	InvitedByUserID  string
+	InvitedByName    string
+	InvitedByEmail   string
+	InviteeEmail     string
+	Status           string
+	CreatedAt        string
+	MaybeRespondedAt *string
+}

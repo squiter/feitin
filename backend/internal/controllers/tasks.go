@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"context"
+	"crypto/rand"
 	"strings"
 	"sync"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/squiter/feitin/backend/internal/adapters"
+	authdb "github.com/squiter/feitin/backend/internal/db/auth"
 	remindersdb "github.com/squiter/feitin/backend/internal/db/reminders"
 	tasksdb "github.com/squiter/feitin/backend/internal/db/tasks"
 	domainerrors "github.com/squiter/feitin/backend/internal/errors"
@@ -19,6 +21,7 @@ import (
 // TaskDeps bundles dependencies injected into stateless task/project/section controllers.
 type TaskDeps struct {
 	Store         tasksdb.Store
+	AuthStore     authdb.Store
 	ReminderStore remindersdb.Store
 	Location      *time.Location
 	WriteLock     *sync.Mutex
@@ -172,6 +175,9 @@ func UpdateProject(ctx context.Context, actor models.User, projectID string, inp
 
 	project, err := getAccessibleProject(ctx, actor, projectID, deps)
 	if err != nil {
+		return models.Project{}, err
+	}
+	if err := logic.CanManageProjectMetadata(project, actor); err != nil {
 		return models.Project{}, err
 	}
 	prevVisibility := project.Visibility
@@ -696,7 +702,20 @@ func getAccessibleProject(ctx context.Context, actor models.User, projectID stri
 	if err != nil {
 		return models.Project{}, err
 	}
-	if !logic.CanAccessProject(project, actor) {
+	if project.MaybeDeletedAt != nil {
+		return models.Project{}, domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
+	}
+	if project.OwnerUserID == actor.ID {
+		return project, nil
+	}
+	if project.Visibility != models.ProjectVisibilityShared {
+		return models.Project{}, domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
+	}
+	isMember, err := deps.Store.IsProjectMember(ctx, project.ID, actor.ID)
+	if err != nil {
+		return models.Project{}, err
+	}
+	if !isMember {
 		return models.Project{}, domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
 	}
 	return project, nil
@@ -744,4 +763,222 @@ func (d TaskDeps) newID() string {
 		return d.NewID()
 	}
 	return uuid.NewString()
+}
+
+// ListProjectShares returns the owner, active collaborators, and pending invites for an accessible project.
+func ListProjectShares(ctx context.Context, actor models.User, projectID string, deps TaskDeps) (models.ProjectSharesSummary, error) {
+	if _, err := getAccessibleProject(ctx, actor, projectID, deps); err != nil {
+		return models.ProjectSharesSummary{}, err
+	}
+	ownerRow, memberRows, inviteRows, err := deps.Store.ListProjectShares(ctx, projectID)
+	if err != nil {
+		return models.ProjectSharesSummary{}, err
+	}
+	members := make([]models.ProjectMember, 0, len(memberRows))
+	for _, r := range memberRows {
+		m, err := adapters.ProjectMemberFromRow(r)
+		if err != nil {
+			return models.ProjectSharesSummary{}, err
+		}
+		members = append(members, m)
+	}
+	invites := make([]models.ProjectShareInvite, 0, len(inviteRows))
+	for _, r := range inviteRows {
+		inv, err := adapters.ProjectShareInviteFromRow(r)
+		if err != nil {
+			return models.ProjectSharesSummary{}, err
+		}
+		invites = append(invites, inv)
+	}
+	return models.ProjectSharesSummary{
+		Owner:          adapters.ProjectOwnerFromRow(ownerRow),
+		Members:        members,
+		PendingInvites: invites,
+	}, nil
+}
+
+// ShareProject invites an existing user to collaborate on a project or generates an account invite link bound to the project.
+func ShareProject(
+	ctx context.Context,
+	actor models.User,
+	projectID string,
+	rawEmail string,
+	publicURL string,
+	deps TaskDeps,
+) (models.ShareProjectResult, error) {
+	project, err := getAccessibleProject(ctx, actor, projectID, deps)
+	if err != nil {
+		return models.ShareProjectResult{}, err
+	}
+	if err := logic.CanShareProject(project, actor); err != nil {
+		return models.ShareProjectResult{}, err
+	}
+	email, err := logic.NormalizeEmail(rawEmail)
+	if err != nil {
+		return models.ShareProjectResult{}, err
+	}
+	if strings.EqualFold(email, actor.Email) {
+		return models.ShareProjectResult{}, domainerrors.Wrap(domainerrors.ErrInvalidInput, "cannot share a project with yourself")
+	}
+
+	existingUser, err := deps.AuthStore.MaybeGetUserByEmail(ctx, email)
+	if err != nil {
+		return models.ShareProjectResult{}, err
+	}
+
+	now := deps.now()
+	nowStr := now.UTC().Format(time.RFC3339)
+
+	if existingUser != nil {
+		isMember, err := deps.Store.IsProjectMember(ctx, project.ID, existingUser.ID)
+		if err != nil {
+			return models.ShareProjectResult{}, err
+		}
+		if isMember {
+			return models.ShareProjectResult{}, domainerrors.Wrap(domainerrors.ErrConflict, "user is already a member of this project")
+		}
+		row := tasksdb.ProjectShareInviteRow{
+			ID:              deps.newID(),
+			ProjectID:       project.ID,
+			ProjectName:     project.Name,
+			ProjectColor:    project.Color,
+			InvitedByUserID: actor.ID,
+			InvitedByName:   actor.DisplayName,
+			InvitedByEmail:  actor.Email,
+			InviteeEmail:    email,
+			Status:          string(models.ProjectShareInviteStatusPending),
+			CreatedAt:       nowStr,
+		}
+		if err := deps.Store.CreateProjectShareInvite(ctx, row); err != nil {
+			return models.ShareProjectResult{}, err
+		}
+		inv, err := adapters.ProjectShareInviteFromRow(row)
+		if err != nil {
+			return models.ShareProjectResult{}, err
+		}
+		return models.ShareProjectResult{
+			Kind:        "project_invite",
+			MaybeInvite: &inv,
+		}, nil
+	}
+
+	createdCount, err := deps.AuthStore.CountInvitesByUser(ctx, actor.ID)
+	if err != nil {
+		return models.ShareProjectResult{}, err
+	}
+	remainingQuota, err := logic.CanCreateAccountInvite(actor, createdCount)
+	if err != nil {
+		return models.ShareProjectResult{}, err
+	}
+
+	rawBytes := make([]byte, 32)
+	if _, err := rand.Read(rawBytes); err != nil {
+		return models.ShareProjectResult{}, err
+	}
+	rawToken, err := logic.EncodeOpaqueToken(rawBytes)
+	if err != nil {
+		return models.ShareProjectResult{}, err
+	}
+	tokenHash := logic.HashToken(rawToken)
+	expiresAt := now.Add(7 * 24 * time.Hour).UTC()
+	invite := models.Invite{
+		ID:              deps.newID(),
+		TokenHash:       tokenHash,
+		CreatedByUserID: actor.ID,
+		Scope:           models.AccountScopeIsolated,
+		MaybeProjectID:  &project.ID,
+		ExpiresAt:       expiresAt,
+		CreatedAt:       now,
+	}
+	if err := deps.AuthStore.CreateInvite(ctx, adapters.InviteModelToRow(invite)); err != nil {
+		return models.ShareProjectResult{}, err
+	}
+	inviteURL := strings.TrimRight(publicURL, "/") + "/register?invite=" + rawToken
+	return models.ShareProjectResult{
+		Kind:                  "account_invite",
+		MaybeAccountInviteURL: &inviteURL,
+		MaybeAccountToken:     &rawToken,
+		MaybeAccountExpiresAt: &expiresAt,
+		MaybeRemainingQuota:   &remainingQuota,
+	}, nil
+}
+
+// RemoveProjectMember removes a collaborator from a project (or allows a collaborator to leave).
+func RemoveProjectMember(ctx context.Context, actor models.User, projectID string, targetUserID string, deps TaskDeps) error {
+	project, err := getAccessibleProject(ctx, actor, projectID, deps)
+	if err != nil {
+		return err
+	}
+	if err := logic.CanRemoveProjectMember(project, actor, targetUserID); err != nil {
+		return err
+	}
+	if targetUserID == project.OwnerUserID {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "project owner cannot be removed")
+	}
+	if err := deps.Store.RemoveProjectMember(ctx, project.ID, targetUserID, deps.now().UTC().Format(time.RFC3339)); err != nil {
+		return err
+	}
+	deps.notifySync(ctx, models.ProjectVisibilityShared, project.OwnerUserID)
+	return nil
+}
+
+// RevokeProjectShareInvite revokes a pending project share invite. Only the project owner may revoke.
+func RevokeProjectShareInvite(ctx context.Context, actor models.User, projectID string, inviteID string, deps TaskDeps) error {
+	project, err := getAccessibleProject(ctx, actor, projectID, deps)
+	if err != nil {
+		return err
+	}
+	if err := logic.CanShareProject(project, actor); err != nil {
+		return err
+	}
+	return deps.Store.RevokeProjectShareInvite(ctx, project.ID, inviteID, deps.now().UTC().Format(time.RFC3339))
+}
+
+// ListPendingProjectInvites lists all pending project share invites addressed to actor's email.
+func ListPendingProjectInvites(ctx context.Context, actor models.User, deps TaskDeps) ([]models.ProjectShareInvite, error) {
+	rows, err := deps.Store.ListPendingProjectShareInvitesByEmail(ctx, actor.Email)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]models.ProjectShareInvite, 0, len(rows))
+	for _, r := range rows {
+		inv, err := adapters.ProjectShareInviteFromRow(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, inv)
+	}
+	return out, nil
+}
+
+// AcceptProjectShareInvite accepts a pending project share invite addressed to actor.
+func AcceptProjectShareInvite(ctx context.Context, actor models.User, inviteID string, deps TaskDeps) (string, error) {
+	inv, err := deps.Store.GetProjectShareInviteByID(ctx, inviteID)
+	if err != nil {
+		return "", err
+	}
+	if !strings.EqualFold(inv.InviteeEmail, actor.Email) {
+		return "", domainerrors.Wrap(domainerrors.ErrForbidden, "invite is not addressed to you")
+	}
+	if inv.Status != string(models.ProjectShareInviteStatusPending) {
+		return "", domainerrors.Wrap(domainerrors.ErrConflict, "invite is no longer pending")
+	}
+	projectID, err := deps.Store.AcceptProjectShareInvite(ctx, inviteID, actor.ID, deps.now().UTC().Format(time.RFC3339))
+	if err != nil {
+		return "", err
+	}
+	deps.notifySync(ctx, models.ProjectVisibilityShared, inv.InvitedByUserID)
+	return projectID, nil
+}
+
+// DeclineProjectShareInvite declines a pending project share invite addressed to actor.
+func DeclineProjectShareInvite(ctx context.Context, actor models.User, inviteID string, deps TaskDeps) error {
+	inv, err := deps.Store.GetProjectShareInviteByID(ctx, inviteID)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(inv.InviteeEmail, actor.Email) {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "invite is not addressed to you")
+	}
+	return deps.Store.DeclineProjectShareInvite(ctx, inviteID, deps.now().UTC().Format(time.RFC3339))
 }

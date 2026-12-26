@@ -233,3 +233,52 @@ func TestValidatePriorityAndNormalizeLabels(t *testing.T) {
 		t.Fatalf("NormalizeLabels whitespace err = %v, want ErrInvalidInput", err)
 	}
 }
+
+func TestProjectSharingPermissionsAndQuota(t *testing.T) {
+	owner := models.User{ID: "u1", Role: models.UserRoleMember, InviteQuota: 3}
+	collab := models.User{ID: "u2", Role: models.UserRoleMember, InviteQuota: 3}
+	admin := models.User{ID: "u3", Role: models.UserRoleAdmin, InviteQuota: 3}
+
+	proj := models.Project{ID: "p1", OwnerUserID: "u1"}
+	inbox := models.Project{ID: "p2", OwnerUserID: "u1", IsInbox: true}
+
+	if err := logic.CanShareProject(proj, owner); err != nil {
+		t.Fatalf("owner should be able to share project: %v", err)
+	}
+	if err := logic.CanShareProject(proj, collab); !errors.Is(err, domainerrors.ErrForbidden) {
+		t.Fatalf("collaborator share err = %v, want ErrForbidden", err)
+	}
+	if err := logic.CanShareProject(inbox, owner); !errors.Is(err, domainerrors.ErrForbidden) {
+		t.Fatalf("inbox share err = %v, want ErrForbidden", err)
+	}
+
+	if err := logic.CanManageProjectMetadata(proj, owner); err != nil {
+		t.Fatalf("owner should manage metadata: %v", err)
+	}
+	if err := logic.CanManageProjectMetadata(proj, collab); !errors.Is(err, domainerrors.ErrForbidden) {
+		t.Fatalf("collaborator manage metadata err = %v, want ErrForbidden", err)
+	}
+
+	if err := logic.CanRemoveProjectMember(proj, owner, "u2"); err != nil {
+		t.Fatalf("owner should remove member: %v", err)
+	}
+	if err := logic.CanRemoveProjectMember(proj, collab, "u2"); err != nil {
+		t.Fatalf("member should be able to leave: %v", err)
+	}
+	if err := logic.CanRemoveProjectMember(proj, collab, "u3"); !errors.Is(err, domainerrors.ErrForbidden) {
+		t.Fatalf("collaborator removing other err = %v, want ErrForbidden", err)
+	}
+
+	if rem, err := logic.CanCreateAccountInvite(owner, 0); err != nil || rem != 2 {
+		t.Fatalf("CanCreateAccountInvite(0) = %d, %v; want 2, nil", rem, err)
+	}
+	if rem, err := logic.CanCreateAccountInvite(owner, 2); err != nil || rem != 0 {
+		t.Fatalf("CanCreateAccountInvite(2) = %d, %v; want 0, nil", rem, err)
+	}
+	if _, err := logic.CanCreateAccountInvite(owner, 3); !errors.Is(err, domainerrors.ErrForbidden) {
+		t.Fatalf("CanCreateAccountInvite(3) err = %v, want ErrForbidden", err)
+	}
+	if rem, err := logic.CanCreateAccountInvite(admin, 100); err != nil || rem != -1 {
+		t.Fatalf("admin CanCreateAccountInvite(100) = %d, %v; want -1, nil", rem, err)
+	}
+}

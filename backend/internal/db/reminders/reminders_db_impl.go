@@ -264,7 +264,7 @@ func (s *SQLiteStore) ListDueDailyDigests(ctx context.Context, todayDate string,
 		 FROM users u
 		 LEFT JOIN projects p
 		   ON p.deleted_at IS NULL
-		   AND (p.owner_user_id = u.id OR (p.visibility = 'shared' AND u.scope = 'household'))
+		   AND (p.owner_user_id = u.id OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = u.id))
 		 LEFT JOIN tasks t
 		   ON t.project_id = p.id
 		   AND t.deleted_at IS NULL
@@ -334,7 +334,7 @@ func (s *SQLiteStore) ListDueReminders(ctx context.Context, nowRFC3339 string, l
 		   AND t.deleted_at IS NULL
 		   AND t.completed_at IS NULL
 		   AND p.deleted_at IS NULL
-		   AND (p.owner_user_id = r.user_id OR (p.visibility = 'shared' AND u.scope = 'household'))
+		   AND (p.owner_user_id = r.user_id OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = r.user_id))
 		 ORDER BY r.remind_at ASC
 		 LIMIT ?`,
 		nowRFC3339,

@@ -119,6 +119,14 @@ func (s *Server) registerTaskRoutes() {
 	s.mux.HandleFunc("POST /api/v1/projects", s.requireAuth(s.handleCreateProject))
 	s.mux.HandleFunc("PATCH /api/v1/projects/{id}", s.requireAuth(s.handleUpdateProject))
 	s.mux.HandleFunc("DELETE /api/v1/projects/{id}", s.requireAuth(s.handleDeleteProject))
+	s.mux.HandleFunc("GET /api/v1/projects/{id}/shares", s.requireAuth(s.handleListProjectShares))
+	s.mux.HandleFunc("POST /api/v1/projects/{id}/shares", s.requireAuth(s.handleShareProject))
+	s.mux.HandleFunc("DELETE /api/v1/projects/{id}/shares/{userId}", s.requireAuth(s.handleRemoveProjectMember))
+	s.mux.HandleFunc("DELETE /api/v1/projects/{id}/share-invites/{inviteId}", s.requireAuth(s.handleRevokeProjectShareInvite))
+
+	s.mux.HandleFunc("GET /api/v1/project-invites", s.requireAuth(s.handleListPendingProjectInvites))
+	s.mux.HandleFunc("POST /api/v1/project-invites/{inviteId}/accept", s.requireAuth(s.handleAcceptProjectShareInvite))
+	s.mux.HandleFunc("POST /api/v1/project-invites/{inviteId}/decline", s.requireAuth(s.handleDeclineProjectShareInvite))
 
 	s.mux.HandleFunc("GET /api/v1/projects/{id}/sections", s.requireAuth(s.handleListSections))
 	s.mux.HandleFunc("POST /api/v1/projects/{id}/sections", s.requireAuth(s.handleCreateSection))
@@ -554,4 +562,204 @@ func taskModelToWire(t models.Task) taskWire {
 		CreatedAt:       t.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt:       t.UpdatedAt.UTC().Format(time.RFC3339),
 	}
+}
+
+type projectOwnerWire struct {
+	UserID      string `json:"user_id"`
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name"`
+}
+
+type projectMemberWire struct {
+	UserID      string `json:"user_id"`
+	Email       string `json:"email"`
+	DisplayName string `json:"display_name"`
+	Role        string `json:"role"`
+	CreatedAt   string `json:"created_at"`
+}
+
+type projectShareInviteSummaryWire struct {
+	ID           string `json:"id"`
+	InviteeEmail string `json:"invitee_email"`
+	Status       string `json:"status"`
+	CreatedAt    string `json:"created_at"`
+}
+
+type projectShareInviteDetailWire struct {
+	ID             string `json:"id"`
+	ProjectID      string `json:"project_id"`
+	ProjectName    string `json:"project_name"`
+	ProjectColor   string `json:"project_color"`
+	InvitedByName  string `json:"invited_by_name"`
+	InvitedByEmail string `json:"invited_by_email"`
+	CreatedAt      string `json:"created_at"`
+}
+
+type shareProjectRequest struct {
+	Email string `json:"email"`
+}
+
+func (s *Server) handleListProjectShares(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	summary, err := controllers.ListProjectShares(r.Context(), actor, r.PathValue("id"), s.opts.TaskDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	members := make([]projectMemberWire, 0, len(summary.Members))
+	for _, m := range summary.Members {
+		members = append(members, projectMemberWire{
+			UserID:      m.UserID,
+			Email:       m.Email,
+			DisplayName: m.DisplayName,
+			Role:        string(m.Role),
+			CreatedAt:   m.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	invites := make([]projectShareInviteSummaryWire, 0, len(summary.PendingInvites))
+	for _, inv := range summary.PendingInvites {
+		invites = append(invites, projectShareInviteSummaryWire{
+			ID:           inv.ID,
+			InviteeEmail: inv.InviteeEmail,
+			Status:       string(inv.Status),
+			CreatedAt:    inv.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"owner": projectOwnerWire{
+			UserID:      summary.Owner.UserID,
+			Email:       summary.Owner.Email,
+			DisplayName: summary.Owner.DisplayName,
+		},
+		"members":         members,
+		"pending_invites": invites,
+	})
+}
+
+func (s *Server) handleShareProject(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	var req shareProjectRequest
+	if err := decodeJSONBody(r, &req); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	res, err := controllers.ShareProject(r.Context(), actor, r.PathValue("id"), req.Email, s.opts.PublicURL, s.opts.TaskDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	if res.Kind == "project_invite" && res.MaybeInvite != nil {
+		inv := res.MaybeInvite
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"kind": "project_invite",
+			"invite": projectShareInviteSummaryWire{
+				ID:           inv.ID,
+				InviteeEmail: inv.InviteeEmail,
+				Status:       string(inv.Status),
+				CreatedAt:    inv.CreatedAt.UTC().Format(time.RFC3339),
+			},
+		})
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"kind":            "account_invite",
+		"invite_url":      derefString(res.MaybeAccountInviteURL),
+		"token":           derefString(res.MaybeAccountToken),
+		"expires_at":      res.MaybeAccountExpiresAt.UTC().Format(time.RFC3339),
+		"remaining_quota": *res.MaybeRemainingQuota,
+	})
+}
+
+func (s *Server) handleRemoveProjectMember(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	if err := controllers.RemoveProjectMember(r.Context(), actor, r.PathValue("id"), r.PathValue("userId"), s.opts.TaskDeps); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleRevokeProjectShareInvite(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	if err := controllers.RevokeProjectShareInvite(r.Context(), actor, r.PathValue("id"), r.PathValue("inviteId"), s.opts.TaskDeps); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleListPendingProjectInvites(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	invites, err := controllers.ListPendingProjectInvites(r.Context(), actor, s.opts.TaskDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	out := make([]projectShareInviteDetailWire, 0, len(invites))
+	for _, inv := range invites {
+		out = append(out, projectShareInviteDetailWire{
+			ID:             inv.ID,
+			ProjectID:      inv.ProjectID,
+			ProjectName:    inv.ProjectName,
+			ProjectColor:   inv.ProjectColor,
+			InvitedByName:  inv.InvitedByName,
+			InvitedByEmail: inv.InvitedByEmail,
+			CreatedAt:      inv.CreatedAt.UTC().Format(time.RFC3339),
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"invites": out})
+}
+
+func (s *Server) handleAcceptProjectShareInvite(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	projectID, err := controllers.AcceptProjectShareInvite(r.Context(), actor, r.PathValue("inviteId"), s.opts.TaskDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"project_id": projectID})
+}
+
+func (s *Server) handleDeclineProjectShareInvite(w http.ResponseWriter, r *http.Request) {
+	actor, ok := userFromContext(r.Context())
+	if !ok {
+		writeError(w, domainerrors.Wrap(domainerrors.ErrUnauthorized, "authentication required"), s.opts.Logger)
+		return
+	}
+	if err := controllers.DeclineProjectShareInvite(r.Context(), actor, r.PathValue("inviteId"), s.opts.TaskDeps); err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func derefString(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }

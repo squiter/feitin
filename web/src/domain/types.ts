@@ -157,3 +157,53 @@ export type ActiveView =
   | { kind: 'inbox' }
   | { kind: 'upcoming' }
   | { kind: 'project'; projectId: string };
+
+export interface ProjectShareOwner {
+  user_id: string;
+  email: string;
+  display_name: string;
+}
+
+export interface ProjectShareMember {
+  user_id: string;
+  email: string;
+  display_name: string;
+  role: string;
+  created_at: string;
+}
+
+export interface ProjectSharePendingInvite {
+  id: string;
+  invitee_email: string;
+  status: string;
+  created_at: string;
+}
+
+export interface ProjectSharesResponse {
+  owner: ProjectShareOwner;
+  members: ProjectShareMember[];
+  pending_invites: ProjectSharePendingInvite[];
+}
+
+export type ShareProjectResponse =
+  | {
+      kind: 'project_invite';
+      invite: ProjectSharePendingInvite;
+    }
+  | {
+      kind: 'account_invite';
+      invite_url: string;
+      token: string;
+      expires_at: string;
+      remaining_quota: number;
+    };
+
+export interface IncomingProjectInvite {
+  id: string;
+  project_id: string;
+  project_name: string;
+  project_color: string;
+  invited_by_name: string;
+  invited_by_email: string;
+  created_at: string;
+}

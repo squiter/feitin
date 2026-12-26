@@ -258,6 +258,15 @@ func TestConcurrency_ThreeUsersParallelSyncPushPullAndIsolation(t *testing.T) {
 		users[i].privID = decodeBody[struct{ Project projectJSON }](t, res).Project.ID
 	}
 
+	for i := 1; i < len(users); i++ {
+		me := decodeBody[struct {
+			User struct {
+				Email string `json:"email"`
+			} `json:"user"`
+		}](t, app.doJSON(t, users[i].client, http.MethodGet, "/api/v1/auth/me", nil, ""))
+		shareAndAcceptProject(t, app, users[0].client, users[i].client, sharedProj.ID, me.User.Email)
+	}
+
 	const tasksPerUser = 15
 	start := make(chan struct{})
 	var wg sync.WaitGroup
@@ -461,6 +470,13 @@ func TestConcurrency_LostUpdateOnSharedTaskConcurrentFieldEdits(t *testing.T) {
 	}, app.publicURL)
 	proj := decodeBody[struct{ Project projectJSON }](t, projRes).Project
 
+	meB := decodeBody[struct {
+		User struct {
+			Email string `json:"email"`
+		} `json:"user"`
+	}](t, app.doJSON(t, userB, http.MethodGet, "/api/v1/auth/me", nil, ""))
+	shareAndAcceptProject(t, app, userA, userB, proj.ID, meB.User.Email)
+
 	var lostUpdates int
 	for round := range 30 {
 		tRes := app.doJSON(t, userA, http.MethodPost, "/api/v1/tasks", map[string]any{
@@ -532,6 +548,13 @@ func TestConcurrency_VisibilityDowngradeSharedToPersonalLeavesGhostOnOtherUser(t
 		"title":      "Sensitive item",
 	}, app.publicURL)
 	task := decodeBody[struct{ Task taskJSON }](t, tRes).Task
+
+	meB := decodeBody[struct {
+		User struct {
+			Email string `json:"email"`
+		} `json:"user"`
+	}](t, app.doJSON(t, userB, http.MethodGet, "/api/v1/auth/me", nil, ""))
+	shareAndAcceptProject(t, app, userA, userB, proj.ID, meB.User.Email)
 
 	// 2. User B pulls and caches the shared project + task.
 	pullB1 := decodeBody[syncPullResp](t, app.doJSON(t, userB, http.MethodGet, "/api/v1/sync/pull?since=0", nil, ""))

@@ -573,3 +573,177 @@ public struct TaskReminderInfo: Sendable, Codable, Equatable, Identifiable {
         self.sentAt = sentAt
     }
 }
+
+public struct ProjectShareOwner: Sendable, Codable, Equatable {
+    public let userID: String
+    public let email: String
+    public let displayName: String?
+
+    enum CodingKeys: String, CodingKey {
+        case userID = "user_id"
+        case email
+        case displayName = "display_name"
+    }
+
+    public init(userID: String, email: String, displayName: String? = nil) {
+        self.userID = userID
+        self.email = email
+        self.displayName = displayName
+    }
+}
+
+public struct ProjectShareMember: Sendable, Codable, Equatable, Identifiable {
+    public var id: String { userID }
+    public let userID: String
+    public let email: String
+    public let displayName: String?
+    public let role: String
+    public let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case userID = "user_id"
+        case email
+        case displayName = "display_name"
+        case role
+        case createdAt = "created_at"
+    }
+
+    public init(userID: String, email: String, displayName: String? = nil, role: String, createdAt: String) {
+        self.userID = userID
+        self.email = email
+        self.displayName = displayName
+        self.role = role
+        self.createdAt = createdAt
+    }
+}
+
+public struct ProjectShareInvite: Sendable, Codable, Equatable, Identifiable {
+    public let id: String
+    public let inviteeEmail: String
+    public let status: String
+    public let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case inviteeEmail = "invitee_email"
+        case status
+        case createdAt = "created_at"
+    }
+
+    public init(id: String, inviteeEmail: String, status: String, createdAt: String) {
+        self.id = id
+        self.inviteeEmail = inviteeEmail
+        self.status = status
+        self.createdAt = createdAt
+    }
+}
+
+public struct ProjectSharesResponse: Sendable, Codable, Equatable {
+    public let owner: ProjectShareOwner
+    public let members: [ProjectShareMember]
+    public let pendingInvites: [ProjectShareInvite]
+
+    enum CodingKeys: String, CodingKey {
+        case owner
+        case members
+        case pendingInvites = "pending_invites"
+    }
+
+    public init(owner: ProjectShareOwner, members: [ProjectShareMember], pendingInvites: [ProjectShareInvite]) {
+        self.owner = owner
+        self.members = members
+        self.pendingInvites = pendingInvites
+    }
+}
+
+public struct ShareProjectResult: Sendable, Codable, Equatable {
+    public let kind: String
+    public let invite: ProjectShareInvite?
+    public let inviteURL: String?
+    public let token: String?
+    public let expiresAt: String?
+    public let remainingQuota: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case invite
+        case inviteURL = "invite_url"
+        case token
+        case expiresAt = "expires_at"
+        case remainingQuota = "remaining_quota"
+    }
+
+    public init(
+        kind: String,
+        invite: ProjectShareInvite? = nil,
+        inviteURL: String? = nil,
+        token: String? = nil,
+        expiresAt: String? = nil,
+        remainingQuota: Int? = nil
+    ) {
+        self.kind = kind
+        self.invite = invite
+        self.inviteURL = inviteURL
+        self.token = token
+        self.expiresAt = expiresAt
+        self.remainingQuota = remainingQuota
+    }
+}
+
+public struct PendingProjectInvite: Sendable, Codable, Equatable, Identifiable {
+    public let id: String
+    public let projectID: String
+    public let projectName: String
+    public let projectColor: String
+    public let invitedByName: String?
+    public let invitedByEmail: String
+    public let createdAt: String
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case projectID = "project_id"
+        case projectName = "project_name"
+        case projectColor = "project_color"
+        case invitedByName = "invited_by_name"
+        case invitedByEmail = "invited_by_email"
+        case createdAt = "created_at"
+    }
+
+    public init(
+        id: String,
+        projectID: String,
+        projectName: String,
+        projectColor: String,
+        invitedByName: String? = nil,
+        invitedByEmail: String,
+        createdAt: String
+    ) {
+        self.id = id
+        self.projectID = projectID
+        self.projectName = projectName
+        self.projectColor = projectColor
+        self.invitedByName = invitedByName
+        self.invitedByEmail = invitedByEmail
+        self.createdAt = createdAt
+    }
+}
+
+public struct PendingProjectInvitesResponse: Sendable, Codable, Equatable {
+    public let invites: [PendingProjectInvite]
+
+    public init(invites: [PendingProjectInvite]) {
+        self.invites = invites
+    }
+}
+
+public struct AcceptProjectInviteResponse: Sendable, Codable, Equatable {
+    public let projectID: String
+
+    enum CodingKeys: String, CodingKey {
+        case projectID = "project_id"
+    }
+
+    public init(projectID: String) {
+        self.projectID = projectID
+    }
+}

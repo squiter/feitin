@@ -93,6 +93,21 @@ private actor MockFeitinAPI: FeitinAPI {
         TaskReminderInfo(id: "rem1", taskID: taskID, remindAt: remindAt)
     }
     func deleteReminder(id: String) async throws {}
+    func listProjectShares(projectID: String) async throws -> ProjectSharesResponse {
+        ProjectSharesResponse(
+            owner: ProjectShareOwner(userID: "u1", email: "owner@example.com"),
+            members: [],
+            pendingInvites: []
+        )
+    }
+    func shareProject(projectID: String, email: String) async throws -> ShareProjectResult {
+        ShareProjectResult(kind: "project_invite")
+    }
+    func removeProjectMember(projectID: String, userID: String) async throws {}
+    func revokeProjectShareInvite(projectID: String, inviteID: String) async throws {}
+    func listPendingProjectInvites() async throws -> [PendingProjectInvite] { [] }
+    func acceptProjectShareInvite(inviteID: String) async throws -> String { "" }
+    func declineProjectShareInvite(inviteID: String) async throws {}
 }
 
 @Suite("SyncEngineTests")

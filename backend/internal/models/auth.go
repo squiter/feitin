@@ -35,6 +35,7 @@ type User struct {
 	PasswordHash string
 	Role         UserRole
 	Scope        AccountScope
+	InviteQuota  int
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
 }
@@ -55,6 +56,7 @@ type Invite struct {
 	TokenHash       string
 	CreatedByUserID string
 	Scope           AccountScope
+	MaybeProjectID  *string
 	ExpiresAt       time.Time
 	MaybeUsedByID   *string
 	MaybeUsedAt     *time.Time

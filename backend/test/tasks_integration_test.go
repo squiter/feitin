@@ -130,6 +130,13 @@ func TestPersonalVsSharedProjectVisibilityIsolation(t *testing.T) {
 	}
 	sharedTask := decodeBody[struct{ Task taskJSON }](t, resSharedTask).Task
 
+	meB := decodeBody[struct {
+		User struct {
+			Email string `json:"email"`
+		} `json:"user"`
+	}](t, app.doJSON(t, userB, http.MethodGet, "/api/v1/auth/me", nil, ""))
+	shareAndAcceptProject(t, app, userA, userB, sharedProj.ID, meB.User.Email)
+
 	// User B lists projects: sees their own Inbox + Groceries, NEVER User A's personal project or Inbox.
 	listBProjRes := app.doJSON(t, userB, http.MethodGet, "/api/v1/projects", nil, "")
 	if listBProjRes.StatusCode != http.StatusOK {
@@ -430,6 +437,13 @@ func TestClearAccountDataIsolatesOtherUsersAndEmitsTombstones(t *testing.T) {
 	_ = app.doJSON(t, userB, http.MethodPost, "/api/v1/tasks", map[string]any{"project_id": bPriv.ID, "title": "B Priv Task"}, app.publicURL).Body.Close()
 
 	// User B syncs before reset to record cursor.
+	meB := decodeBody[struct {
+		User struct {
+			Email string `json:"email"`
+		} `json:"user"`
+	}](t, app.doJSON(t, userB, http.MethodGet, "/api/v1/auth/me", nil, ""))
+	shareAndAcceptProject(t, app, userA, userB, aShared.ID, meB.User.Email)
+
 	pullBefore := decodeBody[syncPullResp](t, app.doJSON(t, userB, http.MethodGet, "/api/v1/sync/pull?since=0", nil, ""))
 
 	// User A clears their account data.
@@ -583,6 +597,13 @@ func TestIsolatedUserInviteCannotSeeSharedProjectsOrTasks(t *testing.T) {
 	sharedTask := decodeBody[struct {
 		Task taskJSON `json:"task"`
 	}](t, sharedTaskRes).Task
+
+	meCollab := decodeBody[struct {
+		User struct {
+			Email string `json:"email"`
+		} `json:"user"`
+	}](t, app.doJSON(t, collaborator, http.MethodGet, "/api/v1/auth/me", nil, ""))
+	shareAndAcceptProject(t, app, admin, collaborator, sharedProj.ID, meCollab.User.Email)
 
 	// Collaborator (household) MUST see Admin's shared project and task.
 	collabProjRes := app.doJSON(t, collaborator, http.MethodGet, "/api/v1/projects", nil, "")

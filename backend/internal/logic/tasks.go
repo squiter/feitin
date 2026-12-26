@@ -72,6 +72,53 @@ func CanDeleteProject(project models.Project, actor models.User) error {
 	return nil
 }
 
+// CanManageProjectMetadata enforces that only the project owner can rename or update project metadata.
+func CanManageProjectMetadata(project models.Project, actor models.User) error {
+	if project.MaybeDeletedAt != nil {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
+	}
+	if project.OwnerUserID != actor.ID {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "only the project owner can update this project")
+	}
+	return nil
+}
+
+// CanShareProject enforces that only the project owner can share a non-inbox project.
+func CanShareProject(project models.Project, actor models.User) error {
+	if project.MaybeDeletedAt != nil {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
+	}
+	if project.OwnerUserID != actor.ID {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "only the project owner can share this project")
+	}
+	if project.IsInbox {
+		return domainerrors.Wrap(domainerrors.ErrForbidden, "inbox project cannot be shared")
+	}
+	return nil
+}
+
+// CanRemoveProjectMember enforces that the owner can remove any member and a member can leave.
+func CanRemoveProjectMember(project models.Project, actor models.User, targetUserID string) error {
+	if project.MaybeDeletedAt != nil {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
+	}
+	if project.OwnerUserID == actor.ID || actor.ID == targetUserID {
+		return nil
+	}
+	return domainerrors.Wrap(domainerrors.ErrForbidden, "only the project owner can remove members")
+}
+
+// CanCreateAccountInvite checks whether actor has remaining invite quota and returns the remaining quota after creating one invite (-1 for admin).
+func CanCreateAccountInvite(actor models.User, createdCount int) (int, error) {
+	if actor.Role == models.UserRoleAdmin {
+		return -1, nil
+	}
+	if createdCount >= actor.InviteQuota {
+		return 0, domainerrors.Wrap(domainerrors.ErrForbidden, "invite quota exhausted")
+	}
+	return actor.InviteQuota - createdCount - 1, nil
+}
+
 // ValidateProjectName trims and validates a project name.
 func ValidateProjectName(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
