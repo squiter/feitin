@@ -45,7 +45,11 @@ describe('date & label helpers', () => {
     expect(formatDueLabel('2026-06-15', '18:00', '2026-06-15')).toBe('Hoje, 18:00');
     expect(formatDueLabel('2026-06-16', undefined, '2026-06-15')).toBe('Amanhã');
     expect(formatDueLabel('2026-06-14', undefined, '2026-06-15')).toBe('Ontem');
+    expect(formatDueLabel('2026-12-25', '09:00', '2026-12-23')).toBe('Em 2 dias, 09:00');
+    expect(formatDueLabel('2026-12-29', undefined, '2026-12-23')).toBe('Em 6 dias');
+    expect(formatDueLabel('2026-12-20', undefined, '2026-12-23')).toBe('Há 3 dias');
     expect(formatDueLabel('2026-12-30', undefined, '2026-12-23')).toBe('30-12-2026');
+    expect(formatDueLabel('2026-12-16', undefined, '2026-12-23')).toBe('16-12-2026');
 
     expect(formatRecurrenceLabel({ mode: 'fixed', unit: 'month', interval: 1, day_of_month: 10 })).toBe('todo dia 10');
     expect(formatRecurrenceLabel({ mode: 'after_completion', unit: 'week', interval: 2 })).toBe(

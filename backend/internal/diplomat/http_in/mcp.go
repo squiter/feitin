@@ -167,13 +167,18 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	case "initialize":
 		ver := strings.TrimSpace(s.opts.Version)
 		if ver == "" {
-			ver = "0.9.0"
+			ver = "0.11.0"
 		}
+		var initParams struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		_ = json.Unmarshal(req.Params, &initParams)
+		negotiated := negotiateMCPProtocolVersion(initParams.ProtocolVersion)
 		writeJSON(w, http.StatusOK, mcpRPCResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result: map[string]any{
-				"protocolVersion": "2024-11-05",
+				"protocolVersion": negotiated,
 				"capabilities":    map[string]any{"tools": map[string]any{}},
 				"serverInfo":      map[string]any{"name": "feitin", "version": ver},
 			},
@@ -225,6 +230,15 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 			ID:      req.ID,
 			Error:   &mcpRPCError{Code: -32601, Message: fmt.Sprintf("method not found: %s", req.Method)},
 		})
+	}
+}
+
+func negotiateMCPProtocolVersion(requested string) string {
+	switch strings.TrimSpace(requested) {
+	case "2025-06-18", "2025-03-26", "2024-11-05":
+		return strings.TrimSpace(requested)
+	default:
+		return "2025-06-18"
 	}
 }
 

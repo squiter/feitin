@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.1] - 2026-12-26
+
+### Improved
+
+- **Dynamic MCP protocol negotiation:** `POST /api/v1/mcp` and `feitin-cli mcp` now negotiate `params.protocolVersion` across `2025-06-18`, `2025-03-26`, and `2024-11-05` (defaulting to `2025-06-18`).
+- **Relative day labels (`±6` days) on Webapp & iOS:** due dates and deadlines within 6 days now render as `Em N dias` / `Há N dias` (e.g. `Em 2 dias, 09:00`, `Há 3 dias`) before falling back to `DD-MM-YYYY`.
+- Bumped Service Worker shell cache to `feitin-shell-v23`.
+
 ## [0.11.0] - 2026-12-26
 
 ### Added

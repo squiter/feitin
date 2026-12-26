@@ -136,4 +136,58 @@ public enum ViewsFilter {
         }
         return lhs.sortOrder < rhs.sortOrder
     }
+
+    public static func todayISO(now: Date = Date(), calendar: Calendar = .current) -> String {
+        let comps = calendar.dateComponents([.year, .month, .day], from: now)
+        return String(format: "%04d-%02d-%02d", comps.year ?? 1970, comps.month ?? 1, comps.day ?? 1)
+    }
+
+    public static func formatDateDMY(_ isoDate: String) -> String {
+        let parts = isoDate.split(separator: "-")
+        guard parts.count == 3 else { return isoDate }
+        return "\(parts[2])-\(parts[1])-\(parts[0])"
+    }
+
+    public static func diffDaysISO(_ targetISO: String, from baseISO: String) -> Int? {
+        let tParts = targetISO.split(separator: "-").compactMap { Int($0) }
+        let bParts = baseISO.split(separator: "-").compactMap { Int($0) }
+        guard tParts.count == 3, bParts.count == 3 else { return nil }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        guard
+            let tDate = cal.date(from: DateComponents(year: tParts[0], month: tParts[1], day: tParts[2])),
+            let bDate = cal.date(from: DateComponents(year: bParts[0], month: bParts[1], day: bParts[2]))
+        else { return nil }
+        return cal.dateComponents([.day], from: bDate, to: tDate).day
+    }
+
+    public static func formatDueLabel(
+        dueDate: String?,
+        dueTime: String? = nil,
+        today: String = ViewsFilter.todayISO()
+    ) -> String {
+        guard let dueDate, !dueDate.isEmpty else { return "" }
+        let diff = diffDaysISO(dueDate, from: today)
+
+        let dayPart: String
+        switch diff {
+        case 0:
+            dayPart = "Hoje"
+        case 1:
+            dayPart = "Amanhã"
+        case -1:
+            dayPart = "Ontem"
+        case let d? where d >= 2 && d <= 6:
+            dayPart = "Em \(d) dias"
+        case let d? where d <= -2 && d >= -6:
+            dayPart = "Há \(abs(d)) dias"
+        default:
+            dayPart = formatDateDMY(dueDate)
+        }
+
+        if let dueTime, !dueTime.isEmpty {
+            return "\(dayPart), \(dueTime)"
+        }
+        return dayPart
+    }
 }

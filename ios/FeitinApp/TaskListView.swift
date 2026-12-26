@@ -331,7 +331,7 @@ struct TaskListView: View {
                             chip("P\(parsedPreview.priority)", color: FeitinTheme.priorityColor(parsedPreview.priority, scheme: colorScheme))
                         }
                         if let due = parsedPreview.dueDate {
-                            let label = parsedPreview.dueTime.map { "\(due) \($0)" } ?? due
+                            let label = ViewsFilter.formatDueLabel(dueDate: due, dueTime: parsedPreview.dueTime)
                             chip(label, color: FeitinTheme.cyanText(colorScheme))
                         }
                         ForEach(parsedPreview.labels, id: \.self) { label in
@@ -481,7 +481,7 @@ private struct TaskRowView: View {
                 HStack(spacing: 8) {
                     if let due = task.dueDate {
                         Label(
-                            task.dueTime.map { "\(due) \($0)" } ?? due,
+                            ViewsFilter.formatDueLabel(dueDate: due, dueTime: task.dueTime),
                             systemImage: "calendar"
                         )
                         .font(.caption)
@@ -489,7 +489,7 @@ private struct TaskRowView: View {
                     }
 
                     if let deadline = task.deadlineDate {
-                        Text("🎯 \(deadline)")
+                        Text("🎯 \(ViewsFilter.formatDueLabel(dueDate: deadline))")
                             .font(.caption)
                             .foregroundStyle(FeitinTheme.coralText(colorScheme))
                     }

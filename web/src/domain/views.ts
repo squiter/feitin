@@ -27,18 +27,31 @@ export function formatDateDMY(isoDate: string): string {
   return `${parts[2]}-${parts[1]}-${parts[0]}`;
 }
 
+export function diffDaysISO(targetISO: string, baseISO: string): number | null {
+  const tParts = targetISO.split('-').map(Number);
+  const bParts = baseISO.split('-').map(Number);
+  if (tParts.length !== 3 || bParts.length !== 3) return null;
+  if (tParts.some(Number.isNaN) || bParts.some(Number.isNaN)) return null;
+  const tUTC = Date.UTC(tParts[0], tParts[1] - 1, tParts[2]);
+  const bUTC = Date.UTC(bParts[0], bParts[1] - 1, bParts[2]);
+  return Math.round((tUTC - bUTC) / 86_400_000);
+}
+
 export function formatDueLabel(dueDate?: string, dueTime?: string, today: string = todayISO()): string {
   if (!dueDate) return '';
-  const tomorrow = addDaysISO(today, 1);
-  const yesterday = addDaysISO(today, -1);
+  const diff = diffDaysISO(dueDate, today);
 
   let dayPart = formatDateDMY(dueDate);
-  if (dueDate === today) {
+  if (diff === 0) {
     dayPart = 'Hoje';
-  } else if (dueDate === tomorrow) {
+  } else if (diff === 1) {
     dayPart = 'Amanhã';
-  } else if (dueDate === yesterday) {
+  } else if (diff === -1) {
     dayPart = 'Ontem';
+  } else if (diff !== null && diff >= 2 && diff <= 6) {
+    dayPart = `Em ${diff} dias`;
+  } else if (diff !== null && diff <= -2 && diff >= -6) {
+    dayPart = `Há ${Math.abs(diff)} dias`;
   }
 
   return dueTime ? `${dayPart}, ${dueTime}` : dayPart;

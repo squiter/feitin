@@ -1850,7 +1850,7 @@ export function App() {
               )}
               {task.deadline_date && (
                 <span className={task.deadline_date < today ? 'meta-overdue' : ''}>
-                  🎯 {task.deadline_date.split('-').reverse().join('-')}
+                  🎯 {formatDueLabel(task.deadline_date, undefined, today)}
                 </span>
               )}
               {task.description && <span title="Possui descrição">📝</span>}

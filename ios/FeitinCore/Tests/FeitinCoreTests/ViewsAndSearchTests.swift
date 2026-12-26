@@ -63,4 +63,17 @@ struct ViewsAndSearchTests {
         let desc = SearchEngine.search(query: "relatorio", projects: [inbox, work], sections: [sec1], tasks: tasks)
         #expect(desc.completedTasks.map(\.id) == ["t2"])
     }
+
+    @Test("formatDueLabel renders relative days within +-6 days and DD-MM-YYYY beyond")
+    func relativeDueLabels() {
+        let today = "2026-12-23"
+        #expect(ViewsFilter.formatDueLabel(dueDate: "2026-12-23", dueTime: "18:00", today: today) == "Hoje, 18:00")
+        #expect(ViewsFilter.formatDueLabel(dueDate: "2026-12-24", today: today) == "Amanhã")
+        #expect(ViewsFilter.formatDueLabel(dueDate: "2026-12-22", today: today) == "Ontem")
+        #expect(ViewsFilter.formatDueLabel(dueDate: "2026-12-25", dueTime: "09:00", today: today) == "Em 2 dias, 09:00")
+        #expect(ViewsFilter.formatDueLabel(dueDate: "2026-12-29", today: today) == "Em 6 dias")
+        #expect(ViewsFilter.formatDueLabel(dueDate: "2026-12-20", today: today) == "Há 3 dias")
+        #expect(ViewsFilter.formatDueLabel(dueDate: "2026-12-30", today: today) == "30-12-2026")
+        #expect(ViewsFilter.formatDueLabel(dueDate: "2026-12-16", today: today) == "16-12-2026")
+    }
 }

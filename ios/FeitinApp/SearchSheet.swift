@@ -43,7 +43,7 @@ struct SearchSheet: View {
                         Text(task.title)
                             .foregroundStyle(.primary)
                         if let due = task.dueDate {
-                            Text(due)
+                            Text(ViewsFilter.formatDueLabel(dueDate: due, dueTime: task.dueTime))
                                 .font(.caption)
                                 .foregroundStyle(FeitinTheme.cyanText(colorScheme))
                         }

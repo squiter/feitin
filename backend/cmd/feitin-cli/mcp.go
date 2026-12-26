@@ -170,17 +170,26 @@ func ServeMCP(ctx context.Context, client *Client, in io.Reader, out io.Writer) 
 func handleMCPRequest(ctx context.Context, client *Client, req rpcRequest) rpcResponse {
 	switch req.Method {
 	case "initialize":
+		var initParams struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		_ = json.Unmarshal(req.Params, &initParams)
+		negotiated := "2025-06-18"
+		switch strings.TrimSpace(initParams.ProtocolVersion) {
+		case "2025-06-18", "2025-03-26", "2024-11-05":
+			negotiated = strings.TrimSpace(initParams.ProtocolVersion)
+		}
 		return rpcResponse{
 			JSONRPC: "2.0",
 			ID:      req.ID,
 			Result: map[string]any{
-				"protocolVersion": "2024-11-05",
+				"protocolVersion": negotiated,
 				"capabilities": map[string]any{
 					"tools": map[string]any{},
 				},
 				"serverInfo": map[string]any{
 					"name":    "feitin",
-					"version": "0.4.0",
+					"version": "0.11.0",
 				},
 			},
 		}
