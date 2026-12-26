@@ -59,7 +59,23 @@ Add `--json` to `me`, `projects`, `tasks`, `search`, or `add` for machine-readab
 
 ---
 
-## 5. MCP Server (`feitin-cli mcp`)
+## 5. Remote HTTP MCP Server (No Local Binary Required)
+
+Every Feitin server exposes a **Streamable HTTP MCP** endpoint directly at `POST /api/v1/mcp`, authenticated with your `Authorization: Bearer ftn_...` token:
+
+- **OMP:**
+  ```sh
+  o2ctl mcp mount feitin \
+    --url https://feitin.example.com/api/v1/mcp \
+    --token ftn_...
+  ```
+- **Remote agents / MCP clients supporting HTTP transport:**
+  - URL: `https://feitin.example.com/api/v1/mcp`
+  - Header: `Authorization: Bearer ftn_...`
+
+---
+
+## 6. Local Stdio MCP Server (`feitin-cli mcp`)
 
 `feitin-cli mcp` speaks newline-delimited JSON-RPC 2.0 over stdio and exposes 8 tools:
 - `list_projects`

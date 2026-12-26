@@ -1182,6 +1182,64 @@ func TestPasskeyBeginRegistrationAndDiscoverableLoginOptions(t *testing.T) {
 	_ = beginLogin.Body.Close()
 }
 
+func TestRemoteHTTPMCPEndpoint(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	admin, _ := setupTwoUsers(t, app)
+
+	tokRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/auth/tokens", map[string]any{"name": "Remote MCP"}, app.publicURL)
+	rawToken := decodeBody[struct {
+		RawToken string `json:"raw_token"`
+	}](t, tokRes).RawToken
+
+	bearerClient := &http.Client{}
+	callMCP := func(body string) *http.Response {
+		req, err := http.NewRequest(http.MethodPost, app.server.URL+"/api/v1/mcp", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("new mcp req: %v", err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+rawToken)
+		resp, err := bearerClient.Do(req)
+		if err != nil {
+			t.Fatalf("do mcp req: %v", err)
+		}
+		return resp
+	}
+
+	// 1. initialize
+	initRes := callMCP(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
+	if initRes.StatusCode != http.StatusOK {
+		t.Fatalf("mcp initialize status = %d, want 200", initRes.StatusCode)
+	}
+	_ = initRes.Body.Close()
+
+	// 2. notification returns 202 Accepted
+	notifRes := callMCP(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	if notifRes.StatusCode != http.StatusAccepted {
+		t.Fatalf("mcp notification status = %d, want 202", notifRes.StatusCode)
+	}
+	_ = notifRes.Body.Close()
+
+	// 3. tools/call create_task -> search_tasks
+	createRes := callMCP(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_task","arguments":{"title":"Remote MCP task","priority":1,"labels":["remote"]}}}`)
+	if createRes.StatusCode != http.StatusOK {
+		t.Fatalf("mcp create_task status = %d, want 200", createRes.StatusCode)
+	}
+	_ = createRes.Body.Close()
+
+	searchRes := callMCP(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_tasks","arguments":{"query":"Remote MCP"}}}`)
+	var searchBody map[string]any
+	if err := json.NewDecoder(searchRes.Body).Decode(&searchBody); err != nil {
+		t.Fatalf("decode mcp search_tasks: %v", err)
+	}
+	_ = searchRes.Body.Close()
+	encoded, _ := json.Marshal(searchBody)
+	if !strings.Contains(string(encoded), "Remote MCP task") {
+		t.Fatalf("expected Remote MCP task in search_tasks response, got %s", string(encoded))
+	}
+}
+
 func TestPublicInviteRequestAndAdminManagement(t *testing.T) {
 	t.Parallel()
 	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})

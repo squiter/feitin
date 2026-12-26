@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-26
+
+### Added
+
+- **Remote Streamable HTTP MCP endpoint (`POST /api/v1/mcp`):** connect any remote AI agent directly to `https://<your-feitin-host>/api/v1/mcp` using `Authorization: Bearer ftn_...` with zero local binary required. Exposes all 8 task/project tools (`list_projects`, `list_tasks`, `search_tasks`, `create_task`, `update_task`, `complete_task`, `reopen_task`, `delete_task`) directly against the server controllers.
+- Updated `docs/cli-mcp.md` with remote HTTP MCP setup instructions alongside local stdio `feitin-cli mcp`.
+
 ## [0.10.1] - 2026-12-26
 
 ### Changed

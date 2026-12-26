@@ -130,6 +130,9 @@ func NewServer(opts ServerOptions) *Server {
 	if opts.Passkeys != nil {
 		s.registerPasskeyRoutes()
 	}
+	if opts.TaskDeps.Store != nil {
+		s.registerMCPRoutes()
+	}
 	if strings.TrimSpace(opts.WebDistDir) != "" {
 		s.mux.Handle("/", spaFileHandler(opts.WebDistDir))
 	}
