@@ -72,6 +72,7 @@ Explicitly deferred until v0 is in daily use.
 | Relative dates on task cards (`Hoje`, `Amanhã`, `Ontem`, weekday) | `planned` | Webapp + iOS: show relative date labels within a configurable threshold (e.g. yesterday/today/tomorrow/next 7 days) and fall back to absolute `dd-mm-yyyy` outside it |
 | Manual Calendar export button ("Adicionar ao calendário") | `planned` | Webapp: client-side `.ics` (RFC 5545) download + Google Calendar deep link. iOS: native `EKEventEditViewController` (`EventKitUI`) pre-filled sheet with write-only permission (`NSCalendarsWriteOnlyAccessUsageDescription`) |
 | Alexa voice capture (Custom Alexa Skill → Feitin backend) | `planned` | Free Development-mode Custom Alexa Skill pointing directly to `POST /api/v1/integrations/alexa` (HTTPS via Caddy, zero AWS Lambda), verifying Skill `applicationId`/signature and reusing the PT-BR Quick Add parser |
+| Independent member household invites (cap: 5 users/household) | `planned` | Allow independent `member` users to generate collaborator invite links scoped strictly to their own `household_id` (so friends can share lists with their own family/partner), capped at 5 users per household with zero instance-admin access |
 | Desktop wrapper (Tauri) with global Quick Add shortcut | `deferred` | Evaluate only if installed PWA feels insufficient on desktop |
 | 3-mode onboarding & monetization (Self-Hosted free / Offline one-time / Feitin Cloud subscription) | `planned` | Detailed in [docs/monetization-plan.md](monetization-plan.md) |
 
