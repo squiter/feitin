@@ -24,8 +24,22 @@ targets:
       - package: FeitinCore
     entitlements:
       path: FeitinApp/Feitin.entitlements
+      properties:
+        com.apple.developer.associated-domains:
+          - webcredentials:$(FEITIN_ASSOCIATED_DOMAIN)
     info:
       path: FeitinApp/Info.plist
+      properties:
+        CFBundleDisplayName: Feitin
+        CFBundleVersion: "5"
+        FEITIN_SERVER_URL: $(FEITIN_SERVER_URL)
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.example.feitin

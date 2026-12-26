@@ -286,6 +286,5 @@ func (s *Server) handleFinishPasskeyLogin(w http.ResponseWriter, r *http.Request
 		writeError(w, err, s.opts.Logger)
 		return
 	}
-	s.setSessionCookie(w, result.RawToken)
-	writeJSON(w, http.StatusOK, authResponseWire{User: userModelToWire(result.User)})
+	s.writeAuthSessionResponse(w, r, http.StatusOK, result)
 }

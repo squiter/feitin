@@ -139,6 +139,12 @@ public protocol FeitinAPI: Sendable {
 
 private struct AuthUserResponse: Decodable {
     let user: User
+    let sessionToken: String?
+
+    enum CodingKeys: String, CodingKey {
+        case user
+        case sessionToken = "session_token"
+    }
 }
 
 private struct APIErrorWire: Decodable {
@@ -193,6 +199,9 @@ public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
             method: "POST",
             body: LoginBody(email: email, password: password)
         )
+        if let sessionToken = response.sessionToken, !sessionToken.isEmpty {
+            setBearerToken(sessionToken)
+        }
         return response.user
     }
 
@@ -215,6 +224,9 @@ public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
             method: "POST",
             body: RegisterBody(email: email, displayName: displayName, password: password, inviteToken: inviteToken)
         )
+        if let sessionToken = response.sessionToken, !sessionToken.isEmpty {
+            setBearerToken(sessionToken)
+        }
         return response.user
     }
 
@@ -446,9 +458,12 @@ public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
         req.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token = currentBearerToken(), !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        } else if let scheme = baseURL.scheme, let host = baseURL.host {
-            let portPart = baseURL.port.map { ":\($0)" } ?? ""
-            req.setValue("\(scheme)://\(host)\(portPart)", forHTTPHeaderField: "Origin")
+        } else {
+            req.setValue("bearer", forHTTPHeaderField: "X-Feitin-Session-Mode")
+            if let scheme = baseURL.scheme, let host = baseURL.host {
+                let portPart = baseURL.port.map { ":\($0)" } ?? ""
+                req.setValue("\(scheme)://\(host)\(portPart)", forHTTPHeaderField: "Origin")
+            }
         }
         if let bodyData {
             req.httpBody = bodyData

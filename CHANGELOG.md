@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-26
+
+### Fixed
+
+- **Native bearer session auth (`X-Feitin-Session-Mode: bearer`):** `/api/v1/auth/login`, `/register`, `/reset-password`, and `/passkeys/login/finish` return a real `session_token` from the `sessions` table for native clients instead of creating Personal Access Tokens; `requireAuth` and `POST /api/v1/auth/logout` authenticate and revoke native session tokens cleanly while keeping `HttpOnly` cookies for the Webapp and `ftn_` PATs for CLI/MCP.
+- **iOS TestFlight readiness (`project.yml`, `Info.plist`, `Feitin.entitlements`):** added `CFBundleDisplayName: Feitin`, `UILaunchScreen`, `UISupportedInterfaceOrientations`, `ITSAppUsesNonExemptEncryption: false`, and `com.apple.developer.associated-domains` (`webcredentials:$(FEITIN_ASSOCIATED_DOMAIN)`) for 1Password AutoFill and cross-device Passkeys.
+
 ## [0.9.0] - 2026-12-25
 
 ### Added

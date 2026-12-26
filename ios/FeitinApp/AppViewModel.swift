@@ -252,8 +252,13 @@ final class AppViewModel {
         }
 
         struct FinishResponse: Decodable {
-            let token: String
+            let sessionToken: String
             let user: User
+
+            enum CodingKeys: String, CodingKey {
+                case sessionToken = "session_token"
+                case user
+            }
         }
 
         let beginData = try await rawRequest(baseURL: url, path: "/api/v1/auth/passkeys/login/begin", method: "POST", body: Data("{}".utf8), token: nil)
@@ -278,13 +283,13 @@ final class AppViewModel {
         let finish = try JSONDecoder().decode(FinishResponse.self, from: finishData)
 
         keychain.set(normalizedURL, for: .serverURL)
-        keychain.set(finish.token, for: .apiToken)
+        keychain.set(finish.sessionToken, for: .apiToken)
         keychain.set(finish.user.email, for: .userEmail)
 
         self.serverURL = normalizedURL
         self.userEmail = finish.user.email
         self.currentUser = finish.user
-        configureSession(serverURL: normalizedURL, token: finish.token)
+        configureSession(serverURL: normalizedURL, token: finish.sessionToken)
         self.authState = .signedIn
 
         _ = await notifications.requestAuthorization()
@@ -292,7 +297,14 @@ final class AppViewModel {
     }
 
     func signOut() {
-        Task { await sseClient.stop() }
+        let logoutURL = URL(string: serverURL)
+        let logoutToken = keychain.get(.apiToken)
+        Task {
+            await sseClient.stop()
+            if let logoutURL, let logoutToken, !logoutToken.isEmpty {
+                _ = try? await rawRequest(baseURL: logoutURL, path: "/api/v1/auth/logout", method: "POST", body: nil, token: logoutToken)
+            }
+        }
         keychain.clearAll()
         syncEngine = nil
         apiClient = nil
@@ -1010,6 +1022,12 @@ final class AppViewModel {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         if let token, !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        } else {
+            request.setValue("bearer", forHTTPHeaderField: "X-Feitin-Session-Mode")
+            if let scheme = baseURL.scheme, let host = baseURL.host {
+                let portPart = baseURL.port.map { ":\($0)" } ?? ""
+                request.setValue("\(scheme)://\(host)\(portPart)", forHTTPHeaderField: "Origin")
+            }
         }
         if let body {
             request.httpBody = body

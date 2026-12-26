@@ -182,7 +182,8 @@ type userWire struct {
 }
 
 type authResponseWire struct {
-	User userWire `json:"user"`
+	User         userWire `json:"user"`
+	SessionToken string   `json:"session_token,omitempty"`
 }
 
 type authStatusWire struct {
@@ -288,8 +289,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.setSessionCookie(w, result.RawToken)
-	writeJSON(w, http.StatusCreated, authResponseWire{User: userModelToWire(result.User)})
+	s.writeAuthSessionResponse(w, r, http.StatusCreated, result)
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
@@ -320,12 +320,16 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.setSessionCookie(w, result.RawToken)
-	writeJSON(w, http.StatusOK, authResponseWire{User: userModelToWire(result.User)})
+	s.writeAuthSessionResponse(w, r, http.StatusOK, result)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if cookie, err := r.Cookie(SessionCookieName); err == nil {
+	if bearer := extractBearerToken(r); bearer != "" && !strings.HasPrefix(bearer, "ftn_") {
+		if err := controllers.Logout(r.Context(), bearer, s.opts.AuthDeps); err != nil {
+			writeError(w, err, s.opts.Logger)
+			return
+		}
+	} else if cookie, err := r.Cookie(SessionCookieName); err == nil {
 		if err := controllers.Logout(r.Context(), cookie.Value, s.opts.AuthDeps); err != nil {
 			writeError(w, err, s.opts.Logger)
 			return
@@ -808,8 +812,19 @@ func (s *Server) handleResetPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err, s.opts.Logger)
 		return
 	}
+	s.writeAuthSessionResponse(w, r, http.StatusOK, result)
+}
+
+func (s *Server) writeAuthSessionResponse(w http.ResponseWriter, r *http.Request, status int, result models.AuthResult) {
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Feitin-Session-Mode")), "bearer") {
+		writeJSON(w, status, authResponseWire{
+			User:         userModelToWire(result.User),
+			SessionToken: result.RawToken,
+		})
+		return
+	}
 	s.setSessionCookie(w, result.RawToken)
-	writeJSON(w, http.StatusOK, authResponseWire{User: userModelToWire(result.User)})
+	writeJSON(w, status, authResponseWire{User: userModelToWire(result.User)})
 }
 
 func extractBearerToken(r *http.Request) string {
@@ -891,7 +906,15 @@ func (s *Server) handleRevokeAPIToken(w http.ResponseWriter, r *http.Request) {
 func (s *Server) requireAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if bearer := extractBearerToken(r); bearer != "" {
-			user, err := controllers.AuthenticateAPIToken(r.Context(), bearer, s.opts.AuthDeps)
+			var (
+				user models.User
+				err  error
+			)
+			if strings.HasPrefix(bearer, "ftn_") {
+				user, err = controllers.AuthenticateAPIToken(r.Context(), bearer, s.opts.AuthDeps)
+			} else {
+				user, err = controllers.AuthenticateSession(r.Context(), bearer, s.opts.AuthDeps)
+			}
 			if err != nil {
 				writeError(w, err, s.opts.Logger)
 				return
