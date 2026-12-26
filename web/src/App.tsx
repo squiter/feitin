@@ -3517,20 +3517,10 @@ export function App() {
                     className="btn-secondary"
                     onClick={() => {
                       setSettingsOpen(false);
-                      void handleCreateInvite('household');
-                    }}
-                  >
-                    Convidar colaborador (vê listas compartilhadas)
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => {
-                      setSettingsOpen(false);
                       void handleCreateInvite('isolated');
                     }}
                   >
-                    Convidar novo usuário (conta independente)
+                    Gerar link de convite (nova conta)
                   </button>
                 </div>
               </div>

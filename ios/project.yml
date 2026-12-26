@@ -31,7 +31,7 @@ targets:
       path: FeitinApp/Info.plist
       properties:
         CFBundleDisplayName: Feitin
-        CFBundleVersion: "6"
+        CFBundleVersion: "7"
         FEITIN_SERVER_URL: $(FEITIN_SERVER_URL)
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}

@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-12-26
+
+### Changed
+
+- **Admin invites cleanup (Webapp & iOS):** removed the legacy "Convidar colaborador (household)" button from Settings → Admin, leaving a single **"Gerar link de convite (nova conta)"** action now that sharing is handled per list via `project_members`.
+- Bumped Service Worker shell cache to `feitin-shell-v22`.
+
 ## [0.10.0] - 2026-12-26
 
 ### Added

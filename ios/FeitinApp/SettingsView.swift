@@ -326,10 +326,7 @@ struct SettingsView: View {
     @ViewBuilder
     private var adminTab: some View {
         Section("Convites") {
-            Button("Convidar Colaborador") {
-                Task { await generateInvite(scope: "household") }
-            }
-            Button("Convidar Novo usuário independente") {
+            Button("Gerar link de convite (nova conta)") {
                 Task { await generateInvite(scope: "isolated") }
             }
             if let generatedInviteLink {
