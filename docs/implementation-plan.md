@@ -68,9 +68,11 @@ Explicitly deferred until v0 is in daily use.
 | Recurrence end dates (`até 31/12` / `until dec 31`) | `deferred` | Requires adding `recurrence_until` column and stopping rule in backend recurrence engine |
 | Monthly ordinal recurrence (`toda primeira segunda do mês` / `última sexta` / `every last friday`) | `deferred` | Requires extending backend `RecurrenceRule` with ordinal weekday-of-month semantics |
 | File attachments (images/PDFs in comments stored on Docker volume) | `deferred` | Revisit after comments land in v1 |
-| Native iOS companion app (SwiftUI) | `in-progress` | `FeitinCore` Swift package (offline-first SQLite/JSON store, outbox sync, SSE) + SwiftUI app (`FeitinApp`) with 1Password AutoFill (`/.well-known/apple-app-site-association`) and local notifications |
+| Native iOS companion app (SwiftUI) | `shipped` | Shipped in `v0.9.0`–`v0.9.1` (`FeitinCore` + `FeitinApp`, TestFlight, native bearer sessions, 1Password AutoFill, cross-device Passkeys, local notifications) |
+| Relative dates on task cards (`Hoje`, `Amanhã`, `Ontem`, weekday) | `planned` | Webapp + iOS: show relative date labels within a configurable threshold (e.g. yesterday/today/tomorrow/next 7 days) and fall back to absolute `dd-mm-yyyy` outside it |
+| Manual Calendar export button ("Adicionar ao calendário") | `planned` | Webapp: client-side `.ics` (RFC 5545) download + Google Calendar deep link. iOS: native `EKEventEditViewController` (`EventKitUI`) pre-filled sheet with write-only permission (`NSCalendarsWriteOnlyAccessUsageDescription`) |
+| Alexa voice capture (Custom Alexa Skill → Feitin backend) | `planned` | Free Development-mode Custom Alexa Skill pointing directly to `POST /api/v1/integrations/alexa` (HTTPS via Caddy, zero AWS Lambda), verifying Skill `applicationId`/signature and reusing the PT-BR Quick Add parser |
 | Desktop wrapper (Tauri) with global Quick Add shortcut | `deferred` | Evaluate only if installed PWA feels insufficient on desktop |
-
 | 3-mode onboarding & monetization (Self-Hosted free / Offline one-time / Feitin Cloud subscription) | `planned` | Detailed in [docs/monetization-plan.md](monetization-plan.md) |
 
 ---
