@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.11.2] - 2026-12-27
+
+### Fixed
+
+- **iOS Admin Invites (`ios/FeitinApp`):** fixed invite creation endpoint from `/api/v1/admin/invites` to `POST /api/v1/auth/invites`, added both **Collaborator** (`household`) and **Independent User** (`isolated`) invite buttons in Admin Settings, and added native iOS `ShareLink` alongside clipboard copy.
+
 ## [0.11.1] - 2026-12-26
 
 ### Improved

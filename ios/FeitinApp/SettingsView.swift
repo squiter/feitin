@@ -326,16 +326,27 @@ struct SettingsView: View {
     @ViewBuilder
     private var adminTab: some View {
         Section("Convites") {
-            Button("Gerar link de convite (nova conta)") {
+            Button("Convidar colaborador (vê listas compartilhadas)") {
+                Task { await generateInvite(scope: "household") }
+            }
+            Button("Convidar novo usuário (conta independente)") {
                 Task { await generateInvite(scope: "isolated") }
             }
             if let generatedInviteLink {
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text(generatedInviteLink)
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
-                    Button("Copiar link de convite") {
-                        UIPasteboard.general.string = generatedInviteLink
+                    HStack(spacing: 12) {
+                        Button("Copiar link") {
+                            UIPasteboard.general.string = generatedInviteLink
+                            adminStatusMessage = "Link de convite copiado."
+                        }
+                        if let url = URL(string: generatedInviteLink) {
+                            ShareLink(item: url) {
+                                Label("Compartilhar", systemImage: "square.and.arrow.up")
+                            }
+                        }
                     }
                 }
             }

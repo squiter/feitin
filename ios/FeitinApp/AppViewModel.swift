@@ -1005,7 +1005,7 @@ final class AppViewModel {
             let url: String?
         }
         let body = try JSONSerialization.data(withJSONObject: ["scope": scope])
-        let data = try await rawRequest(baseURL: baseURL, path: "/api/v1/admin/invites", method: "POST", body: body, token: token)
+        let data = try await rawRequest(baseURL: baseURL, path: "/api/v1/auth/invites", method: "POST", body: body, token: token)
         let decoded = try JSONDecoder().decode(InviteResponse.self, from: data)
         return decoded.url ?? "\(serverURL)/?invite=\(decoded.token)"
     }
