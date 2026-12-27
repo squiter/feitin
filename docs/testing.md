@@ -20,6 +20,7 @@ Tests must catch plausible consumer-visible bugs, remain deterministic and isola
 | `backend/internal/diplomat/**`, `backend/internal/controllers/**` | `go test -race ./...` (covers black-box HTTP + SQLite integration) + `make check-harness` |
 | `web/src/**` | `npm test` + `npm run typecheck` + `npm run build` + `make check-harness` |
 | `ios/**` | `cd ios/FeitinCore && swift test` + `make check-ios` + `make check-harness` (TestFlight upload: `make testflight`) |
+| `android/**` | `make check-android` + `make check-harness`; for UI changes, install on an emulator or device and check the affected flow against a disposable instance. |
 | `backend/cmd/feitin-cli/**` | `go test -race ./cmd/feitin-cli/...` + `make install-cli` |
 | `infra/hetzner/**` | `terraform fmt -check && terraform validate` + `make check-harness` |
 | Sync protocol or auth changes | Full `make check` + manual offline/reconnect smoke test |

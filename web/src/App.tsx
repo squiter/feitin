@@ -556,6 +556,13 @@ export function App() {
     };
   }, []);
 
+  // The private tester link uses the normal login flow, never a caller-provided redirect.
+  useEffect(() => {
+    if (!user || !isOnline || window.location.pathname !== '/android') return;
+    window.history.replaceState({}, '', '/');
+    window.location.assign('/api/v1/android/download');
+  }, [user, isOnline]);
+
   // Trigger initial sync, online listener, and SSE stream when authenticated.
   useEffect(() => {
     if (!user) return;

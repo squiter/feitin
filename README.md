@@ -36,6 +36,7 @@ This project is **built with AI coding agents** under human architectural direct
 - **Backend:** single Go monolith (`backend/`) organized in strict layers (`diplomat -> adapters -> controllers -> logic / db`), serving both the REST/SSE sync API and the built PWA static assets.
 - **Storage:** SQLite (WAL mode) with forward-only SQL migrations.
 - **Frontend:** TypeScript Progressive Web App (`web/`) with local IndexedDB cache, optimistic updates, delta sync, and Service Worker Web Push.
+- **Native clients:** SwiftUI on iOS (`ios/`) and Kotlin + Jetpack Compose on [Android](#native-android-app) (`android/`), using the same server, with local reminders and offline editing.
 - **Deployment:** single `docker-compose.yml` container (runs anywhere Docker runs — home server/NAS, VPS, or small cloud VM).
 
 See [docs/architecture.md](docs/architecture.md) and [docs/implementation-plan.md](docs/implementation-plan.md) for the full design and roadmap.
@@ -67,7 +68,7 @@ See [docs/implementation-plan.md](docs/implementation-plan.md) for the authorita
 
 ## Self-Hosting (Docker)
 
-**Latest release: [`v0.11.2`](https://github.com/squiter/feitin/releases/tag/v0.11.2)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.11.2`.
+**Latest release: [`v0.12.0`](https://github.com/squiter/feitin/releases/tag/v0.12.0)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.12.0`.
 
 - **Docker Compose & Portainer (Home Server / NAS):** [docs/self-hosting.md](docs/self-hosting.md)
 - **Hetzner Cloud VPS + Caddy (Public HTTPS + Automated Backups):** [docs/hetzner-deploy.md](docs/hetzner-deploy.md)
@@ -80,6 +81,27 @@ cp .env.example .env
 # Fill in FEITIN_PUBLIC_URL, FEITIN_AUTH_SECRET, and optional VAPID keys
 docker compose up -d --build
 ```
+
+## Native Android app
+
+**Testers:** open `/android` on your Feitin instance in an Android browser. Sign in with your Feitin account to download `Feitin.apk`. The same link always serves the current release; no GitHub account is required. Allow installation from your browser when Android asks. To update, download and install again without uninstalling. Debug builds use a different key: sync pending changes before uninstalling a debug build.
+
+The instance-specific APK is never published on GitHub. See [private Android releases](docs/hetzner-deploy.md#private-android-releases) for server and signing setup.
+
+Android 8.0+ (API 26). Build from source with JDK 17 and the Android SDK (platform 35, build-tools 35.0.0 and platform-tools). Set `JAVA_HOME` and `ANDROID_HOME`, or open `android/` in Android Studio. The Gradle wrapper supplies Gradle.
+
+Set `FEITIN_SERVER_URL=https://feitin.example.com` in **untracked** `android/local.properties`, replacing the example with the HTTPS origin of your instance. The login screen does not ask for a server. The URL is part of the APK, so never distribute a private build publicly.
+
+```sh
+make check-android
+adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+For local development only, start `make dev` and run `adb reverse tcp:8080 tcp:8080`, then build with `FEITIN_SERVER_URL=http://localhost:8080 make check-android`. Cleartext is restricted to localhost. For another server, rebuild the APK. No store release is required for a local install.
+
+**Passkeys (Android 9+) and Autofill:** On the server, set `FEITIN_ANDROID_SHA256_CERT_FINGERPRINT` to the colon-separated SHA-256 fingerprint of the trusted **app signing certificate** for `app.feitin` (Play App Signing certificate for Play builds, not the upload key). Restart with the updated server and check `https://feitin.example.com/.well-known/assetlinks.json`. Do not trust a debug certificate in production. Leaving the setting empty disables Android association without changing browser passkeys or password login.
+
+**Reminders:** Allow notifications and, for precise timing, alarms and reminders in Android settings. Without exact-alarm access, Android may delay delivery. Changes from another device need a sync before they can update local alarms. Open a task to load its manual reminders from the server.
 
 ## Terminal CLI & MCP Server
 

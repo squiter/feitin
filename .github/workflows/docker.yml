@@ -5,20 +5,24 @@ on:
     branches:
       - main
     tags:
-      - "v*"
+      - 'v[0-9]+.[0-9]+.[0-9]+'
   workflow_dispatch:
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
   group: docker-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 jobs:
   publish:
     name: Build & publish multi-arch image
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -48,6 +52,7 @@ jobs:
             type=semver,pattern={{version}}
 
       - name: Build and push
+        id: image
         uses: docker/build-push-action@v6
         with:
           context: .
@@ -61,26 +66,59 @@ jobs:
           cache-to: type=gha,mode=max
 
   deploy:
-    name: Deploy to VPS (on release tag)
+    name: Sign Android and deploy private release
     needs: publish
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.ref_type == 'tag' && github.repository == 'squiter/feitin' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    environment: android-release
+    concurrency: production-deploy
+    timeout-minutes: 30
     steps:
-      - name: Deploy via SSH (when DEPLOY_HOST & DEPLOY_SSH_KEY secrets are set)
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build and test the tagged APK
+        working-directory: android
         env:
+          FEITIN_SERVER_URL: ${{ secrets.FEITIN_SERVER_URL }}
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $FEITIN_SERVER_URL == https://* ]]
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' >/dev/null
+          ./gradlew --no-daemon -PfeitinVersion="${GITHUB_REF_NAME#v}" :app:testReleaseUnitTest :app:assembleRelease
+      - name: Sign APK and check certificate
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: bash scripts/android-release.sh
+      - name: Transfer over pinned SSH and activate image and APK
+        env:
+          IMAGE_DIGEST: ${{ needs.publish.outputs.digest }}
+          FEITIN_SERVER_URL: ${{ secrets.FEITIN_SERVER_URL }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_HOST_KEY: ${{ secrets.DEPLOY_HOST_KEY }}
         run: |
-          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_SSH_KEY" ]; then
-            echo "Skipping deploy: DEPLOY_HOST or DEPLOY_SSH_KEY secret not configured."
-            exit 0
-          fi
-          USER="${DEPLOY_USER:-root}"
-          mkdir -p ~/.ssh && chmod 700 ~/.ssh
-          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
-          chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes "${USER}@${DEPLOY_HOST}" \
-            "cd /opt/feitin && docker compose pull feitin && docker compose up -d feitin && sleep 3 && docker compose ps"
-          rm -f ~/.ssh/deploy_key
+          set -euo pipefail
+          umask 077
+          : "${DEPLOY_HOST:?}" "${DEPLOY_SSH_KEY:?}" "${DEPLOY_HOST_KEY:?}"
+          [[ $IMAGE_DIGEST =~ ^sha256:[0-9a-f]{64}$ ]]
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp" "$RUNNER_TEMP/Feitin.apk"' EXIT
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$tmp/key"
+          unset DEPLOY_SSH_KEY
+          printf '%s %s\n' "$DEPLOY_HOST" "$DEPLOY_HOST_KEY" > "$tmp/known_hosts"
+          checksum=$(sha256sum "$RUNNER_TEMP/Feitin.apk" | cut -d' ' -f1)
+          origin_hash=$(printf '%s' "${FEITIN_SERVER_URL%/}" | sha256sum | cut -d' ' -f1)
+          signer=$(cat "$RUNNER_TEMP/feitin-signer")
+          [[ $signer =~ ^[0-9a-f]{64}$ ]]
+          script=$(base64 -w0 scripts/deploy-release.sh)
+          ssh -i "$tmp/key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$tmp/known_hosts" "${DEPLOY_USER:-root}@${DEPLOY_HOST}" \
+            "bash -c \"\$(echo '$script' | base64 -d)\" -- $IMAGE_DIGEST ${GITHUB_REF_NAME#v} $checksum $signer $origin_hash" \
+            < "$RUNNER_TEMP/Feitin.apk"

@@ -2,6 +2,7 @@ package components
 
 import (
 	"fmt"
+	"log/slog"
 	"net/url"
 	"os"
 	"strings"
@@ -23,40 +24,42 @@ const (
 
 // Config holds validated runtime configuration loaded from environment variables.
 type Config struct {
-	Addr             string
-	PublicURL        string
-	DBPath           string
-	WebDistDir       string
-	AuthSecret       string
-	VAPIDSubject     string
-	VAPIDPublicKey   string
-	VAPIDPrivateKey  string
-	AppleAppID       string
-	RegistrationMode models.RegistrationMode
-	SessionTTL       time.Duration
-	InviteTTL        time.Duration
-	AuthRateLimit    int
-	AuthRateWindow   time.Duration
-	Argon2Params     logic.Argon2Params
+	Addr                         string
+	PublicURL                    string
+	DBPath                       string
+	WebDistDir                   string
+	AuthSecret                   string
+	VAPIDSubject                 string
+	VAPIDPublicKey               string
+	VAPIDPrivateKey              string
+	AppleAppID                   string
+	AndroidSHA256CertFingerprint string
+	RegistrationMode             models.RegistrationMode
+	SessionTTL                   time.Duration
+	InviteTTL                    time.Duration
+	AuthRateLimit                int
+	AuthRateWindow               time.Duration
+	Argon2Params                 logic.Argon2Params
 }
 
 // LoadConfigFromEnv reads and validates configuration from process environment variables.
 func LoadConfigFromEnv() (Config, error) {
 	cfg := Config{
-		Addr:           envOrDefault("FEITIN_ADDR", DefaultAddr),
-		PublicURL:      strings.TrimSpace(os.Getenv("FEITIN_PUBLIC_URL")),
-		DBPath:         envOrDefault("FEITIN_DB_PATH", DefaultDBPath),
-		WebDistDir:      strings.TrimSpace(os.Getenv("FEITIN_WEB_DIR")),
-		AuthSecret:      strings.TrimSpace(os.Getenv("FEITIN_AUTH_SECRET")),
-		VAPIDSubject:    strings.TrimSpace(os.Getenv("FEITIN_VAPID_SUBJECT")),
-		VAPIDPublicKey:  strings.TrimSpace(os.Getenv("FEITIN_VAPID_PUBLIC_KEY")),
-		VAPIDPrivateKey: strings.TrimSpace(os.Getenv("FEITIN_VAPID_PRIVATE_KEY")),
-		AppleAppID:      strings.TrimSpace(os.Getenv("FEITIN_APPLE_APP_ID")),
-		SessionTTL:      DefaultSessionTTL,
-		InviteTTL:      DefaultInviteTTL,
-		AuthRateLimit:  DefaultAuthRateLimit,
-		AuthRateWindow: DefaultAuthRateWindow,
-		Argon2Params:   logic.DefaultArgon2Params(),
+		Addr:                         envOrDefault("FEITIN_ADDR", DefaultAddr),
+		PublicURL:                    strings.TrimSpace(os.Getenv("FEITIN_PUBLIC_URL")),
+		DBPath:                       envOrDefault("FEITIN_DB_PATH", DefaultDBPath),
+		WebDistDir:                   strings.TrimSpace(os.Getenv("FEITIN_WEB_DIR")),
+		AuthSecret:                   strings.TrimSpace(os.Getenv("FEITIN_AUTH_SECRET")),
+		VAPIDSubject:                 strings.TrimSpace(os.Getenv("FEITIN_VAPID_SUBJECT")),
+		VAPIDPublicKey:               strings.TrimSpace(os.Getenv("FEITIN_VAPID_PUBLIC_KEY")),
+		VAPIDPrivateKey:              strings.TrimSpace(os.Getenv("FEITIN_VAPID_PRIVATE_KEY")),
+		AppleAppID:                   strings.TrimSpace(os.Getenv("FEITIN_APPLE_APP_ID")),
+		AndroidSHA256CertFingerprint: strings.TrimSpace(os.Getenv("FEITIN_ANDROID_SHA256_CERT_FINGERPRINT")),
+		SessionTTL:                   DefaultSessionTTL,
+		InviteTTL:                    DefaultInviteTTL,
+		AuthRateLimit:                DefaultAuthRateLimit,
+		AuthRateWindow:               DefaultAuthRateWindow,
+		Argon2Params:                 logic.DefaultArgon2Params(),
 	}
 
 	rawMode := envOrDefault("FEITIN_REGISTRATION_MODE", string(models.RegistrationModeInvite))
@@ -68,6 +71,12 @@ func LoadConfigFromEnv() (Config, error) {
 
 	if err := cfg.Validate(); err != nil {
 		return Config{}, err
+	}
+	if cfg.AndroidSHA256CertFingerprint != "" {
+		if _, err := ParseAndroidSHA256Fingerprint(cfg.AndroidSHA256CertFingerprint); err != nil {
+			slog.Warn("invalid FEITIN_ANDROID_SHA256_CERT_FINGERPRINT; Android credential association disabled")
+			cfg.AndroidSHA256CertFingerprint = ""
+		}
 	}
 	return cfg, nil
 }

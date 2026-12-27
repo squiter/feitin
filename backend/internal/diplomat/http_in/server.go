@@ -34,27 +34,29 @@ type RateLimiter interface {
 
 // ServerOptions configures HTTP boundary security and routing.
 type ServerOptions struct {
-	Version     string
-	PublicURL   string
-	SessionTTL  time.Duration
-	WebDistDir  string
-	AppleAppID  string
-	AuthDeps    controllers.AuthDeps
-	TaskDeps     controllers.TaskDeps
-	SyncDeps     controllers.SyncDeps
-	ReminderDeps controllers.ReminderDeps
-	SyncBroker    *components.SyncBroker
-	BackupManager *components.SQLiteBackupManager
-	Passkeys      *components.PasskeyService
-	RateLimiter   RateLimiter
-	Logger      *slog.Logger
+	Version                      string
+	PublicURL                    string
+	SessionTTL                   time.Duration
+	WebDistDir                   string
+	AppleAppID                   string
+	AndroidSHA256CertFingerprint string
+	AndroidAPKPath               string
+	AuthDeps                     controllers.AuthDeps
+	TaskDeps                     controllers.TaskDeps
+	SyncDeps                     controllers.SyncDeps
+	ReminderDeps                 controllers.ReminderDeps
+	SyncBroker                   *components.SyncBroker
+	BackupManager                *components.SQLiteBackupManager
+	Passkeys                     *components.PasskeyService
+	RateLimiter                  RateLimiter
+	Logger                       *slog.Logger
 }
 
 // Server is the HTTP diplomat adapter exposing Feitin's REST API.
 type versionCheckCache struct {
-	mu        sync.Mutex
-	checkedAt time.Time
-	latest    string
+	mu         sync.Mutex
+	checkedAt  time.Time
+	latest     string
 	releaseURL string
 }
 
@@ -80,6 +82,28 @@ func (s *Server) handleAppleAppSiteAssociation(w http.ResponseWriter, _ *http.Re
 	})
 }
 
+func (s *Server) handleAndroidAssetLinks(w http.ResponseWriter, _ *http.Request) {
+	fp := strings.TrimSpace(s.opts.AndroidSHA256CertFingerprint)
+	if fp == "" {
+		http.NotFound(w, nil)
+		return
+	}
+	if _, err := components.ParseAndroidSHA256Fingerprint(fp); err != nil {
+		http.NotFound(w, nil)
+		return
+	}
+	writeJSON(w, http.StatusOK, []map[string]any{
+		{
+			"relation": []string{"delegate_permission/common.get_login_creds"},
+			"target": map[string]any{
+				"namespace":                "android_app",
+				"package_name":             "app.feitin",
+				"sha256_cert_fingerprints": []string{strings.ToUpper(fp)},
+			},
+		},
+	})
+}
+
 // NewServer builds the HTTP handler tree with security headers and CSRF origin protection.
 func NewServer(opts ServerOptions) *Server {
 	if opts.Logger == nil {
@@ -92,6 +116,8 @@ func NewServer(opts ServerOptions) *Server {
 
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /.well-known/apple-app-site-association", s.handleAppleAppSiteAssociation)
+	s.mux.HandleFunc("GET /.well-known/assetlinks.json", s.handleAndroidAssetLinks)
+	s.mux.HandleFunc("GET /api/v1/android/download", s.requireAuth(s.handleAndroidDownload))
 	s.mux.HandleFunc("GET /api/v1/auth/status", s.handleAuthStatus)
 	s.mux.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
 	s.mux.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
@@ -138,6 +164,30 @@ func NewServer(opts ServerOptions) *Server {
 	}
 
 	return s
+}
+
+func (s *Server) handleAndroidDownload(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
+	if s.opts.AndroidAPKPath == "" {
+		http.NotFound(w, r)
+		return
+	}
+	// Keep the open file across an atomic release swap, including on slow connections.
+	file, err := os.Open(s.opts.AndroidAPKPath)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(10 * time.Minute))
+	w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+	w.Header().Set("Content-Disposition", `attachment; filename="Feitin.apk"`)
+	http.ServeContent(w, r, "Feitin.apk", info.ModTime(), file)
 }
 
 func spaFileHandler(distDir string) http.Handler {
@@ -557,11 +607,11 @@ func (s *Server) handleAdminDownloadBackup(w http.ResponseWriter, r *http.Reques
 }
 
 type accountBackupPayload struct {
-	SchemaVersion int              `json:"schema_version"`
-	ExportedAt    string           `json:"exported_at"`
-	Projects      []projectWire    `json:"projects"`
-	Sections      []sectionWire    `json:"sections"`
-	Tasks         []taskWire       `json:"tasks"`
+	SchemaVersion int           `json:"schema_version"`
+	ExportedAt    string        `json:"exported_at"`
+	Projects      []projectWire `json:"projects"`
+	Sections      []sectionWire `json:"sections"`
+	Tasks         []taskWire    `json:"tasks"`
 }
 
 func (s *Server) handleAccountExport(w http.ResponseWriter, r *http.Request) {

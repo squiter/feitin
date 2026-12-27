@@ -4,7 +4,7 @@ GO ?= go
 NPM ?= npm
 GIT ?= git
 
-.PHONY: help dev dev-backend dev-web install-cli testflight check-harness check-ios-harness check-ios check-backend-fast check-backend check-web-fast check-web check-fast check-affected check clean
+.PHONY: help dev dev-backend dev-web install-cli testflight check-harness check-ios-harness check-ios check-android check-backend-fast check-backend check-web-fast check-web check-fast check-affected check clean
 
 DEV_AUTH_SECRET ?= local-dev-secret-do-not-use-in-production-0001
 
@@ -47,6 +47,9 @@ check-ios-harness: ## Verify iOS harness invariants, layer boundaries, and priva
 check-ios: check-ios-harness ## Run iOS harness checks and FeitinCore Swift tests.
 	@cd ios/FeitinCore && swift test
 
+check-android: ## Run Android JVM tests and assemble the debug APK (JDK 17, Android SDK 35).
+	@cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug
+
 check-backend-fast: ## Run fast Go checks (vet + pure logic unit tests).
 	@if [ -f backend/go.mod ]; then \
 		cd backend && $(GO) vet ./... && $(GO) test ./internal/logic/...; \
@@ -79,8 +82,9 @@ check-fast: check-harness check-backend-fast check-web-fast ## Run fast local it
 
 check-affected: check-harness ## Run checks for areas modified in the current working tree / branch.
 	@changed="$$($(GIT) status --porcelain 2>/dev/null | awk '{print $$NF}'; $(GIT) diff --name-only origin/main...HEAD 2>/dev/null || true)"; \
-	if echo "$$changed" | grep -q '^backend/'; then $(MAKE) check-backend; fi; \
-	if echo "$$changed" | grep -q '^web/'; then $(MAKE) check-web; fi
+	if echo "$$changed" | grep -q '^backend/'; then $(MAKE) check-backend || exit 1; fi; \
+	if echo "$$changed" | grep -q '^web/'; then $(MAKE) check-web || exit 1; fi; \
+	if echo "$$changed" | grep -q '^android/'; then $(MAKE) check-android; fi
 
 check: check-harness check-backend check-web ## Run the full non-publishing quality gate.
 

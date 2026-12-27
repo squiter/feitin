@@ -121,27 +121,29 @@ func run(logger *slog.Logger) error {
 	backupDir := filepath.Join(filepath.Dir(cfg.DBPath), "backups")
 	backupMgr := components.NewSQLiteBackupManager(sqliteDB, backupDir, 14)
 
-	passkeySvc, pkErr := components.NewPasskeyService(cfg.PublicURL)
+	passkeySvc, pkErr := components.NewPasskeyService(cfg.PublicURL, cfg.AndroidSHA256CertFingerprint)
 	if pkErr != nil {
 		logger.Warn("webauthn passkeys disabled", "error", pkErr)
 	}
 
 	limiter := components.NewRateLimiter(cfg.AuthRateLimit, cfg.AuthRateWindow, time.Now)
 	handler := httpin.NewServer(httpin.ServerOptions{
-		Version:       buildVersion,
-		PublicURL:     cfg.PublicURL,
-		SessionTTL:    cfg.SessionTTL,
-		WebDistDir:    cfg.WebDistDir,
-		AppleAppID:    cfg.AppleAppID,
-		AuthDeps:      authDeps,
-		TaskDeps:      taskDeps,
-		SyncDeps:      syncDeps,
-		ReminderDeps:  reminderDeps,
-		SyncBroker:    syncBroker,
-		BackupManager: backupMgr,
-		Passkeys:      passkeySvc,
-		RateLimiter:   limiter,
-		Logger:        logger,
+		Version:                      buildVersion,
+		PublicURL:                    cfg.PublicURL,
+		SessionTTL:                   cfg.SessionTTL,
+		WebDistDir:                   cfg.WebDistDir,
+		AppleAppID:                   cfg.AppleAppID,
+		AndroidSHA256CertFingerprint: cfg.AndroidSHA256CertFingerprint,
+		AndroidAPKPath:               filepath.Join(filepath.Dir(cfg.DBPath), "android", "Feitin.apk"),
+		AuthDeps:                     authDeps,
+		TaskDeps:                     taskDeps,
+		SyncDeps:                     syncDeps,
+		ReminderDeps:                 reminderDeps,
+		SyncBroker:                   syncBroker,
+		BackupManager:                backupMgr,
+		Passkeys:                     passkeySvc,
+		RateLimiter:                  limiter,
+		Logger:                       logger,
 	})
 
 	// Automatic daily SQLite online backup (VACUUM INTO, 14-day retention).

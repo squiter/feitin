@@ -8,6 +8,23 @@ import (
 	"github.com/squiter/feitin/backend/internal/models"
 )
 
+func TestInvalidAndroidCertificatePreservesWebPasskeys(t *testing.T) {
+	t.Setenv("FEITIN_PUBLIC_URL", "https://feitin.example.com")
+	t.Setenv("FEITIN_AUTH_SECRET", "test-secret-only-for-config-validation")
+	t.Setenv("FEITIN_ANDROID_SHA256_CERT_FINGERPRINT", "invalid")
+	cfg, err := components.LoadConfigFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc, err := components.NewPasskeyService(cfg.PublicURL, cfg.AndroidSHA256CertFingerprint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if origins := svc.WebAuthn().Config.RPOrigins; len(origins) != 1 || origins[0] != cfg.PublicURL {
+		t.Fatalf("unexpected passkey origins: %v", origins)
+	}
+}
+
 func TestConfigValidate(t *testing.T) {
 	t.Parallel()
 

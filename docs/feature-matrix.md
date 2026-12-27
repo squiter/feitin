@@ -1,14 +1,31 @@
-# Feitin Feature Matrix (Webapp vs. iOS Native App)
+# Feitin Feature Matrix (Webapp, iOS and Android)
 
-Canonical parity ledger between the **Webapp (PWA)** (`web/`) and the **iOS Native App** (`ios/`, shipped on `main` and TestFlight).
+Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compose (`android/`). Android is available from source and via the private `/android` download after a configured release. Android status describes the implementation, not store availability or device certification.
 
-**Rule:** Whenever a user-facing feature is added, changed, or removed in either `web/` or `ios/`, update this table in the same change.
+**Rule:** Update this matrix whenever a client feature is added, changed or removed.
+
+## Android parity
+
+| Area | Android implementation | Platform differences |
+|---|---|---|
+| Account | Email and password, first admin, invite signup and requests, password reset, Autofill, passkeys, PATs | Credential Manager requires [signing certificate association](../README.md#native-android-app) and a compatible provider. |
+| Navigation | Hoje, Em breve, Listas (including Inbox), Ajustes | Native Back, task detail sheets, pull to refresh. No desktop keyboard shortcuts. |
+| Tasks | Overdue rescheduling, completion history, undo, priorities, labels, description, deadline, relative dates, fixed and completion-relative recurrence, manual ordering | Long-press drag handle. |
+| Quick Add and search | PT-BR/EN parser, shorthands, live chips and list/section suggestions, accent-insensitive offline search | Native keyboard input. |
+| Lists | Personal and shared list editing, collapsible sections, sharing by email, member management, accept/decline invites | Online access required to change members. |
+| Sync | Offline startup, persistent outbox, idempotent replay, delta pull, revocations, cursor rollback and foreground SSE | App updates via APK, not the service worker. |
+| Notifications | Local timed reminders, extra reminders, daily digest, permission prompt and tap to open | Exact timing depends on Android permissions. Extra reminders from another device are fetched when the task opens. |
+| Data | JSON export/restore, Todoist CSV and ZIP import, manual resync, clear account data | Android document picker. |
+| Admin | Both invite types, user management and password reset links, snapshots, SQLite download and version check | Automatic backups and MCP run on the server. |
+| Appearance | Lavanda, Ametista, system theme, completion sound, four settings tabs for admins | Android system type and controls. |
+
+## Webapp and iOS
 
 **Legend:** `✅` Shipped · `🚧` In progress · `⚠️` Partial · `❌` Not yet implemented · `—` Platform-specific / N/A
 
 | Category | Feature | Webapp (PWA) | iOS Native App | Notes |
 |---|---|---|---|---|
-| **Auth & Security** | Email + password login & invite-only signup | ✅ | ✅ | iOS uses `Origin` + PAT minting on login |
+| **Auth & Security** | Email + password login & invite-only signup | ✅ | ✅ | Native clients use `Origin` and bearer sessions, not PATs |
 | | 1Password / iOS AutoFill recognition | ✅ | ✅ | iOS `.textContentType(.username/.password/.URL)` + backend `/.well-known/apple-app-site-association` |
 | | Portable Passkeys (WebAuthn — 1Password, iCloud, Bitwarden, YubiKey) | ✅ | ✅ | iOS uses `ASAuthorizationController` (`PasskeyAuthManager.swift`) |
 | | Request invite from login screen | ❌ | ✅ | Added on `feat/ios-native-app` for App Store review readiness |

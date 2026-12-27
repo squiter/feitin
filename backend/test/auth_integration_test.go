@@ -154,17 +154,18 @@ func newTestApp(t *testing.T, opts appOptions) *testApp {
 	discardLogger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	handler := httpin.NewServer(httpin.ServerOptions{
-		PublicURL:    opts.publicURL,
-		SessionTTL:   opts.sessionTTL,
-		AuthDeps:     authDeps,
-		TaskDeps:     taskDeps,
-		SyncDeps:     syncDeps,
-		ReminderDeps: reminderDeps,
-		SyncBroker:    syncBroker,
-		BackupManager: components.NewSQLiteBackupManager(sqliteDB, filepath.Join(t.TempDir(), "backups"), 14),
-		Passkeys:      mustPasskeyService(t, opts.publicURL),
-		RateLimiter:   limiter,
-		Logger:       discardLogger,
+		PublicURL:      opts.publicURL,
+		AndroidAPKPath: filepath.Join(filepath.Dir(dbPath), "android", "Feitin.apk"),
+		SessionTTL:     opts.sessionTTL,
+		AuthDeps:       authDeps,
+		TaskDeps:       taskDeps,
+		SyncDeps:       syncDeps,
+		ReminderDeps:   reminderDeps,
+		SyncBroker:     syncBroker,
+		BackupManager:  components.NewSQLiteBackupManager(sqliteDB, filepath.Join(t.TempDir(), "backups"), 14),
+		Passkeys:       mustPasskeyService(t, opts.publicURL),
+		RateLimiter:    limiter,
+		Logger:         discardLogger,
 	})
 
 	srv := httptest.NewServer(handler)
@@ -182,7 +183,7 @@ func newTestApp(t *testing.T, opts appOptions) *testApp {
 
 func mustPasskeyService(t *testing.T, publicURL string) *components.PasskeyService {
 	t.Helper()
-	svc, err := components.NewPasskeyService(publicURL)
+	svc, err := components.NewPasskeyService(publicURL, "")
 	if err != nil {
 		t.Fatalf("NewPasskeyService: %v", err)
 	}
@@ -726,5 +727,112 @@ func TestAppleAppSiteAssociation(t *testing.T) {
 	}
 	if len(body.WebCredentials.Apps) != 1 || body.WebCredentials.Apps[0] != "TEAMID.com.example.feitin" {
 		t.Fatalf("AASA apps = %#v, want [TEAMID.com.example.feitin]", body.WebCredentials.Apps)
+	}
+}
+
+func TestAndroidAssetLinks(t *testing.T) {
+	t.Parallel()
+
+	// Unset: 404
+	appUnset := newTestApp(t, appOptions{})
+	res, err := appUnset.server.Client().Get(appUnset.server.URL + "/.well-known/assetlinks.json")
+	if err != nil {
+		t.Fatalf("GET assetlinks (unset): %v", err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusNotFound {
+		t.Fatalf("assetlinks unset status = %d, want 404", res.StatusCode)
+	}
+
+	// Malformed: 404
+	srvBad := httpin.NewServer(httpin.ServerOptions{
+		PublicURL:                    "https://feitin.example.com",
+		AndroidSHA256CertFingerprint: "not-a-valid-fingerprint",
+	})
+	tsBad := httptest.NewServer(srvBad)
+	defer tsBad.Close()
+	resBad, err := tsBad.Client().Get(tsBad.URL + "/.well-known/assetlinks.json")
+	if err != nil {
+		t.Fatalf("GET assetlinks (malformed): %v", err)
+	}
+	_ = resBad.Body.Close()
+	if resBad.StatusCode != http.StatusNotFound {
+		t.Fatalf("assetlinks malformed status = %d, want 404", resBad.StatusCode)
+	}
+
+	// Valid: 200 with common.get_login_creds and app.feitin
+	const fpLower = "14:6d:e9:83:c5:73:06:50:d8:ee:b9:95:2f:34:fc:64:16:a0:83:42:e6:1d:be:a8:8a:04:96:b2:3f:cf:44:e5"
+	const fpUpper = "14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5"
+	srv := httpin.NewServer(httpin.ServerOptions{
+		PublicURL:                    "https://feitin.example.com",
+		AndroidSHA256CertFingerprint: fpLower,
+	})
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	res2, err := ts.Client().Get(ts.URL + "/.well-known/assetlinks.json")
+	if err != nil {
+		t.Fatalf("GET assetlinks (set): %v", err)
+	}
+	defer res2.Body.Close()
+	if res2.StatusCode != http.StatusOK {
+		t.Fatalf("assetlinks set status = %d, want 200", res2.StatusCode)
+	}
+	if ct := res2.Header.Get("Content-Type"); !strings.Contains(ct, "application/json") {
+		t.Fatalf("assetlinks Content-Type = %q, want application/json", ct)
+	}
+	var body []struct {
+		Relation []string `json:"relation"`
+		Target   struct {
+			Namespace              string   `json:"namespace"`
+			PackageName            string   `json:"package_name"`
+			SHA256CertFingerprints []string `json:"sha256_cert_fingerprints"`
+		} `json:"target"`
+	}
+	if err := json.NewDecoder(res2.Body).Decode(&body); err != nil {
+		t.Fatalf("decode assetlinks: %v", err)
+	}
+	if len(body) != 1 ||
+		len(body[0].Relation) != 1 || body[0].Relation[0] != "delegate_permission/common.get_login_creds" ||
+		body[0].Target.Namespace != "android_app" ||
+		body[0].Target.PackageName != "app.feitin" ||
+		len(body[0].Target.SHA256CertFingerprints) != 1 ||
+		body[0].Target.SHA256CertFingerprints[0] != fpUpper {
+		t.Fatalf("unexpected assetlinks payload: %#v", body)
+	}
+}
+
+func TestPasskeyServiceAndroidOrigin(t *testing.T) {
+	t.Parallel()
+
+	const publicURL = "https://feitin.example.com"
+	const fp = "14:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5"
+	const wantOrigin = "android:apk-key-hash:FG3pg8VzBlDY7rmVLzT8ZBagg0LmHb6oigSWsj_PROU"
+
+	svcDisabled, err := components.NewPasskeyService(publicURL, "")
+	if err != nil {
+		t.Fatalf("NewPasskeyService disabled: %v", err)
+	}
+	if got := svcDisabled.WebAuthn().Config.RPOrigins; len(got) != 1 || got[0] != publicURL {
+		t.Fatalf("disabled RPOrigins = %#v, want [%s]", got, publicURL)
+	}
+
+	svcEnabled, err := components.NewPasskeyService(publicURL, fp)
+	if err != nil {
+		t.Fatalf("NewPasskeyService enabled: %v", err)
+	}
+	if got := svcEnabled.WebAuthn().Config.RPOrigins; len(got) != 2 || got[0] != publicURL || got[1] != wantOrigin {
+		t.Fatalf("enabled RPOrigins = %#v, want [%s %s]", got, publicURL, wantOrigin)
+	}
+
+	for _, bad := range []string{
+		"146DE983C5730650D8EEB9952F34FC6416A08342E61DBEA88A0496B23FCF44E5",
+		"14:6D:E9",
+		"ZZ:6D:E9:83:C5:73:06:50:D8:EE:B9:95:2F:34:FC:64:16:A0:83:42:E6:1D:BE:A8:8A:04:96:B2:3F:CF:44:E5",
+		fp + "," + fp,
+	} {
+		if _, err := components.NewPasskeyService(publicURL, bad); err == nil {
+			t.Fatalf("NewPasskeyService(%q) succeeded, want error", bad)
+		}
 	}
 }

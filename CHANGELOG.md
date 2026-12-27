@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-27
+
+### Added
+
+- **Android:** native app available from source with Today, Upcoming, Lists and Settings, offline editing, bilingual Quick Add, local reminders, list sharing, account and backup tools, and Lavanda/Ametista themes.
+- **Private Android updates:** share the same `/android` link with testers on every release. Sign in with Feitin to download the signed APK. The server retains only the current installer.
+- **Self-hosting:** optional Android signing-certificate association for passkeys and Autofill. See [Android setup](README.md#native-android-app).
+
 ## [0.11.2] - 2026-12-27
 
 ### Fixed

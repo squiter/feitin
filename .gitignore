@@ -55,6 +55,17 @@ web/.vite/
 web/playwright-report/
 web/test-results/
 
+# Android SDK, Gradle caches, signing and local instance configuration
+android/.gradle/
+android/.kotlin/
+android/local.properties
+android/**/release/
+*.keystore
+*.p12
+*.apk.idsig
+*.jks
+*.aab
+*.apk
 # Xcode / iOS
 ios/*.xcodeproj/
 ios/DerivedData/

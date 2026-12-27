@@ -40,6 +40,19 @@ jobs:
       - name: Run backend checks
         run: make check-backend
 
+  android:
+    name: Android (JVM tests & debug APK)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" >/dev/null'
+      - run: make check-android
   web:
     name: Web PWA (TypeScript)
     runs-on: ubuntu-latest

@@ -20,6 +20,8 @@ feitin/
 ├── docs/                       # Harness docs, standards, and delivery ledger
 ├── scripts/                    # Automated architecture & hygiene checks
 ├── backend/                    # Go monolith (cmd/, internal/, migrations/, test/)
+├── android/                    # Native Kotlin + Jetpack Compose client
+├── ios/                        # SwiftUI client and FeitinCore
 └── web/                        # TypeScript PWA (src/, public/, tests/)
 ```
 
@@ -94,6 +96,12 @@ To keep two devices (e.g., two phones in a grocery store) in sync without file-c
 - **Local state:** UI reads exclusively from the local IndexedDB store (projected into reactive state) so navigation and task toggling feel instantaneous.
 - **Natural-language Quick Add:** pure, deterministic parser module (PT-BR first, extensible to EN) shared across tests and UI, producing a structured preview badge before submission (date, time, recurrence rule, `#Project`).
 - **Offline UX:** visible subtle sync indicator (`synced` / `syncing` / `offline — N pending`), zero blocking spinners for normal edits.
+
+## Android client (`android/`)
+
+- The APK targets one server origin per build. As on iOS, login requests send `Origin` and `X-Feitin-Session-Mode: bearer`. The server returns a revocable session, not a personal access token. Android Keystore protects the session key. Browser CSRF rules are unchanged.
+- A private, non-backed-up file per server and user atomically stores the last acknowledged mirror and its mutation queue. The UI projects pending edits over that mirror. A lost pull after a push replays the same IDs. Logout clears the session and alarms; unsent changes stay isolated until the same user signs in again.
+- Foreground SSE nudges trigger delta pulls. Android schedules notifications on-device from the last synced data. Exact times depend on system permissions; Web Push registration is not required.
 
 ## High-Risk Seams
 

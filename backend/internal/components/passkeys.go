@@ -3,8 +3,10 @@ package components
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -26,16 +28,47 @@ type PasskeyService struct {
 	sessions map[string]pendingWebAuthnSession
 }
 
-// NewPasskeyService initializes WebAuthn from the instance's FEITIN_PUBLIC_URL.
-func NewPasskeyService(publicURL string) (*PasskeyService, error) {
+// ParseAndroidSHA256Fingerprint validates a single colon-separated SHA-256 certificate
+// fingerprint (32 hex byte pairs) and returns its raw 32-byte digest.
+func ParseAndroidSHA256Fingerprint(raw string) ([]byte, error) {
+	trimmed := strings.TrimSpace(raw)
+	parts := strings.Split(trimmed, ":")
+	if len(parts) != 32 {
+		return nil, fmt.Errorf("must be 32 colon-separated hex bytes")
+	}
+	digest := make([]byte, 32)
+	for i, part := range parts {
+		if len(part) != 2 {
+			return nil, fmt.Errorf("invalid hex byte %q", part)
+		}
+		b, err := hex.DecodeString(part)
+		if err != nil {
+			return nil, fmt.Errorf("invalid hex byte %q: %w", part, err)
+		}
+		digest[i] = b[0]
+	}
+	return digest, nil
+}
+
+// NewPasskeyService initializes WebAuthn from the instance's FEITIN_PUBLIC_URL
+// and optional Android signing certificate SHA-256 fingerprint.
+func NewPasskeyService(publicURL, androidSHA256Fingerprint string) (*PasskeyService, error) {
 	parsed, err := url.Parse(publicURL)
 	if err != nil || parsed.Hostname() == "" {
 		return nil, fmt.Errorf("invalid publicURL for WebAuthn: %q", publicURL)
 	}
+	origins := []string{publicURL}
+	if strings.TrimSpace(androidSHA256Fingerprint) != "" {
+		digest, err := ParseAndroidSHA256Fingerprint(androidSHA256Fingerprint)
+		if err != nil {
+			return nil, fmt.Errorf("invalid Android SHA-256 fingerprint: %w", err)
+		}
+		origins = append(origins, "android:apk-key-hash:"+base64.RawURLEncoding.EncodeToString(digest))
+	}
 	wa, err := webauthn.New(&webauthn.Config{
 		RPDisplayName: "Feitin",
 		RPID:          parsed.Hostname(),
-		RPOrigins:     []string{publicURL},
+		RPOrigins:     origins,
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
 			// Leave AuthenticatorAttachment empty so users can store passkeys in any
 			// transferable password manager (1Password, Bitwarden, iCloud, etc.) or hardware key.

@@ -213,6 +213,17 @@ To replicate `/opt/feitin/backups/` off the VPS:
 
 ## 6. Upgrading Feitin
 
+### Private Android releases
+
+The upstream tag workflow (`vMAJOR.MINOR.PATCH`) publishes the multi-arch server image, builds and tests the Android release, then verifies and delivers the signed APK directly to the VPS. Only GitHub Actions needs access to the signing key. Never attach this APK to public releases or workflow artifacts: it embeds the instance origin.
+
+- Use a GitHub environment named `android-release`, restricted to version tags. Store `FEITIN_SERVER_URL` (HTTPS origin), `ANDROID_KEYSTORE_BASE64` (base64 PKCS#12, alias `feitin`), `ANDROID_KEYSTORE_PASSWORD` and `DEPLOY_HOST_KEY` (trusted SSH host public key, key type and key data only). Keep a separate secure backup of the signing key. `DEPLOY_HOST`, optional `DEPLOY_USER` and `DEPLOY_SSH_KEY` provide SSH access. Restrict who can create release tags.
+- Set `FEITIN_ANDROID_SHA256_CERT_FINGERPRINT` in the VPS `.env` to the matching signing certificate, not a debug key. Use the standard `/opt/feitin/docker-compose.yml` layout with `./data:/data`. The workflow reserves `docker-compose.override.yml` for pinning the image digest. An unmanaged override blocks deployment.
+- Share `https://feitin.example.com/android` with testers, substituting your instance origin. Any signed-in user can download the APK. Reopen the link for upgrades. The link is not a bearer credential and does not grant account access.
+- The deployment validates the checksum, signing identity and instance origin before switching containers. A failed health or association check restores the prior image and leaves the previous download untouched. One APK lives at `data/android/Feitin.apk`; a second file exists temporarily during transfer. No APK archive accumulates. Older tags cannot replace newer releases.
+
+### Manual upgrades without the tag workflow
+
 ```sh
 cd /opt/feitin
 docker compose pull
