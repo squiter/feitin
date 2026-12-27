@@ -1,0 +1,2 @@
+# Synthetic WebAuthn Android origin in TestPasskeyServiceAndroidOrigin (public test certificate digest).
+2c9798293f5fccc2a2fcab4209e175342ffcd80a:backend/test/auth_integration_test.go:generic-api-key:810
