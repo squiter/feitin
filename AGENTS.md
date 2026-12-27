@@ -1,6 +1,6 @@
 # Feitin Agent Notes
 
-Feitin is an open-source, self-hosted, offline-first task manager: a single **Go + SQLite** monolith (`backend/`) paired with a **TypeScript PWA** (`web/`), packaged in one Docker container.
+Feitin is an open-source, self-hosted, offline-first task manager: a single **Go + SQLite** monolith (`backend/`, including `cmd/feitin-cli` and remote HTTP MCP at `POST /api/v1/mcp`), a **TypeScript PWA** (`web/`), a **native SwiftUI iOS app** (`ios/`), and optional **Hetzner Terraform** infra (`infra/hetzner/`), packaged as one Docker container.
 
 This repository is built with AI coding agents under human architectural direction. Follow these repository-owned documents instead of rediscovering rules:
 
@@ -22,6 +22,6 @@ This repository is built with AI coding agents under human architectural directi
 4. **Offline-first & idempotent sync.** Every client mutation carries an idempotency key (`mutation_id`) and must survive retries and offline replay without duplicating or corrupting state.
 5. **Vertical slices & release docs.** Ship small, end-to-end slices aligned with `docs/implementation-plan.md`. Update the ledger and `docs/feature-matrix.md` whenever a user-facing feature is added or changed in `web/` or `ios/`; never silently implement `deferred` or `declined` items. On every version bump or release, update `CHANGELOG.md` and keep `README.md` in sync (latest version/image tag, shipped vs. planned roadmap, and self-hosting links).
 6. **Verify before handoff.** Run the tier matching your change (`make check-fast` while iterating, `make check-affected` or `make check` before handoff) and report exact commands and results.
-7. **External actions require explicit approval.** Passing local checks never grants authority to commit, tag, push, publish images, or touch a real deployment/database without explicit user approval.
+7. **External actions require explicit approval.** Passing local checks never grants authority to commit, tag, push, publish images, or touch a real deployment/database without explicit user approval. Note: pushing a `v*.*.*` tag automatically publishes multi-arch GHCR images and deploys to the configured VPS via `.github/workflows/docker.yml` (`DEPLOY_HOST` / `DEPLOY_SSH_KEY` GitHub Secrets); iOS TestFlight uploads run locally via `make testflight` (`scripts/testflight.sh` + gitignored `ios/Local.xcconfig`).
 8. **Collaborative UI design gate.** Before implementing any user-facing UI (starting at Slice 4), define the visual direction, layout, palette, typography, and component ergonomics together with the user — never decide the app's appearance unilaterally.
 9. **iOS Safari anti-zoom invariant.** Every `<input>`, `<select>`, and `<textarea>` must compute to `>= 16px` on mobile (`@media (max-width: 900px)`). Preserve the universal `input, select, textarea { font-size: max(16px, 1rem) !important; }` guard in `web/src/styles.css` (enforced by `scripts/check-harness.sh`) so newly added modals or forms never reintroduce stuck iOS auto-zoom.

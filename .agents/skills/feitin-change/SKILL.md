@@ -25,7 +25,9 @@ Follow the repository-owned workflow instead of inventing ad hoc steps.
    - Real SQLite + `httptest.Server` black-box integration tests in `backend/test/` for auth, visibility isolation, sync idempotency, and CRUD persistence (asserting on a fresh read).
 5. Run verification after your last edit:
    - `make check-fast` while iterating;
-   - `make check-affected` or `make check` before handoff.
+   - `make check-affected` or `make check` before handoff;
+   - `cd ios/FeitinCore && swift test` (or `make check-ios`) when touching `ios/`;
+   - `terraform fmt -check && terraform validate` when touching `infra/hetzner/`.
 6. Run the five-sweep self-review from `docs/code-review.md` (`feitin-review`).
 7. Update `docs/implementation-plan.md`, `docs/feature-matrix.md` (whenever any user-facing Webapp or iOS feature is added/changed), `CHANGELOG.md`, and `README.md` (latest release/image tag, shipped vs. planned features, and docs links) whenever a slice advances or a version is bumped.
 8. Report exact verification commands and results using the template in `docs/testing.md`.
