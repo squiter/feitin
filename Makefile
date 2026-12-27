@@ -4,7 +4,7 @@ GO ?= go
 NPM ?= npm
 GIT ?= git
 
-.PHONY: help dev dev-backend dev-web install-cli check-harness check-ios-harness check-ios check-backend-fast check-backend check-web-fast check-web check-fast check-affected check clean
+.PHONY: help dev dev-backend dev-web install-cli testflight check-harness check-ios-harness check-ios check-backend-fast check-backend check-web-fast check-web check-fast check-affected check clean
 
 DEV_AUTH_SECRET ?= local-dev-secret-do-not-use-in-production-0001
 
@@ -34,6 +34,9 @@ dev-web: ## Run Vite dev server with hot-reload at http://localhost:5173 (proxie
 
 install-cli: ## Install feitin-cli (terminal CLI + stdio MCP server) into GOPATH/bin.
 	@cd backend && $(GO) install ./cmd/feitin-cli
+
+testflight: ## Auto-bump iOS build number, archive Release, and upload to TestFlight.
+	@bash scripts/testflight.sh
 
 check-harness: ## Verify harness docs, .gitignore hygiene, and Go layer boundaries.
 	@bash scripts/check-harness.sh
