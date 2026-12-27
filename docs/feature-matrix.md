@@ -25,6 +25,7 @@ Canonical parity ledger between the **Webapp (PWA)** (`web/`) and the **iOS Nati
 | | Labels (`@tags`) with clickable filter chips | ✅ | ✅ | |
 | | Task descriptions (`description`) | ✅ | ✅ | |
 | | Hard deadlines (`deadline_date`, separate from `due_date`) | ✅ | ✅ | `🎯` badge on cards |
+| | Relative date labels on task cards (`±6` days: `Hoje`, `Amanhã`, `Ontem`, `Em N dias` / `Há N dias`) | ✅ | ✅ | Falls back to `DD-MM-YYYY` beyond 6 days |
 | | Fixed & completion-relative recurrence (`todo dia`, `todo! 2 sem`, `every last day`, etc.) | ✅ | ✅ | |
 | | Drag-and-drop task reordering (`sort_order` synced) | ✅ | ✅ | Web: pointer + touch handle/long-press; iOS: native `.onMove` |
 | | Undo toast (`Desfazer`) on complete / delete | ✅ | ✅ | |
@@ -42,7 +43,9 @@ Canonical parity ledger between the **Webapp (PWA)** (`web/`) and the **iOS Nati
 | **Data & Backup** | Portable account JSON export & restore | ✅ | ✅ | |
 | | Todoist backup importer (`.csv` / `.zip`) | ✅ | ⚠️ | Web: `.zip` + `.csv`; iOS: multi-file `.csv` |
 | | Force resync (clear local cache) & Clear Account Data | ✅ | ✅ | |
-| **Admin** | Scoped invites: Collaborator (`household`) vs. Independent User (`isolated`) | ✅ | ✅ | |
+| **Sharing & MCP** | Granular per-list sharing (`project_members`, email invites, in-app accept/decline) | ✅ | ✅ | Shipped in `v0.10.0` (`0014_project_shares.sql`) |
+| | Remote Streamable HTTP MCP (`POST /api/v1/mcp`) + local `feitin-cli` / stdio MCP | ✅ | — | Server-side endpoint with dynamic `protocolVersion` negotiation (`2025-06-18`) |
+| **Admin** | Admin invites (Collaborator & Independent User + iOS `ShareLink`) | ✅ | ✅ | |
 | | Admin Users panel (list, delete, 24h single-use password reset links) | ✅ | ✅ | |
 | | Automatic daily SQLite backups (`VACUUM INTO`) + manual snapshot / `.db` download | ✅ | ✅ | |
 | | Admin server version check (`GET /api/v1/admin/version`) | ✅ | ✅ | |
