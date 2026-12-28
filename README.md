@@ -68,7 +68,7 @@ See [docs/implementation-plan.md](docs/implementation-plan.md) for the authorita
 
 ## Self-Hosting (Docker)
 
-**Latest release: [`v0.12.1`](https://github.com/squiter/feitin/releases/tag/v0.12.1)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.12.1`.
+**Latest release: [`v0.12.2`](https://github.com/squiter/feitin/releases/tag/v0.12.2)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.12.2`.
 
 - **Docker Compose & Portainer (Home Server / NAS):** [docs/self-hosting.md](docs/self-hosting.md)
 - **Hetzner Cloud VPS + Caddy (Public HTTPS + Automated Backups):** [docs/hetzner-deploy.md](docs/hetzner-deploy.md)
@@ -106,6 +106,8 @@ For local development only, start `make dev` and run `adb reverse tcp:8080 tcp:8
 **Reminders:** Allow notifications and, for precise timing, alarms and reminders in Android settings. Without exact-alarm access, Android may delay delivery. Changes from another device need a sync before they can update local alarms. Open a task to load its manual reminders from the server.
 
 ## Terminal CLI & MCP Server
+
+For a remote agent, open **Settings → Segurança → Tokens de API (CLI / MCP)** on the WebApp, iOS or Android. Save a personal token as `FEITIN_TOKEN` in the agent's secret store, then select **Copiar prompt MCP**. Paste only the prompt into the agent. No CLI installation is required.
 
 Feitin ships a zero-dependency Go binary (`feitin-cli`) for terminal usage and AI coding agents (OMP, Claude Code, Codex, Cursor) via stdio MCP:
 

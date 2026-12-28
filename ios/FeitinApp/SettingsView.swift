@@ -18,6 +18,7 @@ struct SettingsView: View {
     // Segurança state
     @State private var newTokenName: String = ""
     @State private var generatedRawToken: String?
+    @State private var copiedMCPPrompt = false
     @State private var securityError: String?
 
     // Dados state
@@ -195,6 +196,26 @@ struct SettingsView: View {
         }
 
         Section("Tokens de API (CLI / MCP)") {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Salve o token como FEITIN_TOKEN nos segredos do agente. Cole no chat só o prompt.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button {
+                    UIPasteboard.general.string = "Configure o servidor MCP “feitin” via Streamable HTTP em \(viewModel.serverURL)/api/v1/mcp. "
+                        + "Use o segredo FEITIN_TOKEN no cabeçalho Authorization: Bearer <token>. "
+                        + "Se faltar, oriente-me a configurá-lo sem pedir o valor no chat. Valide com tools/list, sem alterar tarefas."
+                    copiedMCPPrompt = true
+                } label: {
+                    Label(copiedMCPPrompt ? "Prompt MCP copiado" : "Copiar prompt MCP", systemImage: copiedMCPPrompt ? "checkmark" : "doc.on.doc")
+                        .foregroundStyle(FeitinTheme.goldText(colorScheme))
+                }
+                .buttonStyle(.borderless)
+                .task(id: copiedMCPPrompt) {
+                    guard copiedMCPPrompt else { return }
+                    try? await Task.sleep(for: .seconds(2))
+                    copiedMCPPrompt = false
+                }
+            }
             HStack {
                 TextField("Nome do token", text: $newTokenName)
                     .textInputAutocapitalization(.never)

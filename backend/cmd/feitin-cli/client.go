@@ -28,49 +28,119 @@ type User struct {
 }
 
 type Project struct {
-	ID         string `json:"id"`
+	ID          string `json:"id"`
+	OwnerUserID string `json:"owner_user_id,omitempty"`
+	Name        string `json:"name"`
+	Visibility  string `json:"visibility"`
+	IsInbox     bool   `json:"is_inbox"`
+	Color       string `json:"color"`
+	SortOrder   int    `json:"sort_order,omitempty"`
+	CreatedAt   string `json:"created_at,omitempty"`
+	UpdatedAt   string `json:"updated_at,omitempty"`
+}
+
+type CreateProjectParams struct {
 	Name       string `json:"name"`
-	Visibility string `json:"visibility"`
-	IsInbox    bool   `json:"is_inbox"`
-	Color      string `json:"color"`
+	Visibility string `json:"visibility,omitempty"`
+	Color      string `json:"color,omitempty"`
+	SortOrder  int    `json:"sort_order,omitempty"`
+}
+
+type UpdateProjectParams struct {
+	Name       *string `json:"name,omitempty"`
+	Visibility *string `json:"visibility,omitempty"`
+	Color      *string `json:"color,omitempty"`
+	SortOrder  *int    `json:"sort_order,omitempty"`
+}
+
+type Section struct {
+	ID        string `json:"id"`
+	ProjectID string `json:"project_id"`
+	Name      string `json:"name"`
+	SortOrder int    `json:"sort_order"`
+	CreatedAt string `json:"created_at,omitempty"`
+	UpdatedAt string `json:"updated_at,omitempty"`
+}
+
+type CreateSectionParams struct {
+	Name      string `json:"name"`
+	SortOrder int    `json:"sort_order,omitempty"`
+}
+
+type UpdateSectionParams struct {
+	Name      *string `json:"name,omitempty"`
+	SortOrder *int    `json:"sort_order,omitempty"`
+}
+
+type RecurrenceRule struct {
+	Mode       string `json:"mode"`
+	Unit       string `json:"unit"`
+	Interval   int    `json:"interval"`
+	DayOfMonth *int   `json:"day_of_month,omitempty"`
+	Weekdays   []int  `json:"weekdays,omitempty"`
 }
 
 type Task struct {
-	ID           string   `json:"id"`
-	ProjectID    string   `json:"project_id"`
-	SectionID    *string  `json:"section_id,omitempty"`
-	Title        string   `json:"title"`
-	Description  string   `json:"description,omitempty"`
-	Priority     int      `json:"priority"`
-	Labels       []string `json:"labels"`
-	DueDate      *string  `json:"due_date,omitempty"`
-	DueTime      *string  `json:"due_time,omitempty"`
-	DeadlineDate *string  `json:"deadline_date,omitempty"`
-	CompletedAt  *string  `json:"completed_at,omitempty"`
+	ID              string          `json:"id"`
+	ProjectID       string          `json:"project_id"`
+	SectionID       *string         `json:"section_id,omitempty"`
+	CreatedByUserID string          `json:"created_by_user_id,omitempty"`
+	Title           string          `json:"title"`
+	Description     string          `json:"description,omitempty"`
+	Priority        int             `json:"priority"`
+	Labels          []string        `json:"labels"`
+	DueDate         *string         `json:"due_date,omitempty"`
+	DueTime         *string         `json:"due_time,omitempty"`
+	DeadlineDate    *string         `json:"deadline_date,omitempty"`
+	Recurrence      *RecurrenceRule `json:"recurrence,omitempty"`
+	CompletedAt     *string         `json:"completed_at,omitempty"`
+	SortOrder       int             `json:"sort_order,omitempty"`
+	CreatedAt       string          `json:"created_at,omitempty"`
+	UpdatedAt       string          `json:"updated_at,omitempty"`
 }
 
 type CreateTaskParams struct {
-	Title        string   `json:"title"`
-	Description  string   `json:"description,omitempty"`
-	ProjectID    *string  `json:"project_id,omitempty"`
-	DueDate      *string  `json:"due_date,omitempty"`
-	DueTime      *string  `json:"due_time,omitempty"`
-	DeadlineDate *string  `json:"deadline_date,omitempty"`
-	Priority     int      `json:"priority,omitempty"`
-	Labels       []string `json:"labels,omitempty"`
+	Title        string          `json:"title"`
+	Description  string          `json:"description,omitempty"`
+	ProjectID    *string         `json:"project_id,omitempty"`
+	SectionID    *string         `json:"section_id,omitempty"`
+	DueDate      *string         `json:"due_date,omitempty"`
+	DueTime      *string         `json:"due_time,omitempty"`
+	DeadlineDate *string         `json:"deadline_date,omitempty"`
+	Recurrence   *RecurrenceRule `json:"recurrence,omitempty"`
+	Priority     int             `json:"priority,omitempty"`
+	Labels       []string        `json:"labels,omitempty"`
+	SortOrder    int             `json:"sort_order,omitempty"`
 }
 
 type UpdateTaskParams struct {
-	Title         *string   `json:"title,omitempty"`
-	Description   *string   `json:"description,omitempty"`
-	ProjectID     *string   `json:"project_id,omitempty"`
-	DueDate       *string   `json:"due_date,omitempty"`
-	DueTime       *string   `json:"due_time,omitempty"`
-	ClearDue      bool      `json:"clear_due,omitempty"`
-	DeadlineDate  *string   `json:"deadline_date,omitempty"`
-	ClearDeadline bool      `json:"clear_deadline,omitempty"`
-	Priority      *int      `json:"priority,omitempty"`
-	Labels        *[]string `json:"labels,omitempty"`
+	Title           *string         `json:"title,omitempty"`
+	Description     *string         `json:"description,omitempty"`
+	ProjectID       *string         `json:"project_id,omitempty"`
+	SectionID       *string         `json:"section_id,omitempty"`
+	ClearSection    bool            `json:"clear_section,omitempty"`
+	DueDate         *string         `json:"due_date,omitempty"`
+	DueTime         *string         `json:"due_time,omitempty"`
+	ClearDue        bool            `json:"clear_due,omitempty"`
+	DeadlineDate    *string         `json:"deadline_date,omitempty"`
+	ClearDeadline   bool            `json:"clear_deadline,omitempty"`
+	Recurrence      *RecurrenceRule `json:"recurrence,omitempty"`
+	ClearRecurrence bool            `json:"clear_recurrence,omitempty"`
+	Priority        *int            `json:"priority,omitempty"`
+	Labels          *[]string       `json:"labels,omitempty"`
+	SortOrder       *int            `json:"sort_order,omitempty"`
+}
+
+type Reminder struct {
+	ID        string  `json:"id"`
+	TaskID    string  `json:"task_id"`
+	RemindAt  string  `json:"remind_at"`
+	SentAt    *string `json:"sent_at,omitempty"`
+	CreatedAt string  `json:"created_at,omitempty"`
+}
+
+type CreateReminderParams struct {
+	RemindAt string `json:"remind_at"`
 }
 
 func NewClient(baseURL, token string) (*Client, error) {
@@ -156,6 +226,64 @@ func (c *Client) ListProjects(ctx context.Context) ([]Project, error) {
 	return resp.Projects, nil
 }
 
+func (c *Client) CreateProject(ctx context.Context, params CreateProjectParams) (Project, error) {
+	var resp struct {
+		Project Project `json:"project"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/projects", params, &resp); err != nil {
+		return Project{}, err
+	}
+	return resp.Project, nil
+}
+
+func (c *Client) UpdateProject(ctx context.Context, projectID string, params UpdateProjectParams) (Project, error) {
+	var resp struct {
+		Project Project `json:"project"`
+	}
+	if err := c.doJSON(ctx, http.MethodPatch, "/api/v1/projects/"+url.PathEscape(projectID), params, &resp); err != nil {
+		return Project{}, err
+	}
+	return resp.Project, nil
+}
+
+func (c *Client) DeleteProject(ctx context.Context, projectID string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/api/v1/projects/"+url.PathEscape(projectID), nil, nil)
+}
+
+func (c *Client) ListSections(ctx context.Context, projectID string) ([]Section, error) {
+	var resp struct {
+		Sections []Section `json:"sections"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/projects/"+url.PathEscape(projectID)+"/sections", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Sections, nil
+}
+
+func (c *Client) CreateSection(ctx context.Context, projectID string, params CreateSectionParams) (Section, error) {
+	var resp struct {
+		Section Section `json:"section"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/projects/"+url.PathEscape(projectID)+"/sections", params, &resp); err != nil {
+		return Section{}, err
+	}
+	return resp.Section, nil
+}
+
+func (c *Client) UpdateSection(ctx context.Context, sectionID string, params UpdateSectionParams) (Section, error) {
+	var resp struct {
+		Section Section `json:"section"`
+	}
+	if err := c.doJSON(ctx, http.MethodPatch, "/api/v1/sections/"+url.PathEscape(sectionID), params, &resp); err != nil {
+		return Section{}, err
+	}
+	return resp.Section, nil
+}
+
+func (c *Client) DeleteSection(ctx context.Context, sectionID string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/api/v1/sections/"+url.PathEscape(sectionID), nil, nil)
+}
+
 func (c *Client) ResolveProjectID(ctx context.Context, idOrName string) (string, error) {
 	q := strings.TrimSpace(idOrName)
 	if q == "" {
@@ -203,6 +331,16 @@ func (c *Client) ListTasks(ctx context.Context, view, projectID string, includeC
 	return resp.Tasks, nil
 }
 
+func (c *Client) GetTask(ctx context.Context, taskID string) (Task, error) {
+	var resp struct {
+		Task Task `json:"task"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/tasks/"+url.PathEscape(taskID), nil, &resp); err != nil {
+		return Task{}, err
+	}
+	return resp.Task, nil
+}
+
 func (c *Client) CreateTask(ctx context.Context, params CreateTaskParams) (Task, error) {
 	var resp struct {
 		Task Task `json:"task"`
@@ -247,6 +385,30 @@ func (c *Client) DeleteTask(ctx context.Context, taskID string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/api/v1/tasks/"+url.PathEscape(taskID), nil, nil)
 }
 
+func (c *Client) ListTaskReminders(ctx context.Context, taskID string) ([]Reminder, error) {
+	var resp struct {
+		Reminders []Reminder `json:"reminders"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/tasks/"+url.PathEscape(taskID)+"/reminders", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Reminders, nil
+}
+
+func (c *Client) CreateTaskReminder(ctx context.Context, taskID string, params CreateReminderParams) (Reminder, error) {
+	var resp struct {
+		Reminder Reminder `json:"reminder"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/tasks/"+url.PathEscape(taskID)+"/reminders", params, &resp); err != nil {
+		return Reminder{}, err
+	}
+	return resp.Reminder, nil
+}
+
+func (c *Client) DeleteReminder(ctx context.Context, reminderID string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/api/v1/reminders/"+url.PathEscape(reminderID), nil, nil)
+}
+
 func (c *Client) SearchTasks(ctx context.Context, query string, includeCompleted bool) ([]Task, error) {
 	all, err := c.ListTasks(ctx, "", "", includeCompleted)
 	if err != nil {
@@ -258,7 +420,7 @@ func (c *Client) SearchTasks(ctx context.Context, query string, includeCompleted
 	}
 	var out []Task
 	for _, t := range all {
-		haystack := strings.ToLower(t.Title + " " + strings.Join(t.Labels, " "))
+		haystack := strings.ToLower(t.Title + " " + t.Description + " " + strings.Join(t.Labels, " "))
 		if strings.Contains(haystack, q) {
 			out = append(out, t)
 		}

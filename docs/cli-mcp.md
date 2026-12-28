@@ -8,7 +8,7 @@
 
 ## 1. Generate a Personal Access Token (PAT)
 
-1. Open your Feitin web app → **Configurações → Tokens de API (CLI / MCP)**.
+1. In the WebApp, iOS or Android, open **Configurações / Ajustes → Segurança → Tokens de API (CLI / MCP)**.
 2. Give the token a label (e.g., `MacBook CLI` or `OMP MCP`) and click **Gerar**.
 3. Copy the `ftn_...` token immediately (it is stored hashed with SHA-256 and never shown again). You can revoke it at any time from the same screen.
 
@@ -61,6 +61,8 @@ Add `--json` to `me`, `projects`, `tasks`, `search`, or `add` for machine-readab
 
 ## 5. Remote HTTP MCP Server (No Local Binary Required)
 
+Save your token as `FEITIN_TOKEN` in your agent's secret store. In the same token settings, choose **Copiar prompt MCP** and paste the instructions into the agent. The prompt includes your instance URL but never the token. It asks the agent to verify the connection with `tools/list` without modifying tasks. Do not paste the token into chat.
+
 Every Feitin server exposes a **Streamable HTTP MCP** endpoint directly at `POST /api/v1/mcp`, authenticated with your `Authorization: Bearer ftn_...` token:
 
 - **OMP:**
@@ -77,15 +79,11 @@ Every Feitin server exposes a **Streamable HTTP MCP** endpoint directly at `POST
 
 ## 6. Local Stdio MCP Server (`feitin-cli mcp`)
 
-`feitin-cli mcp` speaks newline-delimited JSON-RPC 2.0 over stdio and exposes 8 tools:
-- `list_projects`
-- `list_tasks` (`view`, `project_id`, `include_completed`)
-- `search_tasks` (`query`, `include_completed`)
-- `create_task` (`title`, `project_id`, `due_date`, `due_time`, `priority`, `labels`)
-- `update_task` (`task_id`, `title`, `project_id`, `due_date`, `due_time`, `clear_due`, `priority`, `labels`)
-- `complete_task` (`task_id`)
-- `reopen_task` (`task_id`)
-- `delete_task` (`task_id`)
+Both `POST /api/v1/mcp` and `feitin-cli mcp` (newline-delimited JSON-RPC 2.0 over stdio) expose 19 tools:
+- Projects: `list_projects`, `create_project` (`name`, `visibility`, `color`, `sort_order`), `update_project` (`project_id`, `name`, `visibility`, `color`, `sort_order`), `delete_project` (`project_id`)
+- Sections: `list_sections` (`project_id`), `create_section` (`project_id`, `name`, `sort_order`), `update_section` (`section_id`, `name`, `sort_order`), `delete_section` (`section_id`)
+- Tasks: `list_tasks` (`view`, `project_id`, `include_completed`), `get_task` (`task_id`), `search_tasks` (`query`, `include_completed`), `create_task` (`title`, `description`, `project_id`, `section_id`, `due_date`, `due_time`, `deadline_date`, `recurrence`, `priority`, `labels`, `sort_order`), `update_task` (`task_id`, `title`, `description`, `project_id`, `section_id`, `clear_section`, `due_date`, `due_time`, `clear_due`, `deadline_date`, `clear_deadline`, `recurrence`, `clear_recurrence`, `priority`, `labels`, `sort_order`), `complete_task` (`task_id`), `reopen_task` (`task_id`), `delete_task` (`task_id`)
+- Reminders: `list_task_reminders` (`task_id`), `create_task_reminder` (`task_id`, `remind_at`), `delete_reminder` (`reminder_id`)
 
 ### Mounting in OMP (ephemeral session)
 

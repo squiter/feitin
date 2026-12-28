@@ -68,6 +68,44 @@ import {
   type ImportedTodoistProject,
 } from './domain/todoistImport';
 
+function MCPSetupPrompt() {
+  const [status, setStatus] = useState<'idle' | 'copied' | 'manual'>('idle');
+  useEffect(() => {
+    if (status !== 'copied') return;
+    const timer = window.setTimeout(() => setStatus('idle'), 2000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+  const prompt = `Configure o servidor MCP “feitin” via Streamable HTTP em ${window.location.origin}/api/v1/mcp. ` +
+    'Use o segredo FEITIN_TOKEN no cabeçalho Authorization: Bearer <token>. ' +
+    'Se faltar, oriente-me a configurá-lo sem pedir o valor no chat. Valide com tools/list, sem alterar tarefas.';
+
+  async function copyPrompt() {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setStatus('copied');
+    } catch {
+      setStatus('manual');
+    }
+  }
+
+  return (
+    <div className="settings-actions" style={{ marginBottom: 12 }}>
+      <p className="auth-sub" style={{ margin: 0 }}>
+        Salve o token como <code>FEITIN_TOKEN</code> nos segredos do agente. Cole no chat só o prompt.
+      </p>
+      <button type="button" className="btn-secondary" onClick={() => void copyPrompt()}>
+        {status === 'copied' ? 'Prompt MCP copiado' : 'Copiar prompt MCP'}
+      </button>
+      {status === 'manual' && (
+        <label className="settings-actions">
+          Selecione e copie o prompt manualmente:
+          <textarea className="invite-box" readOnly rows={5} value={prompt} onFocus={(e) => e.currentTarget.select()} />
+        </label>
+      )}
+    </div>
+  );
+}
+
 const THEME_STORAGE_KEY = 'feitin_theme';
 const SOUND_STORAGE_KEY = 'feitin_sound';
 const STORAGE_KEY_PUSH_DISMISSED = 'feitin_push_prompt_dismissed';
@@ -3401,6 +3439,7 @@ export function App() {
 
               <div className="settings-section">
                 <div className="settings-heading">Tokens de API (CLI / MCP)</div>
+                <MCPSetupPrompt />
                 <form
                   onSubmit={(e) => void handleCreateAPIToken(e)}
                   style={{ display: 'flex', gap: 6, marginBottom: apiTokens.length > 0 ? 8 : 0 }}

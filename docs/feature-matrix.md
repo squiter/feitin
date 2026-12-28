@@ -8,7 +8,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 
 | Area | Android implementation | Platform differences |
 |---|---|---|
-| Account | Email and password, first admin, invite signup and requests, password reset, Autofill, passkeys, PATs | Credential Manager requires [signing certificate association](../README.md#native-android-app) and a compatible provider. |
+| Account | Email and password, first admin, invite signup and requests, password reset, Autofill, passkeys, PATs and a copyable MCP setup prompt | Credential Manager requires [signing certificate association](../README.md#native-android-app) and a compatible provider. |
 | Navigation | Hoje, Em breve, Listas (including Inbox), Ajustes | Native Back, task detail sheets, pull to refresh. No desktop keyboard shortcuts. |
 | Tasks | Overdue rescheduling, completion history, undo, priorities, labels, description, deadline, relative dates, fixed and completion-relative recurrence, manual ordering | Long-press drag handle. |
 | Quick Add and search | PT-BR/EN parser, shorthands, live chips and list/section suggestions, accent-insensitive offline search | Native keyboard input. |
@@ -30,6 +30,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | | Portable Passkeys (WebAuthn — 1Password, iCloud, Bitwarden, YubiKey) | ✅ | ✅ | iOS uses `ASAuthorizationController` (`PasskeyAuthManager.swift`) |
 | | Request invite from login screen | ❌ | ✅ | Added on `feat/ios-native-app` for App Store review readiness |
 | | Personal Access Tokens (PAT `ftn_...` for CLI / MCP) | ✅ | ✅ | Generate (copy once), list, and revoke in Settings → Segurança |
+| | Copy remote MCP setup prompt | ✅ | ✅ | Segurança → Tokens de API → Copiar prompt MCP. Includes the instance URL, never the token. |
 | **Core Views** | Today (overdue + due today + completed today) | ✅ | ✅ | |
 | | Reschedule all overdue tasks to Today | ✅ | ✅ | 1-tap button on Today view |
 | | Inbox (`Caixa de Entrada`) | ✅ | ✅ | |

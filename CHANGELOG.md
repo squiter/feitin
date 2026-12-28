@@ -4,7 +4,16 @@ All notable changes to Feitin will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.12.2] - 2026-12-28
+
+### Added
+
+- **Web, iOS and Android:** copy a remote MCP setup prompt from Security → API tokens. The prompt includes the server URL, never the token.
+- **MCP (`POST /api/v1/mcp` & `feitin-cli mcp`):** expanded toolset to 19 tools with full project (`create_project`, `update_project`, `delete_project`), section (`list_sections`, `create_section`, `update_section`, `delete_section`), single-task (`get_task`), and reminder (`list_task_reminders`, `create_task_reminder`, `delete_reminder`) management.
+
+### Fixed
+
+- **MCP (`POST /api/v1/mcp` & `feitin-cli mcp`):** exposed `recurrence`, `clear_recurrence`, `section_id`, `clear_section`, and `sort_order` in `tools/list` schemas with reflection regression guards against wire-struct drift; fixed `feitin-cli` stdio MCP wire types, `search_tasks` description matching, and empty ID validation.
 
 ## [0.12.1] - 2026-12-27
 

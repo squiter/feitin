@@ -265,8 +265,26 @@ internal fun SettingsSecurityTab(
         item(key = "security_tokens") {
             SettingsSectionCard(
                 title = "Tokens de API (CLI / MCP)",
-                subtitle = "Gere tokens pessoais (ftn_...) para o cliente CLI ou servidor MCP.",
+                subtitle = "Salve o token como FEITIN_TOKEN nos segredos do agente. Cole no chat só o prompt.",
             ) {
+                OutlinedButton(
+                    onClick = {
+                        copyToClipboard(
+                            context = context,
+                            store = store,
+                            label = "Prompt MCP do Feitin",
+                            value = "Configure o servidor MCP “feitin” via Streamable HTTP em ${BuildConfig.SERVER_URL}/api/v1/mcp. " +
+                                "Use o segredo FEITIN_TOKEN no cabeçalho Authorization: Bearer <token>. " +
+                                "Se faltar, oriente-me a configurá-lo sem pedir o valor no chat. Valide com tools/list, sem alterar tarefas.",
+                            toastMessage = "Prompt MCP copiado.",
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Copiar prompt MCP")
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

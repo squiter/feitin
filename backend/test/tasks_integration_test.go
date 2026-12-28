@@ -1221,22 +1221,256 @@ func TestRemoteHTTPMCPEndpoint(t *testing.T) {
 	}
 	_ = notifRes.Body.Close()
 
-	// 3. tools/call create_task -> search_tasks
-	createRes := callMCP(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"create_task","arguments":{"title":"Remote MCP task","priority":1,"labels":["remote"]}}}`)
+	// 3. tools/list exposes recurrence on create_task and recurrence + clear_recurrence on update_task
+	listRes := callMCP(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	if listRes.StatusCode != http.StatusOK {
+		t.Fatalf("mcp tools/list status = %d, want 200", listRes.StatusCode)
+	}
+	var listBody struct {
+		Result struct {
+			Tools []struct {
+				Name        string         `json:"name"`
+				InputSchema map[string]any `json:"inputSchema"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(listRes.Body).Decode(&listBody); err != nil {
+		t.Fatalf("decode mcp tools/list: %v", err)
+	}
+	_ = listRes.Body.Close()
+
+	schemas := make(map[string]map[string]any, len(listBody.Result.Tools))
+	for _, tool := range listBody.Result.Tools {
+		schemas[tool.Name] = tool.InputSchema
+	}
+	createProps := schemas["create_task"]["properties"].(map[string]any)
+	recSchema, ok := createProps["recurrence"].(map[string]any)
+	if !ok {
+		t.Fatalf("create_task inputSchema missing recurrence: %+v", createProps)
+	}
+	recProps := recSchema["properties"].(map[string]any)
+	for _, field := range []string{"mode", "unit", "interval", "day_of_month", "weekdays"} {
+		if _, exists := recProps[field]; !exists {
+			t.Fatalf("recurrence schema missing %q field: %+v", field, recProps)
+		}
+	}
+	updateProps := schemas["update_task"]["properties"].(map[string]any)
+	if _, ok := updateProps["recurrence"]; !ok {
+		t.Fatalf("update_task inputSchema missing recurrence")
+	}
+	if _, ok := updateProps["clear_recurrence"]; !ok {
+		t.Fatalf("update_task inputSchema missing clear_recurrence")
+	}
+
+	// 4. tools/call create_task (with 6-month recurrence) -> fresh read via search_tasks
+	createRes := callMCP(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"create_task","arguments":{"title":"Remote MCP task","priority":1,"labels":["remote"],"due_date":"2026-06-15","recurrence":{"mode":"fixed","unit":"month","interval":6,"day_of_month":15}}}}`)
 	if createRes.StatusCode != http.StatusOK {
 		t.Fatalf("mcp create_task status = %d, want 200", createRes.StatusCode)
 	}
+	var createBody struct {
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(createRes.Body).Decode(&createBody); err != nil {
+		t.Fatalf("decode mcp create_task: %v", err)
+	}
 	_ = createRes.Body.Close()
+	if createBody.Result.IsError || len(createBody.Result.Content) == 0 {
+		t.Fatalf("mcp create_task returned error: %+v", createBody.Result)
+	}
+	var createdTask struct {
+		ID         string `json:"id"`
+		Recurrence *struct {
+			Mode       string `json:"mode"`
+			Unit       string `json:"unit"`
+			Interval   int    `json:"interval"`
+			DayOfMonth *int   `json:"day_of_month"`
+		} `json:"recurrence"`
+	}
+	if err := json.Unmarshal([]byte(createBody.Result.Content[0].Text), &createdTask); err != nil {
+		t.Fatalf("unmarshal created task: %v", err)
+	}
+	if createdTask.Recurrence == nil || createdTask.Recurrence.Mode != "fixed" || createdTask.Recurrence.Unit != "month" || createdTask.Recurrence.Interval != 6 || createdTask.Recurrence.DayOfMonth == nil || *createdTask.Recurrence.DayOfMonth != 15 {
+		t.Fatalf("unexpected recurrence on created task: %+v", createdTask.Recurrence)
+	}
 
-	searchRes := callMCP(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"search_tasks","arguments":{"query":"Remote MCP"}}}`)
+	searchRes := callMCP(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_tasks","arguments":{"query":"Remote MCP"}}}`)
 	var searchBody map[string]any
 	if err := json.NewDecoder(searchRes.Body).Decode(&searchBody); err != nil {
 		t.Fatalf("decode mcp search_tasks: %v", err)
 	}
 	_ = searchRes.Body.Close()
 	encoded, _ := json.Marshal(searchBody)
-	if !strings.Contains(string(encoded), "Remote MCP task") {
-		t.Fatalf("expected Remote MCP task in search_tasks response, got %s", string(encoded))
+	if !strings.Contains(string(encoded), "Remote MCP task") || !strings.Contains(string(encoded), `\"interval\": 6`) {
+		t.Fatalf("expected Remote MCP task with recurrence in search_tasks response, got %s", string(encoded))
+	}
+
+	// 5. tools/call update_task updates recurrence and clear_recurrence removes it (verified on fresh GET)
+	updRes := callMCP(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"update_task","arguments":{"task_id":"` + createdTask.ID + `","recurrence":{"mode":"after_completion","unit":"week","interval":2,"weekdays":[1,3,5]}}}}`)
+	if updRes.StatusCode != http.StatusOK {
+		t.Fatalf("mcp update_task status = %d, want 200", updRes.StatusCode)
+	}
+	_ = updRes.Body.Close()
+
+	getRes := app.doJSON(t, admin, http.MethodGet, "/api/v1/tasks/"+createdTask.ID, nil, "")
+	fetched := decodeBody[struct {
+		Task struct {
+			Recurrence *struct {
+				Mode     string `json:"mode"`
+				Unit     string `json:"unit"`
+				Interval int    `json:"interval"`
+				Weekdays []int  `json:"weekdays"`
+			} `json:"recurrence"`
+		} `json:"task"`
+	}](t, getRes).Task
+	if fetched.Recurrence == nil || fetched.Recurrence.Mode != "after_completion" || fetched.Recurrence.Unit != "week" || fetched.Recurrence.Interval != 2 || len(fetched.Recurrence.Weekdays) != 3 {
+		t.Fatalf("persisted updated recurrence mismatch: %+v", fetched.Recurrence)
+	}
+
+	clearRes := callMCP(`{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"update_task","arguments":{"task_id":"` + createdTask.ID + `","clear_recurrence":true}}}`)
+	if clearRes.StatusCode != http.StatusOK {
+		t.Fatalf("mcp clear_recurrence status = %d, want 200", clearRes.StatusCode)
+	}
+	_ = clearRes.Body.Close()
+
+	getClearedRes := app.doJSON(t, admin, http.MethodGet, "/api/v1/tasks/"+createdTask.ID, nil, "")
+	cleared := decodeBody[struct {
+		Task struct {
+			Recurrence any `json:"recurrence"`
+		} `json:"task"`
+	}](t, getClearedRes).Task
+	if cleared.Recurrence != nil {
+		t.Fatalf("expected recurrence to be cleared, got %+v", cleared.Recurrence)
+	}
+
+	// 6. Projects, sections, section_id/clear_section, get_task, and reminders via MCP
+	callMCPJSON := func(id int, tool string, args map[string]any) (string, bool) {
+		payload, err := json.Marshal(map[string]any{
+			"jsonrpc": "2.0",
+			"id":      id,
+			"method":  "tools/call",
+			"params":  map[string]any{"name": tool, "arguments": args},
+		})
+		if err != nil {
+			t.Fatalf("marshal mcp call %s: %v", tool, err)
+		}
+		res := callMCP(string(payload))
+		defer func() { _ = res.Body.Close() }()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("mcp %s status = %d, want 200", tool, res.StatusCode)
+		}
+		var body struct {
+			Result struct {
+				IsError bool `json:"isError"`
+				Content []struct {
+					Text string `json:"text"`
+				} `json:"content"`
+			} `json:"result"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&body); err != nil {
+			t.Fatalf("decode mcp %s: %v", tool, err)
+		}
+		text := ""
+		if len(body.Result.Content) > 0 {
+			text = body.Result.Content[0].Text
+		}
+		return text, body.Result.IsError
+	}
+
+	projText, isErr := callMCPJSON(7, "create_project", map[string]any{"name": "MCP Project", "color": "#b362ff"})
+	if isErr {
+		t.Fatalf("create_project failed: %s", projText)
+	}
+	var mcpProj struct {
+		ID   string `json:"id"`
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(projText), &mcpProj); err != nil || mcpProj.ID == "" {
+		t.Fatalf("unmarshal create_project: %v (%s)", err, projText)
+	}
+
+	if txt, isErr := callMCPJSON(8, "update_project", map[string]any{"project_id": mcpProj.ID, "name": "MCP Project Renamed"}); isErr || !strings.Contains(txt, "MCP Project Renamed") {
+		t.Fatalf("update_project failed: isErr=%v body=%s", isErr, txt)
+	}
+
+	secText, isErr := callMCPJSON(9, "create_section", map[string]any{"project_id": mcpProj.ID, "name": "Phase 1"})
+	if isErr {
+		t.Fatalf("create_section failed: %s", secText)
+	}
+	var mcpSec struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(secText), &mcpSec); err != nil || mcpSec.ID == "" {
+		t.Fatalf("unmarshal create_section: %v (%s)", err, secText)
+	}
+
+	if txt, isErr := callMCPJSON(10, "list_sections", map[string]any{"project_id": mcpProj.ID}); isErr || !strings.Contains(txt, mcpSec.ID) {
+		t.Fatalf("list_sections failed: isErr=%v body=%s", isErr, txt)
+	}
+	if txt, isErr := callMCPJSON(11, "update_section", map[string]any{"section_id": mcpSec.ID, "name": "Phase 1 Updated"}); isErr || !strings.Contains(txt, "Phase 1 Updated") {
+		t.Fatalf("update_section failed: isErr=%v body=%s", isErr, txt)
+	}
+
+	secTaskText, isErr := callMCPJSON(12, "create_task", map[string]any{
+		"title":      "Sectioned task",
+		"project_id": mcpProj.ID,
+		"section_id": mcpSec.ID,
+	})
+	if isErr {
+		t.Fatalf("create_task with section_id failed: %s", secTaskText)
+	}
+	var secTask struct {
+		ID        string  `json:"id"`
+		SectionID *string `json:"section_id"`
+	}
+	if err := json.Unmarshal([]byte(secTaskText), &secTask); err != nil || secTask.SectionID == nil || *secTask.SectionID != mcpSec.ID {
+		t.Fatalf("expected section_id=%s, got %+v (%s)", mcpSec.ID, secTask, secTaskText)
+	}
+
+	if txt, isErr := callMCPJSON(13, "get_task", map[string]any{"task_id": secTask.ID}); isErr || !strings.Contains(txt, "Sectioned task") {
+		t.Fatalf("get_task failed: isErr=%v body=%s", isErr, txt)
+	}
+
+	if txt, isErr := callMCPJSON(14, "update_task", map[string]any{"task_id": secTask.ID, "clear_section": true}); isErr || strings.Contains(txt, mcpSec.ID) {
+		t.Fatalf("update_task clear_section failed: isErr=%v body=%s", isErr, txt)
+	}
+
+	remText, isErr := callMCPJSON(15, "create_task_reminder", map[string]any{
+		"task_id":   secTask.ID,
+		"remind_at": "2027-06-15T12:00:00Z",
+	})
+	if isErr {
+		t.Fatalf("create_task_reminder failed: %s", remText)
+	}
+	var mcpRem struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(remText), &mcpRem); err != nil || mcpRem.ID == "" {
+		t.Fatalf("unmarshal create_task_reminder: %v (%s)", err, remText)
+	}
+	if txt, isErr := callMCPJSON(16, "list_task_reminders", map[string]any{"task_id": secTask.ID}); isErr || !strings.Contains(txt, mcpRem.ID) {
+		t.Fatalf("list_task_reminders failed: isErr=%v body=%s", isErr, txt)
+	}
+	if txt, isErr := callMCPJSON(17, "delete_reminder", map[string]any{"reminder_id": mcpRem.ID}); isErr {
+		t.Fatalf("delete_reminder failed: %s", txt)
+	}
+	if txt, isErr := callMCPJSON(18, "delete_section", map[string]any{"section_id": mcpSec.ID}); isErr {
+		t.Fatalf("delete_section failed: %s", txt)
+	}
+	if txt, isErr := callMCPJSON(19, "delete_project", map[string]any{"project_id": mcpProj.ID}); isErr {
+		t.Fatalf("delete_project failed: %s", txt)
+	}
+
+	// 7. Invalid recurrence returns MCP tool isError=true
+	if _, isErr := callMCPJSON(20, "create_task", map[string]any{
+		"title":      "Bad recurrence",
+		"recurrence": map[string]any{"mode": "fixed", "unit": "week", "interval": 1, "day_of_month": 10},
+	}); !isErr {
+		t.Fatalf("expected isError=true for invalid recurrence rule")
 	}
 }
 
