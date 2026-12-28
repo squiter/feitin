@@ -1,0 +1,85 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "feitin",
+  "title": "Feitin",
+  "description": "Quickly capture and manage tasks in your self-hosted Feitin instance.",
+  "icon": "extension-icon.png",
+  "author": "squiter",
+  "license": "MIT",
+  "categories": [
+    "Productivity"
+  ],
+  "platforms": [
+    "macOS"
+  ],
+  "preferences": [
+    {
+      "name": "serverUrl",
+      "title": "Feitin Server URL",
+      "description": "Base URL of your Feitin instance (e.g. https://feitin.example.com)",
+      "type": "textfield",
+      "required": true,
+      "placeholder": "https://feitin.example.com"
+    },
+    {
+      "name": "apiToken",
+      "title": "API Token",
+      "description": "Personal Access Token (ftn_...) generated in Feitin → Settings → Security → API Tokens",
+      "type": "password",
+      "required": true,
+      "placeholder": "ftn_..."
+    }
+  ],
+  "commands": [
+    {
+      "name": "quick-add-task",
+      "title": "Quick Add Task",
+      "description": "Create a task inline using Feitin natural-language syntax (dates, times, recurrence, p1-p4, @tags, #List).",
+      "mode": "no-view",
+      "arguments": [
+        {
+          "name": "task",
+          "placeholder": "e.g. Pay internet tomorrow 09:00 p1 @home #Bills",
+          "type": "text",
+          "required": true
+        },
+        {
+          "name": "description",
+          "placeholder": "Optional notes or link",
+          "type": "text",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "create-task",
+      "title": "Create Task",
+      "description": "Create a Feitin task with full form fields and live natural-language parsing.",
+      "mode": "view"
+    },
+    {
+      "name": "today-tasks",
+      "title": "Today's Tasks",
+      "description": "View and complete today's and overdue Feitin tasks.",
+      "mode": "view"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.18.1",
+    "@raycast/utils": "^2.3.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.3",
+    "@types/react": "^19.1.2",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.2"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "lint": "ray lint",
+    "fix-lint": "ray lint --fix",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  }
+}

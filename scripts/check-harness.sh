@@ -63,16 +63,18 @@ if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   fi
 fi
 
-# 3b. Ensure web/package-lock.json resolves exclusively from the public npm registry
-if [[ -f "web/package-lock.json" ]]; then
-  bad_registry=$(grep -E '"resolved":' web/package-lock.json | grep -v '"https://registry\.npmjs\.org/' | head -n 3 || true)
-  if [[ -n "$bad_registry" ]]; then
-    fail "web/package-lock.json contains non-public registry URLs:
+# 3b. Ensure npm lockfiles resolve exclusively from the public npm registry
+for lockfile in web/package-lock.json raycast/package-lock.json; do
+  if [[ -f "$lockfile" ]]; then
+    bad_registry=$(grep -E '"resolved":' "$lockfile" | grep -v '"https://registry\.npmjs\.org/' | head -n 3 || true)
+    if [[ -n "$bad_registry" ]]; then
+      fail "$lockfile contains non-public registry URLs:
 $bad_registry"
-  else
-    pass "web/package-lock.json resolves only from public registry.npmjs.org"
+    else
+      pass "$lockfile resolves only from public registry.npmjs.org"
+    fi
   fi
-fi
+done
 
 # 4. Go architecture layer boundary enforcement (active as soon as backend/internal exists)
 if [[ -d "backend/internal" ]]; then

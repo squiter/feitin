@@ -48,12 +48,15 @@ build/
 coverage.out
 .artifacts/
 
-# Node / Web
+# Node / Web / Raycast
 web/node_modules/
 web/dist/
 web/.vite/
 web/playwright-report/
 web/test-results/
+raycast/node_modules/
+raycast/dist/
+raycast/raycast-env.d.ts
 
 # Android SDK, Gradle caches, signing and local instance configuration
 android/.gradle/
