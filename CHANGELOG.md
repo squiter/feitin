@@ -4,6 +4,16 @@ All notable changes to Feitin will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.14.0] - 2026-12-28
+
+### Added
+
+- **Web:** right-click a task to complete it, open it, reschedule it, clear its date, move it to another list, change its priority or delete it. The menu also works with the arrow keys, `Enter` and `Esc`.
+
+### Fixed
+
+- **Web:** undoing a deletion now also restores the description, the deadline and the completed state.
+
 ## [0.13.0] - 2026-12-28
 
 ### Added

@@ -46,6 +46,7 @@ Explicitly deferred until v0 is in daily use.
 | Saved filters (custom query language) & sidebar favorites | `deferred` | — |
 | Global instant search (`⌘K` / Search bar) & completed task history | `shipped` | Shipped in `v0.2.0` (`web/src/domain/search.ts`, `⌘K` / 🔍 modal, accent-insensitive search across open/completed tasks, lists, sections, `p1`–`p4`, and `@tags`) |
 | Full keyboard shortcuts (`q`/`n`, `j/k`, `e`, etc.) | `shipped` | Shipped in `v0.6.0`, enhanced in `v0.12.3` (`q`/`n` floating **Nova tarefa** Quick Add modal + `+ Nova tarefa` header trigger, `Esc` blur on inline Quick Add, `/`, `⌘K`, `j`/`k`, `Enter`/`e`, `x`, `g t`/`g i`/`g u`, `?`) |
+| Task context menu (right-click) on Web | `shipped` | Shipped in `v0.14.0` (`TaskContextMenu.tsx`: complete, open, reschedule, clear date, move to list, priority, delete; mouse and keyboard, touch keeps long-press drag) |
 | Deadlines (separate from scheduled due dates) | `shipped` | Shipped in `v0.6.0` (`0011_description_deadline.sql`, `deadline_date`, TaskDrawer, `🎯` card badge, Todoist `DEADLINE` import, CLI/MCP) |
 | Task duration | `deferred` | — |
 | Passkeys (WebAuthn — Face ID / Touch ID) | `shipped` | Shipped in `v0.8.0` (`0012_passkeys.sql`, portable non-lockin WebAuthn supporting 1Password/Bitwarden/iCloud/hardware keys, passwordless login + Settings management) |

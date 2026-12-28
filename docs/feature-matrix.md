@@ -51,6 +51,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | | Undo toast (`Desfazer`) on complete / delete | ✅ | ✅ | |
 | **Search & Shortcuts** | Offline instant search (accent-insensitive, `p1`–`p4`, `@tag`, descriptions) | ✅ | ✅ | |
 | | Desktop keyboard shortcuts (`⌘K`, `/`, `q`/`n` floating Quick Add modal, `j`/`k`, `Enter`, `x`, `g t`/`i`/`u`, `?`) | ✅ | — | Desktop-focused |
+| | Right-click task menu (complete, reschedule, move to list, priority, delete) | ✅ | — | Desktop-focused |
 | **Sync & Offline** | Offline-first local store + idempotent outbox + delta pull | ✅ | ✅ | Web: IndexedDB; iOS: `OfflineStore` JSON |
 | | User-scoped cache wipe & server cursor regression recovery | ✅ | ✅ | Prevents stale cross-server/account tasks |
 | | Real-time SSE sync (`/api/v1/sync/events`) | ✅ | ✅ | iOS: `SSEClient` with exponential backoff |

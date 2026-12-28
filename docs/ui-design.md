@@ -32,5 +32,6 @@ Users can switch between **Lavanda (Dark)**, **Ametista (Light)**, or **Sistema*
 ## Interaction & Audio Details
 
 - **Checkbox:** rounded square (`20px`, `6px` radius); clicking toggles completion immediately with optimistic local update.
+- **Task context menu (desktop):** right-clicking a card opens complete, details, quick reschedule, `Mover para lista`, `Prioridade`, and delete. Completed tasks offer only reopen, details, and delete. Touch long-press stays reserved for dragging.
 - **Completion "ding!":** subtle chime synthesized via Web Audio API (zero external audio files, 100% offline), enabled by default with a per-device mute toggle.
 - **Language:** PT-BR primary UI copy, structured cleanly so EN localization can be added later.
