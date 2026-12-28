@@ -59,6 +59,31 @@ Explicitly deferred until v0 is in daily use.
 
 ---
 
+## Native QA Fixes (2026-12-28)
+
+Findings from simulator QA on iOS and Android, approved on 2026-12-28 except QA-15. QA-09 still needs its visual proposal approved. Evidence: `confirmed` (observed or proven, cause located in code), `reported` (feedback or impression, not measured), `investigate` (cause or existence unproven), `decision` (known difference, needs a product call).
+
+| ID | Item | Evidence | Status | Notes |
+|---|---|---|---|---|
+| QA-01 | iOS real-time sync never connects | `confirmed` | `planned` | `AppViewModel` calls `/api/v1/events` (404); the server exposes `/api/v1/sync/events` |
+| QA-02 | iOS Admin shows no users, snapshots or version | `confirmed` | `planned` | Client expects bare arrays and `/api/v1/version`; the server returns `{users}` / `{backups}` and `/api/v1/admin/version`. Errors are swallowed |
+| QA-03 | iOS manual reminders do not alert | `confirmed` | `planned` | Reminders are only saved on the server; `NotificationPlanner` schedules only tasks with `due_date` + `due_time`. Verify on a physical device |
+| QA-04 | iOS Quick Add in Today creates an undated Inbox task | `confirmed` | `planned` | Default to today unless the text sets a date, matching Web and Android |
+| QA-05 | Remove the deprecated collaborator invite from iOS and Android Admin | `confirmed` | `planned` | Keep only the independent-account invite, matching Web |
+| QA-06 | Localized email validation on iOS and Android auth forms | `confirmed` | `planned` | Android shows the raw English server error; iOS replaces the 400 with a server URL error |
+| QA-07 | iOS login mixes English and Portuguese | `confirmed` | `planned` | `Email`, `Password`, `Sign in` |
+| QA-08 | iOS list empty state uses the Today message | `confirmed` | `planned` | Contextual copy per view |
+| QA-09 | Android `+ Nova seção` row looks unpolished | `reported` | `planned` | Nested borders and wrapped placeholder. Visual proposal required before implementation |
+| QA-10 | iOS invite request contrast | `reported` | `planned` | Measure against WCAG AA, then fix what fails |
+| QA-11 | iOS user profile missing after relaunch | `investigate` | `planned` | Code reading: `currentUser` is set only at sign-in, which may hide Admin and owner actions. Not observed in QA |
+| QA-12 | iOS input accepted only one key | `investigate` | `planned` | Reported once, not reproduced after relaunch |
+| QA-13 | iOS move task between lists/sections and add inside a section | `decision` | `planned` | Android has both; no control found in the iOS task row or editor code |
+| QA-14 | iOS invite signup and password reset from login | `decision` | `planned` | Android has both; no iOS implementation found |
+| QA-15 | iOS Todoist `.zip` import | `decision` | `deferred` | Already `⚠️` in the feature matrix; iOS accepts CSV only |
+| QA-16 | Complete native QA coverage | `investigate` | `planned` | Passkeys, tokens, restore, import, valid invites and end-to-end recurrence were not executed |
+
+---
+
 ## Future Ideas (Unscheduled)
 
 | Feature | Status | Notes |
