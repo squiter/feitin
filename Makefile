@@ -4,7 +4,7 @@ GO ?= go
 NPM ?= npm
 GIT ?= git
 
-.PHONY: help dev dev-backend dev-web install-cli testflight check-harness check-ios-harness check-ios check-android check-backend-fast check-backend check-web-fast check-web check-fast check-affected check clean
+.PHONY: help dev dev-backend dev-web install-cli testflight check-harness check-ios-harness check-ios check-android check-raycast check-backend-fast check-backend check-web-fast check-web check-fast check-affected check clean
 
 DEV_AUTH_SECRET ?= local-dev-secret-do-not-use-in-production-0001
 
@@ -50,6 +50,13 @@ check-ios: check-ios-harness ## Run iOS harness checks and FeitinCore Swift test
 check-android: ## Run Android JVM tests and assemble the debug APK (JDK 17, Android SDK 35).
 	@cd android && ./gradlew :app:testDebugUnitTest :app:assembleDebug
 
+check-raycast: ## Run Raycast extension typecheck, unit tests, and bundle build.
+	@if [ -f raycast/package.json ]; then \
+		cd raycast && $(NPM) run typecheck && $(NPM) test && $(NPM) run build; \
+	else \
+		echo "SKIP: raycast/package.json not scaffolded yet"; \
+	fi
+
 check-backend-fast: ## Run fast Go checks (vet + pure logic unit tests).
 	@if [ -f backend/go.mod ]; then \
 		cd backend && $(GO) vet ./... && $(GO) test ./internal/logic/...; \
@@ -84,9 +91,10 @@ check-affected: check-harness ## Run checks for areas modified in the current wo
 	@changed="$$($(GIT) status --porcelain 2>/dev/null | awk '{print $$NF}'; $(GIT) diff --name-only origin/main...HEAD 2>/dev/null || true)"; \
 	if echo "$$changed" | grep -q '^backend/'; then $(MAKE) check-backend || exit 1; fi; \
 	if echo "$$changed" | grep -q '^web/'; then $(MAKE) check-web || exit 1; fi; \
+	if echo "$$changed" | grep -q '^raycast/'; then $(MAKE) check-raycast || exit 1; fi; \
 	if echo "$$changed" | grep -q '^android/'; then $(MAKE) check-android; fi
 
 check: check-harness check-backend check-web ## Run the full non-publishing quality gate.
 
 clean: ## Remove local build artifacts.
-	rm -rf bin dist build coverage.out .artifacts web/dist
+	rm -rf bin dist build coverage.out .artifacts web/dist raycast/dist

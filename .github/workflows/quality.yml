@@ -72,3 +72,23 @@ jobs:
 
       - name: Run web checks
         run: make check-web
+
+  raycast:
+    name: Raycast extension (TypeScript)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install raycast dependencies
+        if: hashFiles('raycast/package-lock.json') != ''
+        working-directory: raycast
+        run: npm ci
+
+      - name: Run raycast checks
+        run: make check-raycast
