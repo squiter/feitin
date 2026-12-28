@@ -45,14 +45,14 @@ Explicitly deferred until v0 is in daily use.
 | Task assignees and comments on shared projects | `deferred` | Moved from v0 |
 | Saved filters (custom query language) & sidebar favorites | `deferred` | — |
 | Global instant search (`⌘K` / Search bar) & completed task history | `shipped` | Shipped in `v0.2.0` (`web/src/domain/search.ts`, `⌘K` / 🔍 modal, accent-insensitive search across open/completed tasks, lists, sections, `p1`–`p4`, and `@tags`) |
-| Full keyboard shortcuts (`q`, `j/k`, `e`, etc.) | `shipped` | Shipped in `v0.6.0` (`q`, `/`, `⌘K`, `j`/`k`, `Enter`/`e`, `x`, `g t`/`g i`/`g u`, `?`, `Esc`) |
+| Full keyboard shortcuts (`q`/`n`, `j/k`, `e`, etc.) | `shipped` | Shipped in `v0.6.0`, enhanced in `v0.12.3` (`q`/`n` floating **Nova tarefa** Quick Add modal + `+ Nova tarefa` header trigger, `Esc` blur on inline Quick Add, `/`, `⌘K`, `j`/`k`, `Enter`/`e`, `x`, `g t`/`g i`/`g u`, `?`) |
 | Deadlines (separate from scheduled due dates) | `shipped` | Shipped in `v0.6.0` (`0011_description_deadline.sql`, `deadline_date`, TaskDrawer, `🎯` card badge, Todoist `DEADLINE` import, CLI/MCP) |
 | Task duration | `deferred` | — |
 | Passkeys (WebAuthn — Face ID / Touch ID) | `shipped` | Shipped in `v0.8.0` (`0012_passkeys.sql`, portable non-lockin WebAuthn supporting 1Password/Bitwarden/iCloud/hardware keys, passwordless login + Settings management) |
 | Cloud VPS deployment guide (e.g., Hetzner) + automated off-site backup to NAS | `shipped` | Published in `docs/hetzner-deploy.md` (Hetzner + Caddy + SQLite online backups + off-site sync) |
 | Personal Access Tokens (PAT) for non-browser clients | `shipped` | Shipped in `v0.4.0` (`0009_api_tokens.sql`, `ftn_...` Bearer tokens, Settings UI) |
 | Feitin CLI (`feitin-cli` / subcommands) | `shipped` | Shipped in `v0.4.0` (`backend/cmd/feitin-cli`: `me`, `projects`, `tasks`, `search`, `add`, `done`, `reopen`, `delete`, `--json`) |
-| Feitin MCP server | `shipped` | Shipped in `v0.4.0` (`feitin-cli mcp` stdio JSON-RPC 2.0 server with 8 tools, documented in `docs/cli-mcp.md`) |
+| Feitin MCP server | `shipped` | Shipped in `v0.4.0`, expanded to **19 tools** in `v0.12.2` across both `feitin-cli mcp` (stdio) and `POST /api/v1/mcp` (Streamable HTTP) with full project/section/task/reminder CRUD, recurrence/section schema fields, and reflection regression guards (`docs/cli-mcp.md`) |
 | Todoist API Token one-click importer | `deferred` | Optional direct API import (full-backup `.zip` upload already shipped in Slice 7) |
 | Isolated guest invites (multi-household / non-shared accounts) | `shipped` | Shipped in `v0.3.0` (`0007_account_scope.sql`, `household` collaborator vs `isolated` independent user invites across REST, sync pull/push, reminders, SSE, and Settings UI) |
 | Data backup & restore (in-app export/import & snapshot restore) | `shipped` | Shipped in `v0.7.0` (automatic daily `VACUUM INTO` SQLite backups with 14-day retention, admin snapshot create/download, and per-user JSON export/restore in Settings) |
@@ -63,16 +63,15 @@ Explicitly deferred until v0 is in daily use.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Per-list granular sharing (share different lists with different people) | `deferred` | Major architectural change: replace the binary `personal`/`shared` visibility model with a `project_members` membership/ACL table (`owner`/`editor` per list), per-member sync pull & revocation (`project_revocations`), targeted SSE fan-out, and list member management UI (builds on `Isolated guest invites`) |
 | Bulk editing (multi-select tasks to set due dates, move lists/sections, complete, or delete) | `deferred` | Batch actions across multiple selected tasks |
-| Task text descriptions (plain text notes on tasks) | `deferred` | Lightweight text body on tasks (can expand into v1 Markdown descriptions) |
 | Recurrence end dates (`até 31/12` / `until dec 31`) | `deferred` | Requires adding `recurrence_until` column and stopping rule in backend recurrence engine |
 | Monthly ordinal recurrence (`toda primeira segunda do mês` / `última sexta` / `every last friday`) | `deferred` | Requires extending backend `RecurrenceRule` with ordinal weekday-of-month semantics |
 | File attachments (images/PDFs in comments stored on Docker volume) | `deferred` | Revisit after comments land in v1 |
 | Native iOS companion app (SwiftUI) | `shipped` | Shipped in `v0.9.0`–`v0.9.1` (`FeitinCore` + `FeitinApp`, TestFlight, native bearer sessions, 1Password AutoFill, cross-device Passkeys, local notifications) |
 | Native Android companion app (Kotlin + Jetpack Compose) | `shipped` | `v0.12.0`: source build and private signed APK delivery on release tags. Testers sign in at `/android` and tap **Baixar APK** to download the current version on demand. See [Android setup](../README.md#native-android-app) and [parity](feature-matrix.md). |
 | Relative dates on task cards (`Hoje`, `Amanhã`, `Ontem`, `Em N dias` / `Há N dias`) | `shipped` | Shipped in `v0.11.1` on Webapp & iOS (`±6` days relative labels for due dates and deadlines, falling back to `DD-MM-YYYY`) |
-| Remote Streamable HTTP MCP (`POST /api/v1/mcp`) | `shipped` | Shipped in `v0.11.0`–`v0.11.1` (zero-binary remote MCP with dynamic `protocolVersion` negotiation `2025-06-18` / `2025-03-26` / `2024-11-05`). Web, iOS and Android provide a copyable setup prompt under Security → API tokens. |
+| Remote Streamable HTTP MCP (`POST /api/v1/mcp`) | `shipped` | Shipped in `v0.11.0`–`v0.12.2` (zero-binary remote MCP with dynamic `protocolVersion` negotiation `2025-06-18` / `2025-03-26` / `2024-11-05` and full 19-tool parity with `feitin-cli mcp`). Web, iOS and Android provide a copyable setup prompt under Security → API tokens. |
+| Local Raycast extension (macOS) | `shipped` | Local extension under `raycast/` (`Quick Add Task` inline no-view, `Create Task` form with live NL preview, `Today's Tasks` view) using PAT (`ftn_...`) auth |
 | Manual Calendar export button ("Adicionar ao calendário") | `planned` | Webapp: client-side `.ics` (RFC 5545) download + Google Calendar deep link. iOS: native `EKEventEditViewController` (`EventKitUI`) pre-filled sheet with write-only permission (`NSCalendarsWriteOnlyAccessUsageDescription`) |
 | Alexa voice capture (Custom Alexa Skill → Feitin backend) | `planned` | Free Development-mode Custom Alexa Skill pointing directly to `POST /api/v1/integrations/alexa` (HTTPS via Caddy, zero AWS Lambda), verifying Skill `applicationId`/signature and reusing the PT-BR Quick Add parser |
 | Location-based reminders (geofencing on native iOS / Android) | `deferred` | Trigger local notifications on arriving at / leaving a saved place (e.g. Home, Market, Work) using native `CLCircularRegion` / `UNLocationNotificationTrigger` (iOS) and `GeofencingClient` (Android), keeping live GPS coordinates on-device without tracking user location on the server |

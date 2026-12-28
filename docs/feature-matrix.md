@@ -62,7 +62,8 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | | Todoist backup importer (`.csv` / `.zip`) | ✅ | ⚠️ | Web: `.zip` + `.csv`; iOS: multi-file `.csv` |
 | | Force resync (clear local cache) & Clear Account Data | ✅ | ✅ | |
 | **Sharing & MCP** | Granular per-list sharing (`project_members`, email invites, in-app accept/decline) | ✅ | ✅ | Shipped in `v0.10.0` (`0014_project_shares.sql`) |
-| | Remote Streamable HTTP MCP (`POST /api/v1/mcp`) + local `feitin-cli` / stdio MCP | ✅ | — | Server-side endpoint with dynamic `protocolVersion` negotiation (`2025-06-18`) |
+| | Remote Streamable HTTP MCP (`POST /api/v1/mcp`) + local `feitin-cli` / stdio MCP | ✅ | — | Full 19-tool API parity (projects, sections, tasks + recurrence, reminders) with reflection schema guards and dynamic `protocolVersion` negotiation (`2025-06-18`) |
+| | Local macOS Raycast extension (`raycast/`) | — | — | macOS companion (`Quick Add Task` inline, `Create Task` form, `Today's Tasks` list via PAT `ftn_...`) |
 | **Admin** | Admin invites (Collaborator & Independent User + iOS `ShareLink`) | ✅ | ✅ | |
 | | Admin Users panel (list, delete, 24h single-use password reset links) | ✅ | ✅ | |
 | | Automatic daily SQLite backups (`VACUUM INTO`) + manual snapshot / `.db` download | ✅ | ✅ | |

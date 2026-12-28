@@ -22,6 +22,8 @@ feitin/
 ├── backend/                    # Go monolith (cmd/, internal/, migrations/, test/)
 ├── android/                    # Native Kotlin + Jetpack Compose client
 ├── ios/                        # SwiftUI client and FeitinCore
+├── raycast/                    # Local macOS Raycast extension (TypeScript)
+├── infra/hetzner/              # Optional Hetzner Cloud Terraform stack
 └── web/                        # TypeScript PWA (src/, public/, tests/)
 ```
 

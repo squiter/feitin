@@ -36,7 +36,7 @@ This project is **built with AI coding agents** under human architectural direct
 - **Backend:** single Go monolith (`backend/`) organized in strict layers (`diplomat -> adapters -> controllers -> logic / db`), serving both the REST/SSE sync API and the built PWA static assets.
 - **Storage:** SQLite (WAL mode) with forward-only SQL migrations.
 - **Frontend:** TypeScript Progressive Web App (`web/`) with local IndexedDB cache, optimistic updates, delta sync, and Service Worker Web Push.
-- **Native clients:** SwiftUI on iOS (`ios/`) and Kotlin + Jetpack Compose on [Android](#native-android-app) (`android/`), using the same server, with local reminders and offline editing.
+- **Native & desktop clients:** SwiftUI on iOS (`ios/`), Kotlin + Jetpack Compose on [Android](#native-android-app) (`android/`), and a local [Raycast extension](#raycast-extension-macos) (`raycast/`) for fast task capture on macOS.
 - **Deployment:** single `docker-compose.yml` container (runs anywhere Docker runs — home server/NAS, VPS, or small cloud VM).
 
 See [docs/architecture.md](docs/architecture.md) and [docs/implementation-plan.md](docs/implementation-plan.md) for the full design and roadmap.
@@ -53,16 +53,19 @@ See [docs/architecture.md](docs/architecture.md) and [docs/implementation-plan.m
 - Time-based reminders via self-hosted Web Push (VAPID) for desktop & iOS Home Screen PWA
 - Todoist full-backup `.zip` & `.csv` importer (Inbox routing + per-project visibility) and user-scoped account reset
 
-### v1 — Power-user & polish (planned)
-- Priorities (P1–P4), Markdown descriptions, and subtasks
-- Labels (`@tags`)
-- Task assignees and comments on shared projects
-- Saved filters & favorites
-- Instant offline-first search (`Cmd+K`) and completed task history
-- Personal Access Tokens (PAT), Feitin CLI, and MCP server
-- Full keyboard shortcuts
-- Deadlines (separate from scheduled dates) & task duration
-- Passkeys (WebAuthn / Face ID / Touch ID)
+### v0.2 – v0.12 — Power-user, native clients & integrations (shipped)
+- Priorities (`P1`–`P4`), task descriptions, `@tags`, hard deadlines, and relative date labels (`±6` days)
+- Instant offline-first search (`⌘K` / `/`) and desktop keyboard shortcuts (including `q`/`n` floating **Nova tarefa** modal)
+- Granular per-list sharing by email (`project_members`), isolated & collaborator invites, and Admin panel (users, 24h password reset, version check)
+- Portable Passkeys (WebAuthn — 1Password, iCloud, Bitwarden, YubiKey) and automatic daily SQLite backups + JSON export/restore
+- Native iOS (SwiftUI) and Android (Kotlin + Jetpack Compose) apps with local reminders and offline sync
+- Personal Access Tokens (`ftn_...`), `feitin-cli`, full-parity **19-tool MCP** (`POST /api/v1/mcp` & `feitin-cli mcp` + copyable setup prompt), and a local **Raycast extension** for macOS
+
+### Next (planned / deferred)
+- Manual calendar export button (`.ics` / EventKit)
+- Optional transactional email (SMTP adapter encrypted in SQLite)
+- Alexa voice capture skill
+- Subtasks, task assignees/comments, saved filters, and recurrence end/ordinal rules
 
 See [docs/implementation-plan.md](docs/implementation-plan.md) for the authoritative status ledger and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
@@ -73,6 +76,7 @@ See [docs/implementation-plan.md](docs/implementation-plan.md) for the authorita
 - **Docker Compose & Portainer (Home Server / NAS):** [docs/self-hosting.md](docs/self-hosting.md)
 - **Hetzner Cloud VPS + Caddy (Public HTTPS + Automated Backups):** [docs/hetzner-deploy.md](docs/hetzner-deploy.md)
 - **Terminal CLI & MCP Server (OMP / Claude Code / Codex):** [docs/cli-mcp.md](docs/cli-mcp.md)
+- **Raycast Extension (macOS Local Setup):** [raycast/README.md](raycast/README.md)
 
 Quick start (from source):
 
@@ -125,7 +129,17 @@ Feitin ships a zero-dependency Go binary (`feitin-cli`) for terminal usage and A
    feitin-cli tasks --view today
    feitin-cli add "Pay electricity bill" --due 2027-01-10 --priority 1 --label bills
    ```
-4. Or connect it as a **stdio MCP server** (`feitin-cli mcp` — 8 tools: `list_projects`, `list_tasks`, `search_tasks`, `create_task`, `update_task`, `complete_task`, `reopen_task`, `delete_task`). See [docs/cli-mcp.md](docs/cli-mcp.md) for OMP, Claude Code, Cursor, and Codex setup snippets.
+4. Or connect via **remote HTTP MCP** (`POST /api/v1/mcp`) or **stdio MCP** (`feitin-cli mcp`) — both expose the same **19 tools** covering projects, sections, tasks (including recurrence, deadlines, priorities, labels, descriptions), and reminders. See [docs/cli-mcp.md](docs/cli-mcp.md) for setup snippets.
+
+## Raycast Extension (macOS)
+
+Feitin includes a local macOS Raycast extension under [`raycast/`](raycast/README.md) authenticated with your Personal Access Token (`ftn_...`):
+
+- **Quick Add Task** *(no-view / inline)* — capture tasks directly from the Raycast launcher bar with Feitin's PT-BR/EN natural-language parser (`hoje`, `amanhã`, `09:00`, `todo dia 10`, `p1`–`p4`, `@tags`, `#List/Section`).
+- **Create Task** *(form)* — full form with live natural-language preview, description, list, section, due date/time, priority, deadline, recurrence, `@labels`, and `⌘⇧↵` (*Create & Add Another*).
+- **Today's Tasks** *(list)* — view and complete today's and overdue tasks.
+
+See [raycast/README.md](raycast/README.md) for local import and hotkey setup instructions.
 
 ## Contributing & Engineering Harness
 
