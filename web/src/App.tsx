@@ -55,6 +55,7 @@ import {
 } from './sync/idb';
 import { AuthScreen } from './components/AuthScreen';
 import { QuickAddModal, type QuickAddModalPayload } from './components/QuickAddModal';
+import { TaskContextMenu } from './components/TaskContextMenu';
 import { TaskDrawer } from './components/TaskDrawer';
 import { useTaskDrag, type DropTarget } from './components/useTaskDrag';
 import {
@@ -208,6 +209,9 @@ export function App() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [quickAddModalOpen, setQuickAddModalOpen] = useState(false);
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
+  const [taskMenu, setTaskMenu] = useState<{ taskId: string; position: { x: number; y: number } } | null>(null);
+  const closeTaskMenu = useCallback(() => setTaskMenu(null), []);
+  const lastPointerTypeRef = useRef('');
   const lastGKeyRef = useRef<number>(0);
   const [newSectionName, setNewSectionName] = useState('');
   const [editingProject, setEditingProject] = useState<Project | null>(null);
@@ -1157,6 +1161,8 @@ export function App() {
             project_id: original.project_id,
             ...(original.section_id ? { section_id: original.section_id } : {}),
             title: original.title,
+            ...(original.description ? { description: original.description } : {}),
+            ...(original.deadline_date ? { deadline_date: original.deadline_date } : {}),
             ...(original.priority ? { priority: original.priority } : {}),
             ...(original.labels && original.labels.length > 0 ? { labels: original.labels } : {}),
             ...(original.due_date ? { due_date: original.due_date } : {}),
@@ -1166,8 +1172,34 @@ export function App() {
           },
           (prev) => ({ ...prev, tasks: [...prev.tasks, restored] }),
         );
+        if (original.completed_at) {
+          enqueueMutation({ mutation_id: newID(), type: 'task.complete', entity_id: restoredId }, (prev) => prev);
+        }
       });
     }
+  }
+
+  function handleClearDue(task: Task) {
+    handleUpdateTask(task, { clear_due: true });
+    showToast(`Data removida de "${task.title}"`, () => {
+      handleUpdateTask(task, { due_date: task.due_date, ...(task.due_time ? { due_time: task.due_time } : {}) });
+    });
+  }
+
+  function handleSetPriority(task: Task, priority: TaskPriority) {
+    handleUpdateTask(task, { priority });
+    showToast(`Prioridade P${priority} em "${task.title}"`, () => {
+      handleUpdateTask(task, { priority: task.priority ?? 4 });
+    });
+  }
+
+  function openTaskMenuAt(position: { x: number; y: number }) {
+    const card = document
+      .elementsFromPoint(position.x, position.y)
+      .map((el) => el.closest<HTMLElement>('.task-card[data-task-id]'))
+      .find(Boolean);
+    const taskId = card?.dataset.taskId;
+    setTaskMenu(taskId ? { taskId, position } : null);
   }
 
   function handleDropTaskOnTask(
@@ -1928,6 +1960,8 @@ export function App() {
         ? 'Compartilhado · ao vivo'
         : '';
 
+  const menuTask = taskMenu ? localState.tasks.find((t) => t.id === taskMenu.taskId && !t.deleted_at) : undefined;
+
   visibleGroupByTaskIdRef.current = new Map();
 
   const renderTaskCard = (task: Task, group: Task[]) => {
@@ -1948,8 +1982,17 @@ export function App() {
         data-drop-task-id={task.completed_at ? undefined : task.id}
         draggable={false}
         onDragStart={(e) => e.preventDefault()}
-        onPointerDown={(e) => startPointerDrag(e, task)}
-        className={`task-card ${selectedTaskId === task.id || focusedTaskId === task.id ? 'selected' : ''} ${task.completed_at ? 'completed' : ''} ${isDraggingThis ? 'dragging' : ''} ${dropPos === 'before' ? 'drag-over-before' : ''} ${dropPos === 'after' ? 'drag-over-after' : ''}`}
+        onPointerDown={(e) => {
+          lastPointerTypeRef.current = e.pointerType;
+          startPointerDrag(e, task);
+        }}
+        onContextMenu={(e) => {
+          // On touch screens a long press drags the task.
+          if (activeDrag || (lastPointerTypeRef.current && lastPointerTypeRef.current !== 'mouse')) return;
+          e.preventDefault();
+          setTaskMenu({ taskId: task.id, position: { x: e.clientX, y: e.clientY } });
+        }}
+        className={`task-card ${selectedTaskId === task.id || focusedTaskId === task.id || taskMenu?.taskId === task.id ? 'selected' : ''} ${task.completed_at ? 'completed' : ''} ${isDraggingThis ? 'dragging' : ''} ${dropPos === 'before' ? 'drag-over-before' : ''} ${dropPos === 'after' ? 'drag-over-after' : ''}`}
         onClick={() => {
           if (consumeJustDragged()) return;
           setSelectedTaskId(task.id);
@@ -2780,6 +2823,24 @@ export function App() {
           onClose={() => setSelectedTaskId(null)}
           onUpdate={(patch) => handleUpdateTask(selectedTask, patch)}
           onDelete={() => handleDeleteTask(selectedTask.id)}
+        />
+      )}
+
+      {taskMenu && menuTask && (
+        <TaskContextMenu
+          key={`${taskMenu.taskId}:${taskMenu.position.x}:${taskMenu.position.y}`}
+          task={menuTask}
+          position={taskMenu.position}
+          projects={projects}
+          onClose={closeTaskMenu}
+          onContextMenuOutside={openTaskMenuAt}
+          onToggleComplete={() => handleToggleComplete(menuTask)}
+          onOpenDetails={() => setSelectedTaskId(menuTask.id)}
+          onReschedule={(dueDate) => handleDropTaskOnDay(menuTask.id, dueDate)}
+          onClearDue={() => handleClearDue(menuTask)}
+          onMove={(projectId) => handleDropTaskOnSidebar(menuTask.id, { kind: 'project', projectId })}
+          onSetPriority={(priority) => handleSetPriority(menuTask, priority)}
+          onDelete={() => handleDeleteTask(menuTask.id)}
         />
       )}
 

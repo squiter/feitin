@@ -198,7 +198,8 @@ export function useTaskDrag({ onDrop }: UseTaskDragOptions) {
   }, []);
 
   const startPointerDrag = useCallback((e: React.PointerEvent<HTMLElement>, task: Task) => {
-    if ((e.pointerType === 'mouse' && e.button !== 0) || task.completed_at) return;
+    // Ctrl+click opens the context menu on macOS.
+    if ((e.pointerType === 'mouse' && (e.button !== 0 || e.ctrlKey)) || task.completed_at) return;
     const targetEl = e.target as HTMLElement | null;
     if (targetEl?.closest('button, input, select, a')) return;
 

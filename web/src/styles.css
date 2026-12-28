@@ -1012,6 +1012,71 @@ button {
   opacity: 0.65;
 }
 
+.context-menu-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+}
+
+.context-menu {
+  position: fixed;
+  min-width: 210px;
+  max-width: 280px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  padding: 6px;
+  background: var(--bg-drawer);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: 0 16px 36px rgba(8, 7, 22, 0.42);
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.context-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 10px;
+  background: none;
+  border: none;
+  border-radius: 7px;
+  color: var(--t1);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+
+.context-menu-item:focus,
+.context-menu-item[aria-expanded='true'] {
+  background: color-mix(in srgb, var(--purple) 24%, transparent);
+}
+
+.context-menu-item.danger {
+  color: var(--coral);
+}
+
+.context-menu-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.context-menu-end {
+  margin-left: auto;
+  color: var(--t3);
+}
+
+.context-menu-separator {
+  height: 1px;
+  margin: 5px 4px;
+  background: var(--border);
+}
+
 body.is-dragging-task,
 body.is-dragging-task * {
   cursor: grabbing !important;
