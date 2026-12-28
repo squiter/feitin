@@ -4,6 +4,16 @@ All notable changes to Feitin will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.3] - 2026-12-28
+
+### Added
+
+- **Web:** floating **Nova tarefa** modal triggered by keyboard shortcuts `q` or `n` (case-insensitive) and a `+ Nova tarefa` header button, with live natural-language parsing, description, list/section, due date/time, priority, deadline, recurrence, and `@tags`.
+
+### Fixed
+
+- **Web:** pressing `Esc` inside the inline Quick Add input now blurs focus so single-key shortcuts work immediately afterward.
+
 ## [0.12.2] - 2026-12-28
 
 ### Added

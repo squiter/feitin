@@ -54,6 +54,7 @@ import {
   saveLocalState,
 } from './sync/idb';
 import { AuthScreen } from './components/AuthScreen';
+import { QuickAddModal, type QuickAddModalPayload } from './components/QuickAddModal';
 import { TaskDrawer } from './components/TaskDrawer';
 import { useTaskDrag, type DropTarget } from './components/useTaskDrag';
 import {
@@ -205,6 +206,7 @@ export function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [searchActiveIdx, setSearchActiveIdx] = useState(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [quickAddModalOpen, setQuickAddModalOpen] = useState(false);
   const [focusedTaskId, setFocusedTaskId] = useState<string | null>(null);
   const lastGKeyRef = useRef<number>(0);
   const [newSectionName, setNewSectionName] = useState('');
@@ -388,7 +390,7 @@ export function App() {
     };
   }, []);
 
-  // Global desktop keyboard shortcuts: Cmd/Ctrl+K, /, q, j/k, Enter/e, x, g+t/i/u, ?, Esc.
+  // Global desktop keyboard shortcuts: Cmd/Ctrl+K, /, q/n, j/k, Enter/e, x, g+t/i/u, ?, Esc.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -398,7 +400,8 @@ export function App() {
         return;
       }
       if (e.key === 'Escape') {
-        if (shortcutsOpen) setShortcutsOpen(false);
+        if (quickAddModalOpen) setQuickAddModalOpen(false);
+        else if (shortcutsOpen) setShortcutsOpen(false);
         else if (searchOpen) setSearchOpen(false);
         else if (newProjectModal) setNewProjectModal(false);
         else if (shareProjectModal) setShareProjectModal(null);
@@ -409,6 +412,9 @@ export function App() {
         else if (inlineSecAddId) setInlineSecAddId(null);
         else if (selectedTaskId) setSelectedTaskId(null);
         else if (focusedTaskId) setFocusedTaskId(null);
+        else if (document.activeElement === quickInputRef.current) {
+          quickInputRef.current?.blur();
+        }
         return;
       }
 
@@ -418,32 +424,43 @@ export function App() {
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (searchOpen || settingsOpen || newProjectModal || editingProject || shareProjectModal || importModalOpen || inviteModal || shortcutsOpen) {
+      if (
+        quickAddModalOpen ||
+        searchOpen ||
+        settingsOpen ||
+        newProjectModal ||
+        editingProject ||
+        shareProjectModal ||
+        importModalOpen ||
+        inviteModal ||
+        shortcutsOpen
+      ) {
         return;
       }
 
       const key = e.key;
+      const keyLower = key.toLowerCase();
       const nowMs = Date.now();
       if (nowMs - lastGKeyRef.current < 800) {
         lastGKeyRef.current = 0;
-        if (key === 't') {
+        if (keyLower === 't') {
           e.preventDefault();
           setActiveView({ kind: 'today' });
           return;
         }
-        if (key === 'i') {
+        if (keyLower === 'i') {
           e.preventDefault();
           setActiveView({ kind: 'inbox' });
           return;
         }
-        if (key === 'u') {
+        if (keyLower === 'u') {
           e.preventDefault();
           setActiveView({ kind: 'upcoming' });
           return;
         }
       }
 
-      if (key === 'g') {
+      if (keyLower === 'g') {
         lastGKeyRef.current = nowMs;
         return;
       }
@@ -458,18 +475,18 @@ export function App() {
         setSearchOpen(true);
         return;
       }
-      if (key === 'q') {
+      if (keyLower === 'q' || keyLower === 'n') {
         e.preventDefault();
-        quickInputRef.current?.focus();
+        setQuickAddModalOpen(true);
         return;
       }
-      if (key === 'j' || key === 'k') {
+      if (keyLower === 'j' || keyLower === 'k') {
         const cards = Array.from(document.querySelectorAll<HTMLElement>('.task-card[data-task-id]'));
         if (cards.length === 0) return;
         e.preventDefault();
         const curIdx = cards.findIndex((el) => el.dataset.taskId === focusedTaskId);
         const nextIdx =
-          key === 'j'
+          keyLower === 'j'
             ? curIdx < 0 ? 0 : (curIdx + 1) % cards.length
             : curIdx <= 0 ? cards.length - 1 : curIdx - 1;
         const nextId = cards[nextIdx].dataset.taskId ?? null;
@@ -477,12 +494,12 @@ export function App() {
         cards[nextIdx].scrollIntoView({ block: 'nearest' });
         return;
       }
-      if ((key === 'Enter' || key === 'e') && focusedTaskId) {
+      if ((key === 'Enter' || keyLower === 'e') && focusedTaskId) {
         e.preventDefault();
         setSelectedTaskId(focusedTaskId);
         return;
       }
-      if (key === 'x' && focusedTaskId) {
+      if (keyLower === 'x' && focusedTaskId) {
         const t = stateRef.current.tasks.find((item) => item.id === focusedTaskId);
         if (t) {
           e.preventDefault();
@@ -492,7 +509,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [shortcutsOpen, searchOpen, newProjectModal, editingProject, settingsOpen, importModalOpen, inviteModal, inlineSecAddId, selectedTaskId, focusedTaskId]);
+  }, [quickAddModalOpen, shortcutsOpen, searchOpen, newProjectModal, editingProject, shareProjectModal, settingsOpen, importModalOpen, inviteModal, inlineSecAddId, selectedTaskId, focusedTaskId]);
 
   // Prevent iOS Safari standalone PWA from leaving the outer window scrolled after closing drawers/modals or dismissing keyboard.
   useEffect(() => {
@@ -753,6 +770,52 @@ export function App() {
         ...(dueDate ? { due_date: dueDate } : {}),
         ...(parsed.dueTime ? { due_time: parsed.dueTime } : {}),
         ...(parsed.recurrence ? { recurrence: parsed.recurrence } : {}),
+        sort_order: order,
+      },
+      (prev) => ({ ...prev, tasks: [...prev.tasks, newTask] }),
+    );
+  }
+
+  function createTaskFromModal(payload: QuickAddModalPayload) {
+    if (!user) return;
+    const targetProjectId = payload.project_id ?? inboxProject?.id;
+    const taskId = newID();
+    const nowISO = new Date().toISOString();
+    const order = 0;
+
+    const newTask: Task = {
+      id: taskId,
+      project_id: targetProjectId ?? '',
+      section_id: payload.section_id,
+      created_by_user_id: user.id,
+      title: payload.title,
+      description: payload.description,
+      priority: payload.priority,
+      labels: payload.labels,
+      due_date: payload.due_date,
+      due_time: payload.due_time,
+      deadline_date: payload.deadline_date,
+      recurrence: payload.recurrence,
+      sort_order: order,
+      created_at: nowISO,
+      updated_at: nowISO,
+    };
+
+    enqueueMutation(
+      {
+        mutation_id: newID(),
+        type: 'task.upsert',
+        entity_id: taskId,
+        ...(targetProjectId ? { project_id: targetProjectId } : {}),
+        ...(payload.section_id ? { section_id: payload.section_id } : {}),
+        title: payload.title,
+        ...(payload.description ? { description: payload.description } : {}),
+        priority: payload.priority,
+        ...(payload.labels.length > 0 ? { labels: payload.labels } : {}),
+        ...(payload.due_date ? { due_date: payload.due_date } : {}),
+        ...(payload.due_time ? { due_time: payload.due_time } : {}),
+        ...(payload.deadline_date ? { deadline_date: payload.deadline_date } : {}),
+        ...(payload.recurrence ? { recurrence: payload.recurrence } : {}),
         sort_order: order,
       },
       (prev) => ({ ...prev, tasks: [...prev.tasks, newTask] }),
@@ -2115,6 +2178,17 @@ export function App() {
           <div className="header-actions">
             <button
               type="button"
+              className="pill-btn pill-btn-add"
+              onClick={() => setQuickAddModalOpen(true)}
+              title="Nova tarefa (q ou n)"
+              aria-label="Nova tarefa"
+            >
+              <span>+</span>
+              <span className="desktop-only-label">Nova tarefa</span>
+              <kbd className="kbd-hint desktop-only-label">q</kbd>
+            </button>
+            <button
+              type="button"
               className="pill-btn"
               onClick={() => {
                 setSearchQuery('');
@@ -3055,13 +3129,28 @@ export function App() {
         </div>
       )}
 
+      {quickAddModalOpen && (
+        <QuickAddModal
+          projects={projects}
+          sections={localState.sections}
+          defaultProjectId={
+            activeView.kind === 'project'
+              ? activeView.projectId
+              : inboxProject?.id ?? projects[0]?.id ?? ''
+          }
+          defaultDueDate={activeView.kind === 'today' ? today : ''}
+          onClose={() => setQuickAddModalOpen(false)}
+          onCreate={createTaskFromModal}
+        />
+      )}
+
       {shortcutsOpen && (
         <div className="modal-backdrop" onClick={() => setShortcutsOpen(false)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <h2>Atalhos de teclado</h2>
             <div className="admin-users-list" style={{ marginTop: 12 }}>
               {[
-                ['q', 'Focar em Nova tarefa (Quick Add)'],
+                ['q ou n', 'Abrir modal Nova tarefa'],
                 ['⌘K ou /', 'Abrir Busca instantânea'],
                 ['j / k', 'Navegar entre tarefas'],
                 ['Enter ou e', 'Abrir detalhes da tarefa selecionada'],
