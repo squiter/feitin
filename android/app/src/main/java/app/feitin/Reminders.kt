@@ -217,10 +217,19 @@ object Reminders {
         return am.canScheduleExactAlarms()
     }
 
-    internal fun buildNotificationSettingsIntent(context: Context): Intent =
-        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+    internal fun canShowReminders(context: Context): Boolean = hasNotificationPermission(context) &&
+        context.getSystemService(NotificationManager::class.java)
+            ?.getNotificationChannel(CHANNEL_REMINDERS)?.importance != NotificationManager.IMPORTANCE_NONE
+
+    internal fun buildNotificationSettingsIntent(context: Context): Intent {
+        val channelBlocked = hasNotificationPermission(context) && !canShowReminders(context)
+        val action = if (channelBlocked) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS
+            else Settings.ACTION_APP_NOTIFICATION_SETTINGS
+        return Intent(action).apply {
             putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+            if (channelBlocked) putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL_REMINDERS)
         }
+    }
 
     internal fun buildExactAlarmSettingsIntent(context: Context): Intent? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

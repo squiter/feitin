@@ -46,41 +46,62 @@ export async function getActiveBrowserSubscription(): Promise<PushSubscription |
   return reg.pushManager.getSubscription();
 }
 
-export async function subscribeBrowserPush(vapidPublicKey: string): Promise<{
-  endpoint: string;
-  keys: { p256dh: string; auth: string };
-}> {
-  const permission = await Notification.requestPermission();
-  if (permission !== 'granted') {
-    throw new Error('Permissão de notificação negada no navegador.');
-  }
+type PushRegistration = { endpoint: string; keys: { p256dh: string; auth: string } };
 
-  let reg = await navigator.serviceWorker.getRegistration();
-  if (!reg) {
-    reg = await navigator.serviceWorker.register('/sw.js');
-  }
-  await navigator.serviceWorker.ready;
+export async function activateBrowserPush(
+  vapidPublicKey: string,
+  save: (subscription: PushRegistration, signal: AbortSignal) => Promise<void>,
+): Promise<void> {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const permissionHelp = /Android/i.test(navigator.userAgent)
+    ? 'Permita notificações para este site no navegador e para o navegador em Ajustes do Android. Depois, tente novamente.'
+    : 'Confira a permissão de notificações deste site e do navegador nos ajustes do aparelho. Depois, tente novamente.';
+  let timeoutMessage = permissionHelp;
+  let timer: number | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => {
+      reject(new Error(timeoutMessage));
+      controller.abort();
+    }, 20000);
+  });
 
-  const existing = await reg.pushManager.getSubscription();
-  const sub =
-    existing ??
-    (await reg.pushManager.subscribe({
+  async function activate() {
+    // Keep the permission call in the tap handler, before any asynchronous work.
+    const permission = Notification.permission === 'default'
+      ? await Notification.requestPermission()
+      : Notification.permission;
+    if (permission !== 'granted') throw new Error(permissionHelp);
+    signal.throwIfAborted();
+    timeoutMessage = 'O serviço de notificações não respondeu. Confira sua conexão e tente novamente.';
+    const registration = await navigator.serviceWorker.getRegistration();
+    signal.throwIfAborted();
+    if (!registration) await navigator.serviceWorker.register('/sw.js');
+    const { pushManager } = await navigator.serviceWorker.ready;
+    signal.throwIfAborted();
+    const existing = await pushManager.getSubscription();
+    signal.throwIfAborted();
+    const sub = existing ?? await pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
-    }));
-
-  const json = sub.toJSON();
-  if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
-    throw new Error('Inscrição de Web Push retornou chaves incompletas.');
+    });
+    // Browser permission and PushManager promises cannot themselves be cancelled.
+    signal.throwIfAborted();
+    const { endpoint, keys } = sub.toJSON();
+    if (!endpoint || !keys?.p256dh || !keys?.auth) {
+      throw new Error('Inscrição de Web Push retornou chaves incompletas.');
+    }
+    await save({ endpoint, keys: { p256dh: keys.p256dh, auth: keys.auth } }, signal);
   }
 
-  return {
-    endpoint: json.endpoint,
-    keys: {
-      p256dh: json.keys.p256dh,
-      auth: json.keys.auth,
-    },
-  };
+  try {
+    await Promise.race([activate(), deadline]);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'NotAllowedError') throw new Error(permissionHelp);
+    throw error;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export async function unsubscribeBrowserPush(): Promise<string | null> {

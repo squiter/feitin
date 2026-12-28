@@ -218,9 +218,15 @@ export const api = {
     return requestJSON<VAPIDKeyInfo>('/api/v1/push/vapid-public-key');
   },
 
-  subscribePush(payload: { endpoint: string; keys: { p256dh: string; auth: string } }): Promise<void> {
+  async hasPushSubscription(endpoint: string): Promise<boolean> {
+    const data = await requestJSON<{ subscriptions: Array<{ endpoint: string }> }>('/api/v1/push/subscriptions');
+    return data.subscriptions.some((sub) => sub.endpoint === endpoint);
+  },
+
+  subscribePush(payload: { endpoint: string; keys: { p256dh: string; auth: string } }, signal: AbortSignal): Promise<void> {
     return requestJSON<void>('/api/v1/push/subscriptions', {
       method: 'POST',
+      signal,
       body: JSON.stringify(payload),
     });
   },

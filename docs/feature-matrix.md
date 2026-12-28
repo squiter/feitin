@@ -1,6 +1,6 @@
 # Feitin Feature Matrix (Webapp, iOS and Android)
 
-Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compose (`android/`). Android is available from source and via the private `/android` download after a configured release. Android status describes the implementation, not store availability or device certification.
+Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compose (`android/`). Android is available from source and via the private `/android` page after a configured release. Sign in and choose **Baixar APK** to download or re-download the current app. Android status describes the implementation, not store availability or device certification.
 
 **Rule:** Update this matrix whenever a client feature is added, changed or removed.
 
@@ -14,7 +14,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | Quick Add and search | PT-BR/EN parser, shorthands, live chips and list/section suggestions, accent-insensitive offline search | Native keyboard input. |
 | Lists | Personal and shared list editing, collapsible sections, sharing by email, member management, accept/decline invites | Online access required to change members. |
 | Sync | Offline startup, persistent outbox, idempotent replay, delta pull, revocations, cursor rollback and foreground SSE | App updates via APK, not the service worker. |
-| Notifications | Local timed reminders, extra reminders, daily digest, permission prompt and tap to open | Exact timing depends on Android permissions. Extra reminders from another device are fetched when the task opens. |
+| Notifications | Local timed reminders, extra reminders, daily digest, system permission and reminder channel recovery, tap to open | App permissions are separate from the browser. Exact timing depends on Android permissions. Extra reminders from another device are fetched when the task opens. |
 | Data | JSON export/restore, Todoist CSV and ZIP import, manual resync, clear account data | Android document picker. |
 | Admin | Both invite types, user management and password reset links, snapshots, SQLite download and version check | Automatic backups and MCP run on the server. |
 | Appearance | Lavanda, Ametista, system theme, completion sound, four settings tabs for admins | Android system type and controls. |
@@ -56,7 +56,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | | Foreground in-app notification delivery | ✅ | ✅ | Web: SW `postMessage` toast; iOS: `willPresent` native banner |
 | | Manual extra reminders per task | ✅ | ✅ | |
 | | Opt-in Daily Digest (`"X tarefas para hoje"`) with time picker | ✅ | ✅ | |
-| | First-session notification opt-in prompt | ✅ | ✅ | |
+| | First-session notification opt-in prompt | ✅ | ✅ | Web shows recovery instructions on denial or timeout. The `/android` installation page does not request Web Push. |
 | **Data & Backup** | Portable account JSON export & restore | ✅ | ✅ | |
 | | Todoist backup importer (`.csv` / `.zip`) | ✅ | ⚠️ | Web: `.zip` + `.csv`; iOS: multi-file `.csv` |
 | | Force resync (clear local cache) & Clear Account Data | ✅ | ✅ | |

@@ -113,6 +113,7 @@ class Store internal constructor(
 
     // Only the foreground maintains the SSE connection. A ready event closes the reconnect gap.
     internal suspend fun observe() = coroutineScope {
+        launch(Dispatchers.IO) { Reminders.reconcileFromStorage(app) }
         launch(Dispatchers.IO) {
             try {
                 val prefs = RemindersApi.fetchPushPreferences(api)
@@ -201,6 +202,12 @@ class Store internal constructor(
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val reminderChanges = Dispatchers.IO.limitedParallelism(1)
+
+    internal fun setLocalReminders(enabled: Boolean) {
+        scope.launch(reminderChanges) { Reminders.setLocalNotificationsEnabled(app, enabled) }
+    }
     fun sync() { requests.trySend(Unit) }
     fun message(text: String) { notices.trySend(Notice(text)) }
     fun updatePreferences(value: Preferences) = account.changePreferences(value)

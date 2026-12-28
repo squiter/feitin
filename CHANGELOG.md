@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-12-27
+
+### Fixed
+
+- **Android:** the local reminders switch now reflects Android permission and the reminders channel. Return from system settings to resume reminders without restarting the app.
+- **Web:** stalled notification requests now explain how to retry. The private `/android` page shows installation instructions and a reusable **Baixar APK** button instead of downloading automatically or opening the task list.
+
 ## [0.12.0] - 2026-12-27
 
 ### Added

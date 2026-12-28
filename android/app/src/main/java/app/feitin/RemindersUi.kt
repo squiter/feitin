@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -369,59 +370,13 @@ fun TaskReminders(task: Task, store: Store) {
 @Composable
 fun NotificationSettings(state: Workspace, store: Store) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
-    var localEnabled by remember { mutableStateOf(Reminders.isLocalNotificationsEnabled(context)) }
+    val access = rememberNotificationAccess(store)
     var digestEnabled by remember { mutableStateOf(Reminders.isDailyDigestEnabled(context)) }
     var digestTime by remember { mutableStateOf(Reminders.getDailyDigestTime(context)) }
-    var hasPermission by remember { mutableStateOf(Reminders.hasNotificationPermission(context)) }
-    var canExact by remember { mutableStateOf(Reminders.canScheduleExactAlarms(context)) }
     var showTimePicker by remember { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        hasPermission = Reminders.hasNotificationPermission(context)
-        if (granted || hasPermission) {
-            localEnabled = true
-            scope.launch(Dispatchers.IO) {
-                Reminders.setLocalNotificationsEnabled(context, true)
-                Reminders.update(context, state)
-            }
-            feedback = "Notificações ativadas neste aparelho."
-        } else {
-            val activity = context.findActivity()
-            val canAskAgain = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                activity != null &&
-                activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
-            if (!canAskAgain) {
-                launchSettingsSafely(context, Reminders.buildNotificationSettingsIntent(context))
-            } else {
-                feedback = "Permissão de notificação negada."
-            }
-        }
-    }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val nowPermitted = Reminders.hasNotificationPermission(context)
-                val nowExact = Reminders.canScheduleExactAlarms(context)
-                val changed = nowPermitted != hasPermission || nowExact != canExact
-                hasPermission = nowPermitted
-                canExact = nowExact
-                if (changed && nowPermitted) {
-                    scope.launch(Dispatchers.IO) {
-                        Reminders.update(context, state)
-                    }
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
 
     LaunchedEffect(state.user.id) {
         runCatching {
@@ -458,7 +413,7 @@ fun NotificationSettings(state: Workspace, store: Store) {
                 modifier = Modifier.semantics { heading() },
             )
 
-            if (!hasPermission) {
+            if (!access.allowed) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.error.copy(alpha = 0.12f),
@@ -478,20 +433,16 @@ fun NotificationSettings(state: Workspace, store: Store) {
                             modifier = Modifier.size(20.dp),
                         )
                         Text(
-                            text = "Permissão de notificação desativada neste aparelho.",
+                            text = "Permita as notificações e o canal de lembretes do Feitin no Android.",
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.weight(1f),
                         )
-                        TextButton(
-                            onClick = {
-                                requestOrOpenNotificationSettings(context, permissionLauncher)
-                            },
-                        ) {
+                        TextButton(onClick = access.enable) {
                             Text("Ativar")
                         }
                     }
                 }
-            } else if (localEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !canExact) {
+            } else if (access.enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !access.exact) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
                     color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.14f),
@@ -545,24 +496,15 @@ fun NotificationSettings(state: Workspace, store: Store) {
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Switch(
-                    checked = localEnabled,
+                    checked = access.enabled,
                     onCheckedChange = { checked ->
-                        localEnabled = checked
                         feedback = null
-                        if (checked && !hasPermission) {
-                            requestOrOpenNotificationSettings(context, permissionLauncher)
-                        }
-                        scope.launch(Dispatchers.IO) {
-                            Reminders.setLocalNotificationsEnabled(context, checked)
-                            if (checked) {
-                                Reminders.update(context, state)
-                            }
-                        }
+                        if (checked) access.enable() else access.disable()
                     },
                 )
             }
 
-            if (localEnabled) {
+            if (access.enabled) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -696,62 +638,78 @@ fun NotificationSettings(state: Workspace, store: Store) {
     }
 }
 
+private data class NotificationAccess(
+    val allowed: Boolean, val enabled: Boolean, val exact: Boolean,
+    val enable: () -> Unit, val disable: () -> Unit,
+)
+
 @Composable
-fun NotificationPrompt(state: Workspace, store: Store) {
+private fun rememberNotificationAccess(store: Store): NotificationAccess {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val scope = rememberCoroutineScope()
+    var allowed by remember { mutableStateOf(Reminders.canShowReminders(context)) }
+    var exact by remember { mutableStateOf(Reminders.canScheduleExactAlarms(context)) }
+    var enabled by remember { mutableStateOf(Reminders.isLocalNotificationsEnabled(context)) }
+    var requested by rememberSaveable { mutableStateOf(false) }
 
-    var hasPermission by remember { mutableStateOf(Reminders.hasNotificationPermission(context)) }
-    var dismissed by remember { mutableStateOf(Reminders.isPromptDismissed(context)) }
-    val localEnabled = remember { Reminders.isLocalNotificationsEnabled(context) }
+    fun applyChoice(value: Boolean) {
+        enabled = value
+        requested = false
+        store.setLocalReminders(value)
+    }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-    ) { granted ->
-        hasPermission = Reminders.hasNotificationPermission(context)
-        if (granted || hasPermission) {
-            Reminders.setPromptDismissed(context, true)
-            dismissed = true
-            scope.launch(Dispatchers.IO) {
-                Reminders.setLocalNotificationsEnabled(context, true)
-                Reminders.update(context, state)
-            }
+    fun refresh() {
+        allowed = Reminders.canShowReminders(context)
+        exact = Reminders.canScheduleExactAlarms(context)
+        if (allowed && requested) {
+            applyChoice(true)
             store.message("Notificações ativadas neste aparelho!")
         } else {
-            val activity = context.findActivity()
-            val canAskAgain = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                activity != null &&
-                activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
-            if (!canAskAgain) {
-                launchSettingsSafely(context, Reminders.buildNotificationSettingsIntent(context))
-            } else {
-                store.message("Permissão negada. Você pode ativar depois em Ajustes.")
-            }
+            enabled = Reminders.isLocalNotificationsEnabled(context)
         }
     }
 
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        refresh()
+        if (!allowed) {
+            val canAskAgain = Build.VERSION.SDK_INT >= 33 && context.findActivity()
+                ?.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS) == true
+            if (canAskAgain) {
+                requested = false
+                store.message("Permissão negada. Toque em Ativar para tentar novamente.")
+            } else {
+                launchSettingsSafely(context, Reminders.buildNotificationSettingsIntent(context))
+            }
+        }
+    }
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                val nowPermitted = Reminders.hasNotificationPermission(context)
-                if (nowPermitted && !hasPermission) {
-                    hasPermission = true
-                    Reminders.setPromptDismissed(context, true)
-                    dismissed = true
-                    scope.launch(Dispatchers.IO) {
-                        Reminders.update(context, state)
-                    }
-                } else {
-                    hasPermission = nowPermitted
-                }
-            }
+            if (event == Lifecycle.Event.ON_RESUME) refresh()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    return NotificationAccess(allowed, enabled && allowed, exact, enable = {
+        if (Reminders.canShowReminders(context)) applyChoice(true)
+        else {
+            requested = true
+            requestOrOpenNotificationSettings(context, launcher)
+        }
+    }, disable = { applyChoice(false) })
+}
 
-    val visible = !dismissed && localEnabled && !hasPermission
+@Composable
+fun NotificationPrompt(state: Workspace, store: Store) {
+    val context = LocalContext.current
+    val access = rememberNotificationAccess(store)
+    var dismissed by remember(state.user.id) { mutableStateOf(Reminders.isPromptDismissed(context)) }
+    LaunchedEffect(access.enabled) {
+        if (access.enabled && !dismissed) {
+            Reminders.setPromptDismissed(context, true)
+            dismissed = true
+        }
+    }
+    val visible = !dismissed && !access.allowed && Reminders.isLocalNotificationsEnabled(context)
 
     AnimatedVisibility(visible = visible) {
         Surface(
@@ -799,11 +757,7 @@ fun NotificationPrompt(state: Workspace, store: Store) {
                         Text("Agora não")
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    Button(
-                        onClick = {
-                            requestOrOpenNotificationSettings(context, permissionLauncher)
-                        },
-                    ) {
+                    Button(onClick = access.enable) {
                         Text("Ativar agora")
                     }
                 }

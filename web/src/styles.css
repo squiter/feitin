@@ -165,6 +165,26 @@ button {
   line-height: 1.45;
 }
 
+.android-install {
+  height: 100%;
+  overflow-y: auto;
+  line-height: 1.5;
+}
+
+.android-install ol {
+  margin: 16px 0;
+  padding-left: 22px;
+}
+
+.android-install li + li { margin-top: 10px; }
+.android-install li::marker { color: var(--cyan); font-weight: 700; }
+.android-install a {
+  display: block;
+  text-align: center;
+  text-decoration: none;
+  margin-top: 12px;
+}
+
 .form-field {
   display: flex;
   flex-direction: column;

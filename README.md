@@ -68,7 +68,7 @@ See [docs/implementation-plan.md](docs/implementation-plan.md) for the authorita
 
 ## Self-Hosting (Docker)
 
-**Latest release: [`v0.12.0`](https://github.com/squiter/feitin/releases/tag/v0.12.0)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.12.0`.
+**Latest release: [`v0.12.1`](https://github.com/squiter/feitin/releases/tag/v0.12.1)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.12.1`.
 
 - **Docker Compose & Portainer (Home Server / NAS):** [docs/self-hosting.md](docs/self-hosting.md)
 - **Hetzner Cloud VPS + Caddy (Public HTTPS + Automated Backups):** [docs/hetzner-deploy.md](docs/hetzner-deploy.md)
@@ -84,7 +84,9 @@ docker compose up -d --build
 
 ## Native Android app
 
-**Testers:** open `/android` on your Feitin instance in an Android browser. Sign in with your Feitin account to download `Feitin.apk`. The same link always serves the current release; no GitHub account is required. Allow installation from your browser when Android asks. To update, download and install again without uninstalling. Debug builds use a different key: sync pending changes before uninstalling a debug build.
+**Testers:** open `/android` on your Feitin instance in an Android browser. Sign in with your Feitin account, then tap **Baixar APK** to download `Feitin.apk`. The page stays open so you can download it again. The same link always serves the current release; no GitHub account is required. Allow installation from your browser when Android asks. To update, download and install again without uninstalling. Debug builds use a different key: sync pending changes before uninstalling a debug build.
+
+After installation, open **Feitin** from Android, not the download page. Browser notification permission does not enable app reminders. If Android stops prompting, use **Ajustes → Geral → Notificações → Ativar** in the app to review system permissions and the reminders channel.
 
 The instance-specific APK is never published on GitHub. See [private Android releases](docs/hetzner-deploy.md#private-android-releases) for server and signing setup.
 

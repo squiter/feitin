@@ -1,9 +1,11 @@
-const CACHE_NAME = 'feitin-shell-v24';
+const CACHE_NAME = 'feitin-shell-v26';
 const SHELL_ASSETS = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png', '/apple-touch-icon.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS)).then(() => self.skipWaiting()),
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(SHELL_ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
+      .then(() => self.skipWaiting()),
   );
 });
 
@@ -22,6 +24,12 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname === '/healthz') return;
+
+  // A cached legacy /android shell starts a download immediately, before login guidance.
+  if (url.pathname === '/android' || url.pathname === '/android/') {
+    event.respondWith(fetch(request, { cache: 'no-store' }).catch(() => caches.match('/index.html')));
+    return;
+  }
 
   // Hashed Vite bundles (/assets/*) are immutable: serve from cache immediately (0ms).
   if (url.pathname.startsWith('/assets/')) {
@@ -113,8 +121,7 @@ self.addEventListener('pushsubscriptionchange', (event) => {
           },
           body: JSON.stringify({
             endpoint: json.endpoint,
-            p256dh: json.keys.p256dh,
-            auth: json.keys.auth,
+            keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
           }),
         });
       } catch {

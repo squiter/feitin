@@ -57,9 +57,9 @@ import { AuthScreen } from './components/AuthScreen';
 import { TaskDrawer } from './components/TaskDrawer';
 import { useTaskDrag, type DropTarget } from './components/useTaskDrag';
 import {
+  activateBrowserPush,
   getActiveBrowserSubscription,
   getPushSupportInfo,
-  subscribeBrowserPush,
   unsubscribeBrowserPush,
 } from './sync/push';
 import {
@@ -155,6 +155,8 @@ export function App() {
   const [pushBusy, setPushBusy] = useState(false);
   const [pushFeedback, setPushFeedback] = useState<string | null>(null);
   const [showPushPrompt, setShowPushPrompt] = useState(false);
+  const [promptError, setPromptError] = useState<string | null>(null);
+  const installingAndroid = window.location.pathname === '/android' || window.location.pathname === '/android/';
   const [dailyDigestEnabled, setDailyDigestEnabled] = useState(false);
   const [dailyDigestTime, setDailyDigestTime] = useState('08:00');
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -470,26 +472,24 @@ export function App() {
 
   // Check once per authenticated session whether to show the friendly Web Push opt-in banner.
   useEffect(() => {
-    if (!user) {
+    if (!user || installingAndroid) {
       setShowPushPrompt(false);
       return;
     }
     const support = getPushSupportInfo();
-    if (!support.supported || support.needsIOSInstall) return;
-    if (typeof Notification === 'undefined' || Notification.permission !== 'default') return;
+    if (!support.supported || support.needsIOSInstall || support.permission !== 'default') return;
     try {
       if (localStorage.getItem(STORAGE_KEY_PUSH_DISMISSED) === '1') return;
     } catch {
       // Ignore storage access errors
     }
     let active = true;
-    void Promise.all([api.getVAPIDPublicKey(), getActiveBrowserSubscription()])
-      .then(([vapid, sub]) => {
+    void api.getVAPIDPublicKey()
+      .then((vapid) => {
         if (!active) return;
         setPushVapidEnabled(vapid.enabled);
         setPushVapidKey(vapid.public_key ?? '');
-        setPushSubscribed(Boolean(sub));
-        if (vapid.enabled && vapid.public_key && !sub) {
+        if (vapid.enabled && vapid.public_key) {
           setShowPushPrompt(true);
         }
       })
@@ -497,7 +497,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [user, installingAndroid]);
 
   // Bootstrap auth + local IndexedDB cache on mount. Only 401 logs the user out; network drops stay usable offline.
   useEffect(() => {
@@ -555,13 +555,6 @@ export function App() {
       active = false;
     };
   }, []);
-
-  // The private tester link uses the normal login flow, never a caller-provided redirect.
-  useEffect(() => {
-    if (!user || !isOnline || window.location.pathname !== '/android') return;
-    window.history.replaceState({}, '', '/');
-    window.location.assign('/api/v1/android/download');
-  }, [user, isOnline]);
 
   // Trigger initial sync, online listener, and SSE stream when authenticated.
   useEffect(() => {
@@ -1420,26 +1413,31 @@ export function App() {
         .catch(() => {});
     }
     try {
-      const [vapid, browserSub] = await Promise.all([api.getVAPIDPublicKey(), getActiveBrowserSubscription()]);
+      const vapid = await api.getVAPIDPublicKey();
       setPushVapidEnabled(vapid.enabled);
       setPushVapidKey(vapid.public_key ?? '');
-      setPushSubscribed(Boolean(browserSub));
+      const browserSub = getPushSupportInfo().permission === 'granted' ? await getActiveBrowserSubscription() : null;
+      setPushSubscribed(browserSub ? await api.hasPushSubscription(browserSub.endpoint) : false);
     } catch {
-      setPushVapidEnabled(false);
+      setPushFeedback('Não foi possível consultar as notificações. Confira sua conexão e tente novamente.');
     }
   }
 
   async function handleEnablePush() {
-    if (!pushVapidKey) return;
+    if (!pushVapidKey || pushBusy) return;
     setPushBusy(true);
+    setPromptError(null);
     setPushFeedback(null);
     try {
-      const sub = await subscribeBrowserPush(pushVapidKey);
-      await api.subscribePush(sub);
+      await activateBrowserPush(pushVapidKey, api.subscribePush);
       setPushSubscribed(true);
+      setShowPushPrompt(false);
       setPushFeedback('Notificações ativadas neste aparelho!');
+      if (!settingsOpen) showToast('Notificações ativadas neste navegador.');
     } catch (err) {
-      setPushFeedback(err instanceof Error ? err.message : 'Não foi possível ativar notificações.');
+      const message = err instanceof Error ? err.message : 'Não foi possível ativar notificações.';
+      setPromptError(message);
+      setPushFeedback(message);
     } finally {
       setPushBusy(false);
     }
@@ -1781,6 +1779,30 @@ export function App() {
           setUser(u);
         }}
       />
+    );
+  }
+
+  if (installingAndroid) {
+    return (
+      <main className="auth-shell android-install">
+        <section className="auth-card">
+          <div className="auth-brand">
+            <div className="logo-mark" aria-hidden="true">✓</div>
+            <h1>Instalar no Android</h1>
+          </div>
+          <p>Baixe a versão mais recente do Feitin para instalar ou atualizar o aplicativo.</p>
+          {isOnline ? (
+            <a className="btn-primary" href="/api/v1/android/download" download>Baixar APK</a>
+          ) : <p role="status">Conecte-se à internet para baixar o aplicativo.</p>}
+          <ol>
+            <li>Abra <strong>Feitin.apk</strong> nos downloads e toque em <strong>Instalar</strong>.</li>
+            <li>Toque em <strong>Abrir</strong> e entre na sua conta no aplicativo.</li>
+            <li>Toque em <strong>Ativar agora</strong> e permita as notificações do Feitin.</li>
+          </ol>
+          <p className="auth-sub">Se a instalação estiver bloqueada, você pode usar a versão web. As permissões do navegador são separadas.</p>
+          <a className="btn-secondary" href="/">Abrir versão web</a>
+        </section>
+      </main>
     );
   }
 
@@ -2154,18 +2176,15 @@ export function App() {
               className="sync-warning-banner"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}
             >
-              <span>🔔 Ative as notificações para receber lembretes das suas tarefas com horário.</span>
+              <span role="status">{promptError ?? 'Ative as notificações neste navegador para receber lembretes das tarefas com horário.'}</span>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button
                   type="button"
                   className="seg-btn active"
                   disabled={pushBusy}
-                  onClick={async () => {
-                    await handleEnablePush();
-                    setShowPushPrompt(false);
-                  }}
+                  onClick={() => void handleEnablePush()}
                 >
-                  {pushBusy ? 'Ativando...' : 'Ativar agora'}
+                  {pushBusy ? 'Ativando...' : promptError ? 'Tentar novamente' : 'Ativar agora'}
                 </button>
                 <button
                   type="button"
