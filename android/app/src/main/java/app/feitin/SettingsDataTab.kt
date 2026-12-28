@@ -115,7 +115,7 @@ internal fun SettingsDataTab(
                     imported = parseAccountImportResult(res)
                 }
                 imported?.let { res ->
-                    store.message("Restaurado: ${res.importedProjects} lista(s), ${res.importedTasks} tarefa(s).")
+                    store.message(accountImportMessage(res))
                 }
             } catch (e: Exception) {
                 val msg = formatSettingsError(e, "Falha ao restaurar backup .json.")

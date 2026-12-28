@@ -67,6 +67,8 @@ data class AccountImportResult(
     val importedProjects: Int,
     val importedSections: Int,
     val importedTasks: Int,
+    val skippedProjects: Int,
+    val skippedTasks: Int,
 )
 
 data class AccountClearResult(
@@ -223,7 +225,15 @@ internal fun parseAccountImportResult(json: JSONObject): AccountImportResult =
         importedProjects = json.optInt("imported_projects", 0),
         importedSections = json.optInt("imported_sections", 0),
         importedTasks = json.optInt("imported_tasks", 0),
+        skippedProjects = json.optInt("skipped_projects", 0),
+        skippedTasks = json.optInt("skipped_tasks", 0),
     )
+
+internal fun accountImportMessage(result: AccountImportResult): String {
+    val restored = "Restaurado: ${result.importedProjects} lista(s), ${result.importedTasks} tarefa(s)."
+    if (result.skippedProjects + result.skippedTasks == 0) return restored
+    return "$restored Já existiam: ${result.skippedProjects} lista(s), ${result.skippedTasks} tarefa(s)."
+}
 
 internal fun parseAccountClearResult(json: JSONObject): AccountClearResult =
     AccountClearResult(

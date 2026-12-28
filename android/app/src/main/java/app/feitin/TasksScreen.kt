@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -66,12 +67,16 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -80,6 +85,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -120,7 +126,6 @@ fun TasksScreen(
     val collapsedSections = remember { mutableStateMapOf<String, Boolean>() }
     var inlineSectionAddId by remember { mutableStateOf<String?>(null) }
     var inlineSectionTaskTitle by remember { mutableStateOf("") }
-    var newSectionName by remember { mutableStateOf("") }
     var sectionToDelete by remember { mutableStateOf<Section?>(null) }
 
     // Drag-to-reorder state across visible task groups
@@ -862,64 +867,7 @@ fun TasksScreen(
                     }
 
                     item(key = "new-section-row") {
-                        Spacer(Modifier.height(6.dp))
-                        Surface(
-                            shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                OutlinedTextField(
-                                    value = newSectionName,
-                                    onValueChange = { newSectionName = it },
-                                    placeholder = { Text("+ Nova seção (ex: Hortifrúti, Despensa)") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                    keyboardActions = KeyboardActions(
-                                        onDone = {
-                                            val clean = newSectionName.trim()
-                                            if (clean.isNotEmpty()) {
-                                                val order = (state.sections.filter { it.projectId == activeProject.id && it.deletedAt == null }
-                                                    .maxOfOrNull { it.sortOrder } ?: -1) + 1
-                                                store.save(
-                                                    Section(
-                                                        projectId = activeProject.id,
-                                                        name = clean,
-                                                        sortOrder = order,
-                                                    ),
-                                                )
-                                                newSectionName = ""
-                                            }
-                                        },
-                                    ),
-                                    modifier = Modifier.weight(1f),
-                                )
-                                IconButton(
-                                    onClick = {
-                                        val clean = newSectionName.trim()
-                                        if (clean.isNotEmpty()) {
-                                            val order = (state.sections.filter { it.projectId == activeProject.id && it.deletedAt == null }
-                                                .maxOfOrNull { it.sortOrder } ?: -1) + 1
-                                            store.save(
-                                                Section(
-                                                    projectId = activeProject.id,
-                                                    name = clean,
-                                                    sortOrder = order,
-                                                ),
-                                            )
-                                            newSectionName = ""
-                                        }
-                                    },
-                                    enabled = newSectionName.trim().isNotEmpty(),
-                                ) {
-                                    Icon(Icons.Default.Add, contentDescription = "Criar seção")
-                                }
-                            }
-                        }
+                        NewSectionRow(project = activeProject, state = state, store = store)
                     }
                 }
             }
@@ -1047,6 +995,91 @@ private fun InlineSectionQuickAdd(
             }
             IconButton(onClick = onDone) {
                 Icon(Icons.Default.Close, contentDescription = "Cancelar")
+            }
+        }
+    }
+}
+
+/** A quiet "+ Nova seção" action that becomes a name field when tapped. */
+@Composable
+private fun NewSectionRow(project: Project, state: Workspace, store: Store) {
+    var editing by rememberSaveable(project.id) { mutableStateOf(false) }
+    var name by rememberSaveable(project.id) { mutableStateOf("") }
+    val colors = MaterialTheme.colorScheme
+
+    fun close() {
+        editing = false
+        name = ""
+    }
+
+    fun submit() {
+        val clean = name.trim()
+        if (clean.isEmpty()) return
+        val order = (state.sections.filter { it.projectId == project.id && it.deletedAt == null }
+            .maxOfOrNull { it.sortOrder } ?: -1) + 1
+        store.save(Section(projectId = project.id, name = clean, sortOrder = order))
+        close()
+    }
+
+    if (!editing) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            TextButton(
+                onClick = { editing = true },
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Nova seção", style = MaterialTheme.typography.labelLarge)
+            }
+            HorizontalDivider(modifier = Modifier.weight(1f), color = colors.outline.copy(alpha = 0.25f))
+        }
+        return
+    }
+
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    BackHandler { close() }
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = colors.surfaceVariant,
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.5f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 14.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.onSurface),
+                cursorBrush = SolidColor(colors.primary),
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.Sentences,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = { submit() }),
+                modifier = Modifier.weight(1f).padding(vertical = 14.dp).focusRequester(focus)
+                    .semantics { contentDescription = "Nome da seção" },
+                decorationBox = { field ->
+                    Box {
+                        if (name.isEmpty()) {
+                            Text("Nome da seção", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+                        }
+                        field()
+                    }
+                },
+            )
+            IconButton(onClick = { close() }) {
+                Icon(Icons.Default.Close, contentDescription = "Cancelar", modifier = Modifier.size(18.dp))
+            }
+            TextButton(onClick = { submit() }, enabled = name.isNotBlank()) {
+                Text("Criar")
             }
         }
     }

@@ -79,9 +79,10 @@ fun LoginScreen(account: AccountModel) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var sent by remember { mutableStateOf(false) }
+    var invalidEmail by remember { mutableStateOf<String?>(null) }
     fun switch(next: Mode) {
         mode = next
-        code = ""; password = ""; reveal = false; error = null; sent = false
+        code = ""; password = ""; reveal = false; error = null; invalidEmail = null; sent = false
     }
     BackHandler(mode != Mode.Login && !busy) { switch(Mode.Login) }
     LaunchedEffect(api) {
@@ -94,6 +95,10 @@ fun LoginScreen(account: AccountModel) {
     }
 
     fun submit(usePasskey: Boolean = false) {
+        if (!usePasskey && mode != Mode.Reset) {
+            invalidEmail = emailError(email)
+            if (invalidEmail != null) return
+        }
         busy = true
         error = null
         account.warning.value = null
@@ -116,7 +121,7 @@ fun LoginScreen(account: AccountModel) {
                     Mode.Register, Mode.Reset -> {
                         val reset = mode == Mode.Reset
                         val raw = code.trim()
-                        val token = if (raw.startsWith(BuildConfig.SERVER_URL + "/?")) {
+                        val token = if (isAuthLink(raw, BuildConfig.SERVER_URL)) {
                             raw.toUri().getQueryParameter(if (reset) "reset" else "invite")
                         } else raw
                         if (reset || !bootstrap) body.put(if (reset) "token" else "invite_token", token)
@@ -135,11 +140,7 @@ fun LoginScreen(account: AccountModel) {
             } catch (e: Exception) {
                 error = when (e) {
                     is GetCredentialException -> "Nenhuma chave de acesso foi selecionada."
-                    is ApiException -> when (e.status) {
-                        401 -> "Não foi possível entrar. Confira suas credenciais."
-                        429 -> "Muitas tentativas. Aguarde um pouco e tente novamente."
-                        else -> e.message
-                    }
+                    is ApiException -> authErrorMessage(e.status, e.message)
                     else -> "Não foi possível acessar o Feitin. Confira sua conexão e tente novamente."
                 }
             } finally { busy = false }
@@ -168,9 +169,10 @@ fun LoginScreen(account: AccountModel) {
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("Nome") }, singleLine = true, shape = shape)
         }
         if (mode != Mode.Reset) {
-            OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth().semantics {
+            OutlinedTextField(email, { email = it; invalidEmail = null }, Modifier.fillMaxWidth().semantics {
                 contentType = ContentType.Username + ContentType.EmailAddress
             }, label = { Text("E-mail") }, singleLine = true, shape = shape,
+                isError = invalidEmail != null, supportingText = invalidEmail?.let { { Text(it) } },
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
         }
         if (mode == Mode.Reset || (mode == Mode.Register && !bootstrap)) {

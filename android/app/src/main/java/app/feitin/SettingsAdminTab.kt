@@ -107,7 +107,7 @@ internal fun SettingsAdminTab(
         }
     }
 
-    fun requestInvite(inviteScope: String) {
+    fun requestInvite() {
         if (inviteBusy) return
         scope.launch {
             inviteBusy = true
@@ -116,7 +116,7 @@ internal fun SettingsAdminTab(
                 val res = store.api.request(
                     path = "/api/v1/auth/invites",
                     method = "POST",
-                    body = JSONObject().put("scope", inviteScope),
+                    body = JSONObject().put("scope", "isolated"),
                 )
                 activeInvite = parseInviteResponse(res, BuildConfig.SERVER_URL)
             } catch (e: Exception) {
@@ -149,7 +149,7 @@ internal fun SettingsAdminTab(
                 subtitle = "Gere links de cadastro com expiração automática para novos membros.",
             ) {
                 OutlinedButton(
-                    onClick = { requestInvite("household") },
+                    onClick = { requestInvite() },
                     enabled = !inviteBusy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
@@ -159,21 +159,7 @@ internal fun SettingsAdminTab(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Convidar colaborador (listas compartilhadas)")
-                }
-
-                OutlinedButton(
-                    onClick = { requestInvite("isolated") },
-                    enabled = !inviteBusy,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PersonAdd,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Convidar novo usuário (conta independente)")
+                    Text("Gerar link de convite (nova conta)")
                 }
             }
         }
@@ -451,9 +437,8 @@ internal fun SettingsAdminTab(
     }
 
     activeInvite?.let { invite ->
-        val scopeLabel = if (invite.scope == "isolated") "Conta independente" else "Colaborador"
         LinkResultSheet(
-            title = "Convite gerado ($scopeLabel)",
+            title = "Convite gerado (Conta independente)",
             description = "Envie este link para criar a conta. Válido até ${formatIsoDate(invite.expiresAt)}.",
             url = invite.url,
             shareTitle = "Convite Feitin",
