@@ -16,7 +16,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | Sync | Offline startup, persistent outbox, idempotent replay, delta pull, revocations, cursor rollback and foreground SSE | App updates via APK, not the service worker. |
 | Notifications | Local timed reminders, extra reminders, daily digest, system permission and reminder channel recovery, tap to open | App permissions are separate from the browser. Exact timing depends on Android permissions. Extra reminders from another device are fetched when the task opens. |
 | Data | JSON export/restore, Todoist CSV and ZIP import, manual resync, clear account data | Android document picker. |
-| Admin | Both invite types, user management and password reset links, snapshots, SQLite download and version check | Automatic backups and MCP run on the server. |
+| Admin | Account invite link, user management and password reset links, snapshots, SQLite download and version check | Automatic backups and MCP run on the server. |
 | Appearance | Lavanda, Ametista, system theme, completion sound, four settings tabs for admins | Android system type and controls. |
 
 ## Webapp and iOS
@@ -25,7 +25,8 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 
 | Category | Feature | Webapp (PWA) | iOS Native App | Notes |
 |---|---|---|---|---|
-| **Auth & Security** | Email + password login & invite-only signup | ✅ | ✅ | Native clients use `Origin` and bearer sessions, not PATs |
+| **Auth & Security** | Email + password login & invite-only signup | ✅ | ✅ | Native clients use `Origin` and bearer sessions, not PATs. iOS: **Tenho convite** accepts a link or a code; the first admin account is created on Web or Android |
+| | Password reset with an admin link | ✅ | ✅ | iOS: **Redefinir senha** on the login screen, link or code |
 | | 1Password / iOS AutoFill recognition | ✅ | ✅ | iOS `.textContentType(.username/.password/.URL)` + backend `/.well-known/apple-app-site-association` |
 | | Portable Passkeys (WebAuthn — 1Password, iCloud, Bitwarden, YubiKey) | ✅ | ✅ | iOS uses `ASAuthorizationController` (`PasskeyAuthManager.swift`) |
 | | Request invite from login screen | ❌ | ✅ | Added on `feat/ios-native-app` for App Store review readiness |
@@ -37,6 +38,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | | Upcoming (`Em breve`, grouped by date) | ✅ | ✅ | |
 | | Lists (`Listas`: Personal & Shared) | ✅ | ✅ | Create, edit (rename/color/visibility), and delete lists |
 | | Collapsible Sections inside Lists (`+ Nova seção`) | ✅ | ✅ | |
+| | Move tasks between lists and sections; add a task inside a section | ✅ | ✅ | |
 | **Tasks & Quick Add** | Natural-language Quick Add (PT-BR + EN + shorthands `hj`, `amn`, `fds`, `+Nd`, `td`, `du`) | ✅ | ✅ | Live parsed chips in both clients |
 | | `#Project` / `#Project/Section` autocomplete (with emoji support) | ✅ | ✅ | |
 | | Priorities (`P1`–`P4`) with color-coded checkboxes & badges | ✅ | ✅ | |
@@ -55,16 +57,16 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | | Instant offline startup (Stale-While-Revalidate) + 1-tap update banner | ✅ | — | Native binary updates via App Store / TestFlight |
 | **Notifications** | Automatic reminders for timed tasks (`is_auto` replace/clear on reschedule) | ✅ | ✅ | Web: VAPID Web Push; iOS: local `UNUserNotificationCenter` (works offline & in Low Power Mode) |
 | | Foreground in-app notification delivery | ✅ | ✅ | Web: SW `postMessage` toast; iOS: `willPresent` native banner |
-| | Manual extra reminders per task | ✅ | ✅ | |
+| | Manual extra reminders per task | ✅ | ✅ | iOS alerts locally. Reminders added on another device are fetched when the task opens |
 | | Opt-in Daily Digest (`"X tarefas para hoje"`) with time picker | ✅ | ✅ | |
 | | First-session notification opt-in prompt | ✅ | ✅ | Web shows recovery instructions on denial or timeout. The `/android` installation page does not request Web Push. |
-| **Data & Backup** | Portable account JSON export & restore | ✅ | ✅ | |
+| **Data & Backup** | Portable account JSON export & restore | ✅ | ✅ | Restore skips lists, sections and tasks that already exist and never changes them |
 | | Todoist backup importer (`.csv` / `.zip`) | ✅ | ⚠️ | Web: `.zip` + `.csv`; iOS: multi-file `.csv` |
 | | Force resync (clear local cache) & Clear Account Data | ✅ | ✅ | |
 | **Sharing & MCP** | Granular per-list sharing (`project_members`, email invites, in-app accept/decline) | ✅ | ✅ | Shipped in `v0.10.0` (`0014_project_shares.sql`) |
 | | Remote Streamable HTTP MCP (`POST /api/v1/mcp`) + local `feitin-cli` / stdio MCP | ✅ | — | Full 19-tool API parity (projects, sections, tasks + recurrence, reminders) with reflection schema guards and dynamic `protocolVersion` negotiation (`2025-06-18`) |
 | | Local macOS Raycast extension (`raycast/`) | — | — | macOS companion (`Quick Add Task` inline, `Create Task` form, `Today's Tasks` list via PAT `ftn_...`) |
-| **Admin** | Admin invites (Collaborator & Independent User + iOS `ShareLink`) | ✅ | ✅ | |
+| **Admin** | Admin invite link for a new independent account (+ iOS `ShareLink`) | ✅ | ✅ | Sharing is per list |
 | | Admin Users panel (list, delete, 24h single-use password reset links) | ✅ | ✅ | |
 | | Automatic daily SQLite backups (`VACUUM INTO`) + manual snapshot / `.db` download | ✅ | ✅ | |
 | | Admin server version check (`GET /api/v1/admin/version`) | ✅ | ✅ | |

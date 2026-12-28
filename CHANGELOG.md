@@ -4,6 +4,33 @@ All notable changes to Feitin will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.0] - 2026-12-28
+
+### Added
+
+- **iOS:** move a task to another list or section from its details, and add a task directly inside a section.
+- **iOS:** create an account with an invite and reset a password from the login screen, using the link or the code.
+
+### Changed
+
+- **iOS and Android:** Admin offers a single invite link for a new account. Share individual lists to collaborate.
+- **Android:** **Nova seção** is now a discreet action that opens the name field when tapped.
+- **Web, iOS and Android:** restoring a JSON backup skips lists, sections and tasks that already exist instead of duplicating them, and reports how many were skipped. An item edited after the backup keeps its current version.
+
+### Fixed
+
+- **iOS:** changes made on other devices now appear without a manual sync.
+- **iOS:** changes made offline are no longer lost when the app is closed before syncing.
+- **iOS:** extra task reminders now alert on the device, including with the app in the background.
+- **iOS:** Admin shows users, the latest snapshot and the server version, or an error with a retry.
+- **iOS:** tasks added in Today are scheduled for today unless you type another date.
+- **iOS:** editing a task keeps its weekdays, day of month and completion-relative recurrence.
+- **iOS:** the login is fully in Portuguese, empty lists show the right message, and form placeholders are easier to read.
+- **iOS:** restoring a JSON backup and clearing account data now work. Clearing asks you to type `LIMPAR` and keeps you signed in.
+- **iOS:** **Ressincronizar cache local** now rebuilds the local copy from the server.
+- **iOS and Android:** login, signup and invite errors are specific and in Portuguese, with invalid emails flagged beside the field.
+- **Android:** invite links from shared lists are accepted when pasted into **Tenho convite**.
+
 ## [0.12.3] - 2026-12-28
 
 ### Added
