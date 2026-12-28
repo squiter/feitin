@@ -673,94 +673,69 @@ func (s *Server) handleAccountImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	inbox, err := controllers.EnsureInboxProject(r.Context(), actor, s.opts.TaskDeps)
+	result, err := controllers.ImportAccountBackup(r.Context(), actor, accountBackupWireToModel(payload), s.opts.SyncDeps)
 	if err != nil {
 		writeError(w, err, s.opts.Logger)
 		return
 	}
+	writeJSON(w, http.StatusOK, map[string]int{
+		"imported_projects": result.ImportedProjects,
+		"imported_sections": result.ImportedSections,
+		"imported_tasks":    result.ImportedTasks,
+		"skipped_projects":  result.SkippedProjects,
+		"skipped_sections":  result.SkippedSections,
+		"skipped_tasks":     result.SkippedTasks,
+	})
+}
 
-	projectIDMap := make(map[string]string, len(payload.Projects))
-	importedProjects := 0
-	for _, p := range payload.Projects {
-		if p.IsInbox {
-			projectIDMap[p.ID] = inbox.ID
-			continue
-		}
-		vis := models.ProjectVisibility(p.Visibility)
-		if !logic.CanAccessSharedProjects(actor) {
-			vis = models.ProjectVisibilityPersonal
-		}
-		created, err := controllers.CreateProject(r.Context(), actor, models.CreateProjectInput{
+func accountBackupWireToModel(w accountBackupPayload) models.AccountBackup {
+	backup := models.AccountBackup{
+		Projects: make([]models.Project, 0, len(w.Projects)),
+		Sections: make([]models.Section, 0, len(w.Sections)),
+		Tasks:    make([]models.Task, 0, len(w.Tasks)),
+	}
+	for _, p := range w.Projects {
+		backup.Projects = append(backup.Projects, models.Project{
+			ID:         p.ID,
 			Name:       p.Name,
-			Visibility: vis,
+			Visibility: models.ProjectVisibility(p.Visibility),
+			IsInbox:    p.IsInbox,
 			Color:      p.Color,
 			SortOrder:  p.SortOrder,
-		}, s.opts.TaskDeps)
-		if err != nil {
-			continue
-		}
-		projectIDMap[p.ID] = created.ID
-		importedProjects++
+		})
 	}
-
-	sectionIDMap := make(map[string]string, len(payload.Sections))
-	importedSections := 0
-	for _, sec := range payload.Sections {
-		newProjID, ok := projectIDMap[sec.ProjectID]
-		if !ok {
-			continue
-		}
-		created, err := controllers.CreateSection(r.Context(), actor, models.CreateSectionInput{
-			ProjectID: newProjID,
+	for _, sec := range w.Sections {
+		backup.Sections = append(backup.Sections, models.Section{
+			ID:        sec.ID,
+			ProjectID: sec.ProjectID,
 			Name:      sec.Name,
 			SortOrder: sec.SortOrder,
-		}, s.opts.TaskDeps)
-		if err != nil {
-			continue
-		}
-		sectionIDMap[sec.ID] = created.ID
-		importedSections++
+		})
 	}
-
-	importedTasks := 0
-	for _, t := range payload.Tasks {
-		newProjID, ok := projectIDMap[t.ProjectID]
-		if !ok {
-			newProjID = inbox.ID
-		}
-		var newSecID *string
-		if t.SectionID != nil {
-			if mapped, ok := sectionIDMap[*t.SectionID]; ok {
-				newSecID = &mapped
-			}
-		}
-		created, err := controllers.CreateTask(r.Context(), actor, models.CreateTaskInput{
-			MaybeProjectID:  &newProjID,
-			MaybeSectionID:  newSecID,
-			Title:           t.Title,
-			Description:     t.Description,
-			Priority:        t.Priority,
-			Labels:          t.Labels,
-			MaybeDueDate:    t.DueDate,
-			MaybeDueTime:    t.DueTime,
-			MaybeDeadline:   t.DeadlineDate,
-			MaybeRecurrence: recurrenceWireToModel(t.Recurrence),
-			SortOrder:       t.SortOrder,
-		}, s.opts.TaskDeps)
-		if err != nil {
-			continue
-		}
+	for _, t := range w.Tasks {
+		var maybeCompletedAt *time.Time
 		if t.CompletedAt != nil {
-			_, _ = controllers.CompleteTask(r.Context(), actor, created.ID, s.opts.TaskDeps)
+			// Restoring only needs to know that the task was completed.
+			completedAt, _ := time.Parse(time.RFC3339, *t.CompletedAt)
+			maybeCompletedAt = &completedAt
 		}
-		importedTasks++
+		backup.Tasks = append(backup.Tasks, models.Task{
+			ID:               t.ID,
+			ProjectID:        t.ProjectID,
+			MaybeSectionID:   t.SectionID,
+			Title:            t.Title,
+			Description:      t.Description,
+			Priority:         t.Priority,
+			Labels:           t.Labels,
+			MaybeDueDate:     t.DueDate,
+			MaybeDueTime:     t.DueTime,
+			MaybeDeadline:    t.DeadlineDate,
+			MaybeRecurrence:  recurrenceWireToModel(t.Recurrence),
+			MaybeCompletedAt: maybeCompletedAt,
+			SortOrder:        t.SortOrder,
+		})
 	}
-
-	writeJSON(w, http.StatusOK, map[string]int{
-		"imported_projects": importedProjects,
-		"imported_sections": importedSections,
-		"imported_tasks":    importedTasks,
-	})
+	return backup
 }
 
 func (s *Server) handleAdminVersion(w http.ResponseWriter, r *http.Request) {

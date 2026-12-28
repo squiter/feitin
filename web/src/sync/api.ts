@@ -108,11 +108,17 @@ export const api = {
     imported_projects: number;
     imported_sections: number;
     imported_tasks: number;
+    skipped_projects: number;
+    skipped_sections: number;
+    skipped_tasks: number;
   }> {
     return requestJSON<{
       imported_projects: number;
       imported_sections: number;
       imported_tasks: number;
+      skipped_projects: number;
+      skipped_sections: number;
+      skipped_tasks: number;
     }>('/api/v1/account/import', {
       method: 'POST',
       body: JSON.stringify(payload),

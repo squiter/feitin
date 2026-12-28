@@ -1135,6 +1135,68 @@ func TestAccountExportImportAndAdminSQLiteBackups(t *testing.T) {
 	}
 }
 
+func TestAccountImportSkipsExistingItems(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	user, _ := setupTwoUsers(t, app)
+
+	post := func(path string, body any) map[string]any {
+		t.Helper()
+		res := app.doJSON(t, user, http.MethodPost, path, body, app.publicURL)
+		if res.StatusCode >= 300 {
+			t.Fatalf("POST %s status = %d", path, res.StatusCode)
+		}
+		return decodeBody[map[string]any](t, res)
+	}
+	export := func() map[string]any {
+		t.Helper()
+		return decodeBody[map[string]any](t, app.doJSON(t, user, http.MethodGet, "/api/v1/account/export", nil, ""))
+	}
+	wantCounts := func(got map[string]any, want map[string]float64) {
+		t.Helper()
+		for key, value := range want {
+			if got[key] != value {
+				t.Fatalf("%s = %v, want %v (summary %v)", key, got[key], value, got)
+			}
+		}
+	}
+
+	projectID := post("/api/v1/projects", map[string]any{"name": "Casa", "visibility": "personal"})["project"].(map[string]any)["id"].(string)
+	sectionID := post("/api/v1/projects/"+projectID+"/sections", map[string]any{"name": "Feira"})["section"].(map[string]any)["id"].(string)
+	newTask := func(title string, extra map[string]any) string {
+		body := map[string]any{"project_id": projectID, "title": title}
+		for key, value := range extra {
+			body[key] = value
+		}
+		return post("/api/v1/tasks", body)["task"].(map[string]any)["id"].(string)
+	}
+	// Two identical tasks are legitimate and must both survive.
+	newTask("Leite", map[string]any{"section_id": sectionID, "labels": []string{"mercado"}})
+	newTask("Leite", map[string]any{"section_id": sectionID, "labels": []string{"mercado"}})
+	newTask("Lixo", map[string]any{"due_date": "2027-01-04", "recurrence": map[string]any{"mode": "fixed", "unit": "week", "interval": 1, "weekdays": []int{1}}})
+	deletedID := newTask("Conta de luz", nil)
+	backup := export()
+
+	wantCounts(post("/api/v1/account/import", backup), map[string]float64{
+		"imported_projects": 0, "imported_sections": 0, "imported_tasks": 0,
+		"skipped_projects": 1, "skipped_sections": 1, "skipped_tasks": 4,
+	})
+
+	// Only what is missing comes back.
+	if res := app.doJSON(t, user, http.MethodDelete, "/api/v1/tasks/"+deletedID, nil, app.publicURL); res.StatusCode >= 300 {
+		t.Fatalf("delete task status = %d", res.StatusCode)
+	}
+	wantCounts(post("/api/v1/account/import", backup), map[string]float64{"imported_projects": 0, "imported_tasks": 1, "skipped_tasks": 3})
+
+	// Restored items have new IDs, and a second restore still recognizes them.
+	post("/api/v1/account/clear-data", nil)
+	wantCounts(post("/api/v1/account/import", backup), map[string]float64{"imported_projects": 1, "imported_sections": 1, "imported_tasks": 4})
+	wantCounts(post("/api/v1/account/import", backup), map[string]float64{"imported_projects": 0, "imported_sections": 0, "imported_tasks": 0, "skipped_tasks": 4})
+	if tasks := export()["tasks"].([]any); len(tasks) != 4 {
+		t.Fatalf("tasks after repeated restores = %d, want 4", len(tasks))
+	}
+}
+
 func TestPasskeyBeginRegistrationAndDiscoverableLoginOptions(t *testing.T) {
 	t.Parallel()
 	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})

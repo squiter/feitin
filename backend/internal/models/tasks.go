@@ -219,6 +219,23 @@ type ListTasksFilter struct {
 	IncludeCompleted bool
 }
 
+// AccountBackup is the portable content of an account export.
+type AccountBackup struct {
+	Projects []Project
+	Sections []Section
+	Tasks    []Task
+}
+
+// ImportAccountResult counts what a restore created and what it skipped because it already existed.
+type ImportAccountResult struct {
+	ImportedProjects int
+	ImportedSections int
+	ImportedTasks    int
+	SkippedProjects  int
+	SkippedSections  int
+	SkippedTasks     int
+}
+
 // ClearAccountResult reports how many user-owned items were soft-deleted during account data reset.
 type ClearAccountResult struct {
 	DeletedProjects int

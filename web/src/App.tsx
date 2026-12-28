@@ -1800,7 +1800,11 @@ export function App() {
       const res = await api.importAccountBackup(parsed);
       await runSync();
       setSettingsOpen(false);
-      showToast(`Restaurado: ${res.imported_projects} lista(s), ${res.imported_tasks} tarefa(s)`);
+      const skipped =
+        res.skipped_projects + res.skipped_tasks > 0
+          ? ` Já existiam: ${res.skipped_projects} lista(s), ${res.skipped_tasks} tarefa(s).`
+          : '';
+      showToast(`Restaurado: ${res.imported_projects} lista(s), ${res.imported_tasks} tarefa(s).${skipped}`);
     } catch (err) {
       showToast(err instanceof ApiError ? err.message : 'Falha ao restaurar backup JSON.');
     } finally {
