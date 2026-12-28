@@ -59,9 +59,6 @@ public enum QuickAddParser {
         let recurrenceResult = extractRecurrence(from: working, referenceDate: referenceDate, calendar: calendar)
         working = recurrenceResult.remaining
         recurrence = recurrenceResult.rule
-        if dueDate == nil, let inferredDate = recurrenceResult.inferredDate {
-            dueDate = inferredDate
-        }
 
         // 2. Multi-word dates ("depois de amanhã", "fim do mês")
         let multiDateResult = extractMultiWordDate(from: working, referenceDate: referenceDate, calendar: calendar)
@@ -121,6 +118,13 @@ public enum QuickAddParser {
             }
 
             keptTokens.append(token)
+        }
+
+        // A recurrence or a time only implies today when the text names no date.
+        // The server rejects a due time without a due date.
+        dueDate = dueDate ?? recurrenceResult.inferredDate
+        if dueDate == nil, dueTime != nil {
+            dueDate = formatDate(referenceDate, calendar: calendar)
         }
 
         let cleanTitle = keptTokens.joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)

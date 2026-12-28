@@ -26,29 +26,59 @@ public struct PlannedNotification: Sendable, Equatable, Identifiable {
 }
 
 public enum NotificationPlanner {
+    /// Cap on task plus extra reminder alerts; with the digest it stays below iOS's 64 pending requests.
     public static let maxScheduledTasks = 60
+
+    /// Reminders closer than this to the task's own due time are the same alert (server auto-reminder).
+    private static let dedupeWindow: TimeInterval = 60
+
+    /// Gregorian in the device time zone: due dates are ISO dates whatever calendar the device displays.
+    public static var deviceCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }
 
     public static func plan(
         tasks: [FeitinTask],
+        reminders: [TaskReminderInfo] = [],
         now: Date = Date(),
         dailyDigestTime: (hour: Int, minute: Int)? = nil,
-        calendar: Calendar = .current
+        calendar: Calendar = deviceCalendar
     ) -> [PlannedNotification] {
         var taskNotifications: [PlannedNotification] = []
+        var activeTasks: [String: FeitinTask] = [:]
+        var dueDates: [String: Date] = [:]
 
         for task in tasks where !task.isDeleted && !task.isCompleted {
-            guard let dueDate = task.dueDate, let dueTime = task.dueTime else { continue }
-            guard let fireDate = parseFireDate(date: dueDate, time: dueTime, calendar: calendar) else { continue }
-            guard fireDate > now else { continue }
+            activeTasks[task.id] = task
+            guard let fireDate = dueFireDate(of: task, calendar: calendar), fireDate > now else { continue }
+            dueDates[task.id] = fireDate
 
             taskNotifications.append(
                 PlannedNotification(
                     id: "task-\(task.id)",
                     taskID: task.id,
-                    title: task.title,
-                    body: "Due at \(dueTime)",
-                    fireDate: fireDate,
-                    isDailyDigest: false
+                    title: task.title.isEmpty ? "Tarefa sem título" : task.title,
+                    body: "Horário: \(clockTime(fireDate, calendar: calendar))",
+                    fireDate: fireDate
+                )
+            )
+        }
+
+        for reminder in reminders where reminder.sentAt == nil {
+            guard let task = activeTasks[reminder.taskID],
+                  let fireDate = parseRFC3339(reminder.remindAt),
+                  fireDate > now else { continue }
+            if let due = dueDates[task.id], abs(due.timeIntervalSince(fireDate)) < dedupeWindow { continue }
+
+            taskNotifications.append(
+                PlannedNotification(
+                    id: "manual-\(reminder.id)",
+                    taskID: task.id,
+                    title: task.title.isEmpty ? "Lembrete" : task.title,
+                    body: "Lembrete · \(clockTime(fireDate, calendar: calendar))",
+                    fireDate: fireDate
                 )
             )
         }
@@ -71,23 +101,106 @@ public enum NotificationPlanner {
                 if fireDate <= now, let nextDay = calendar.date(byAdding: .day, value: 1, to: fireDate) {
                     fireDate = nextDay
                 }
-                result.append(
-                    PlannedNotification(
-                        id: "daily-digest",
-                        taskID: nil,
-                        title: "Feitin Daily Digest",
-                        body: "Review your tasks for today",
-                        fireDate: fireDate,
-                        isDailyDigest: true
+                if let body = digestBody(tasks: activeTasks.values, on: fireDate, calendar: calendar) {
+                    result.append(
+                        PlannedNotification(
+                            id: "daily-digest",
+                            taskID: nil,
+                            title: "Resumo do dia · Feitin",
+                            body: body,
+                            fireDate: fireDate,
+                            isDailyDigest: true
+                        )
                     )
-                )
+                }
             }
         }
 
         return result
     }
 
-    private static func parseFireDate(date: String, time: String, calendar: Calendar) -> Date? {
+    /// Parses server timestamps, with or without fractional seconds.
+    public static func parseRFC3339(_ raw: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        if let date = formatter.date(from: raw) { return date }
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter.date(from: raw)
+    }
+
+    /// The reminders of `task` worth keeping on the device after a server refresh.
+    ///
+    /// The server list includes its automatic reminder at the task's due time, which the task itself
+    /// already schedules; storing it would leave a stale alert behind after a reschedule. A reminder
+    /// already in `cached` was not one of those, so it stays.
+    public static func remindersToStore(
+        fetched: [TaskReminderInfo],
+        cached: [TaskReminderInfo],
+        task: FeitinTask?,
+        now: Date = Date(),
+        calendar: Calendar = deviceCalendar
+    ) -> [TaskReminderInfo] {
+        let due = task.flatMap { dueFireDate(of: $0, calendar: calendar) }
+        let cachedIDs = Set(cached.map(\.id))
+        return fetched.filter { reminder in
+            guard reminder.sentAt == nil,
+                  let date = parseRFC3339(reminder.remindAt),
+                  date > now else { return false }
+            guard let due, !cachedIDs.contains(reminder.id) else { return true }
+            return abs(due.timeIntervalSince(date)) >= dedupeWindow
+        }
+    }
+
+    /// Drops tasks whose completion or deletion is still waiting in the outbox (e.g. done offline).
+    public static func applyingPendingRemovals(
+        to tasks: [FeitinTask],
+        outbox: [SyncMutation]
+    ) -> [FeitinTask] {
+        var completed: Set<String> = []
+        var deleted: Set<String> = []
+        for mutation in outbox {
+            switch mutation.type {
+            case "task.complete": completed.insert(mutation.entityID)
+            case "task.reopen": completed.remove(mutation.entityID)
+            case "task.delete": deleted.insert(mutation.entityID)
+            case "task.upsert": deleted.remove(mutation.entityID)
+            default: break
+            }
+        }
+        if completed.isEmpty && deleted.isEmpty { return tasks }
+        return tasks.filter { !completed.contains($0.id) && !deleted.contains($0.id) }
+    }
+
+    private static func clockTime(_ date: Date, calendar: Calendar) -> String {
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        return String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
+    }
+
+    /// Nil when nothing is due on or before the digest day: there is then no digest to show.
+    private static func digestBody(
+        tasks: some Sequence<FeitinTask>,
+        on date: Date,
+        calendar: Calendar
+    ) -> String? {
+        let comps = calendar.dateComponents([.year, .month, .day], from: date)
+        let day = String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
+        var total = 0
+        var overdue = 0
+        for task in tasks {
+            guard let due = task.dueDate, due.count == 10, due <= day else { continue }
+            total += 1
+            if due < day { overdue += 1 }
+        }
+        switch (total, overdue) {
+        case (0, _): return nil
+        case (1, 1): return "Você tem 1 tarefa atrasada para resolver hoje."
+        case (1, _): return "Você tem 1 tarefa para hoje."
+        case (_, 0): return "Você tem \(total) tarefas para hoje."
+        default: return "Você tem \(total) tarefas para hoje (\(overdue) atrasadas)."
+        }
+    }
+
+    private static func dueFireDate(of task: FeitinTask, calendar: Calendar) -> Date? {
+        guard let date = task.dueDate, let time = task.dueTime else { return nil }
         let dateParts = date.split(separator: "-")
         let timeParts = time.split(separator: ":")
         guard dateParts.count == 3, timeParts.count == 2,

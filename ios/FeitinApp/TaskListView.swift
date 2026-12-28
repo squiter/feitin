@@ -21,6 +21,20 @@ struct TaskListView: View {
             if case let .project(p) = self { return p.id }
             return nil
         }
+
+        var defaultDueDate: String? {
+            if case .today = self { return ViewsFilter.todayISO() }
+            return nil
+        }
+
+        var emptyMessage: String {
+            switch self {
+            case .inbox: return "Caixa de Entrada limpa."
+            case .today: return "Tudo feitin por hoje!"
+            case .upcoming: return "Nenhuma tarefa agendada nos próximos dias."
+            case .project: return "Lista vazia. Adicione a primeira tarefa acima."
+            }
+        }
     }
 
     let filter: Filter
@@ -33,6 +47,9 @@ struct TaskListView: View {
     @State private var isShowingSearch: Bool = false
     @State private var collapsedSectionIDs: Set<String> = []
     @State private var newSectionName: String = ""
+    @State private var inlineSectionID: String?
+    @State private var inlineTaskText: String = ""
+    @FocusState private var isInlineTaskFocused: Bool
 
     private var filteredTasks: [FeitinTask] {
         let todayString = Self.todayDateString()
@@ -129,23 +146,23 @@ struct TaskListView: View {
                     .padding(.bottom, 8)
                 }
 
-                if filteredTasks.isEmpty && projectSections.isEmpty {
+                // A list always renders, so "+ Nova seção" stays reachable while it is empty.
+                if filteredTasks.isEmpty && filter.defaultProjectID == nil {
                     Spacer()
-                    VStack(spacing: 10) {
-                        Image(systemName: "checkmark.seal.fill")
-                            .font(.system(size: 40))
-                            .foregroundStyle(FeitinTheme.mintText(colorScheme))
-                        Text("Tudo feitin por hoje!")
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                    }
-                    .padding()
+                    emptyState
                     Spacer()
                 } else {
                     List {
                         if case let .project(p) = filter {
                             let sectionIDs = Set(projectSections.map(\.id))
                             let unsectioned = filteredTasks.filter { $0.sectionID == nil || !sectionIDs.contains($0.sectionID ?? "") }
+                            if filteredTasks.isEmpty && projectSections.isEmpty {
+                                emptyState
+                                    .frame(maxWidth: .infinity)
+                                    .listRowBackground(Color.clear)
+                                    .listRowSeparator(.hidden)
+                            }
+
                             ForEach(unsectioned, id: \.id) { task in
                                 taskRow(task)
                             }
@@ -162,6 +179,9 @@ struct TaskListView: View {
                                     if !isCollapsed {
                                         ForEach(sectionTasks, id: \.id) { task in
                                             taskRow(task)
+                                        }
+                                        if inlineSectionID == section.id {
+                                            inlineTaskRow(projectID: p.id, section: section)
                                         }
                                     }
                                 } header: {
@@ -190,6 +210,15 @@ struct TaskListView: View {
                                         .buttonStyle(.plain)
 
                                         Spacer()
+
+                                        Button("+ Tarefa") {
+                                            collapsedSectionIDs.remove(section.id)
+                                            inlineTaskText = ""
+                                            inlineSectionID = section.id
+                                        }
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(FeitinTheme.goldText(colorScheme))
+                                        .buttonStyle(.plain)
 
                                         Button(role: .destructive) {
                                             Task { await viewModel.deleteSection(section) }
@@ -307,6 +336,58 @@ struct TaskListView: View {
                 SearchSheet()
             }
         }
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "checkmark.seal.fill")
+                .font(.system(size: 40))
+                .foregroundStyle(FeitinTheme.mintText(colorScheme))
+            Text(filter.emptyMessage)
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.center)
+        }
+        .padding()
+    }
+
+    private func inlineTaskRow(projectID: String, section: FeitinSection) -> some View {
+        HStack(spacing: 8) {
+            TextField("Nova tarefa em \(section.name)", text: $inlineTaskText)
+                .textFieldStyle(.plain)
+                .focused($isInlineTaskFocused)
+                .onSubmit { submitInlineTask(projectID: projectID, sectionID: section.id) }
+            Button {
+                submitInlineTask(projectID: projectID, sectionID: section.id)
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .foregroundStyle(FeitinTheme.goldText(colorScheme))
+            }
+            .disabled(inlineTaskText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .accessibilityLabel("Adicionar tarefa")
+            Button {
+                inlineSectionID = nil
+            } label: {
+                Image(systemName: "xmark.circle")
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityLabel("Cancelar")
+        }
+        .buttonStyle(.borderless)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(FeitinTheme.cardSurface(colorScheme))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(FeitinTheme.border(colorScheme), lineWidth: 1)
+        )
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 5, leading: 16, bottom: 5, trailing: 16))
+        .onAppear { isInlineTaskFocused = true }
     }
 
     private var quickAddBar: some View {
@@ -447,7 +528,21 @@ struct TaskListView: View {
         let text = quickAddText
         quickAddText = ""
         Task {
-            await viewModel.addTaskFromQuickAdd(text, defaultProjectID: filter.defaultProjectID)
+            await viewModel.addTaskFromQuickAdd(
+                text,
+                defaultProjectID: filter.defaultProjectID,
+                defaultDueDate: filter.defaultDueDate
+            )
+        }
+    }
+
+    private func submitInlineTask(projectID: String, sectionID: String) {
+        let text = inlineTaskText
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        inlineTaskText = ""
+        inlineSectionID = nil
+        Task {
+            await viewModel.addTaskFromQuickAdd(text, defaultProjectID: projectID, defaultSectionID: sectionID)
         }
     }
 

@@ -1,4 +1,5 @@
 import AuthenticationServices
+import FeitinCore
 import SwiftUI
 
 enum FeitinAppConfig {
@@ -13,15 +14,22 @@ enum FeitinAppConfig {
     }
 }
 
+/// Placeholder text that stays readable on the dark auth surfaces.
+private func authPrompt(_ text: String) -> Text {
+    Text(text).foregroundStyle(FeitinTheme.softLavender)
+}
+
 struct LoginView: View {
     @Environment(AppViewModel.self) private var viewModel
-    @Environment(\.colorScheme) private var colorScheme
+    /// The signed-out screen is always dark, whatever theme the app is set to.
+    private let colorScheme: ColorScheme = .dark
 
     @State private var email: String = ""
     @State private var password: String = ""
     @State private var isSubmitting: Bool = false
+    @State private var emailError: String?
     @State private var errorMessage: String?
-    @State private var showingRequestInvite: Bool = false
+    @State private var activeForm: AuthForm?
 
     var body: some View {
         NavigationStack {
@@ -56,10 +64,10 @@ struct LoginView: View {
 
                     VStack(spacing: 14) {
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Email")
+                            Text("E-mail")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
-                            TextField("you@example.com", text: $email)
+                            TextField("E-mail", text: $email, prompt: authPrompt("voce@exemplo.com"))
                                 .textContentType(.username)
                                 .keyboardType(.emailAddress)
                                 .textInputAutocapitalization(.never)
@@ -67,24 +75,30 @@ struct LoginView: View {
                                 .padding(12)
                                 .background(Color(hex: "#232149"))
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
+                            if let emailError {
+                                Text(emailError)
+                                    .font(.footnote)
+                                    .foregroundStyle(FeitinTheme.coralText(colorScheme))
+                            }
                         }
 
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Password")
+                            Text("Senha")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
-                            SecureField("Password", text: $password)
+                            SecureField("Senha", text: $password, prompt: authPrompt("Senha"))
                                 .textContentType(.password)
                                 .padding(12)
                                 .background(Color(hex: "#232149"))
                                 .clipShape(RoundedRectangle(cornerRadius: 12))
                         }
                     }
+                    .onChange(of: email) { emailError = nil }
 
                     if let errorMessage {
                         Text(errorMessage)
                             .font(.footnote)
-                            .foregroundStyle(FeitinTheme.coral)
+                            .foregroundStyle(FeitinTheme.coralText(colorScheme))
                     }
 
                     Button {
@@ -95,7 +109,7 @@ struct LoginView: View {
                                 ProgressView()
                                     .tint(.black)
                             }
-                            Text(isSubmitting ? "Signing in..." : "Sign in")
+                            Text(isSubmitting ? "Entrando..." : "Entrar")
                                 .font(.headline)
                         }
                         .frame(maxWidth: .infinity)
@@ -114,44 +128,57 @@ struct LoginView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                             .background(FeitinTheme.elevated(colorScheme))
-                            .foregroundStyle(FeitinTheme.lavender)
+                            .foregroundStyle(FeitinTheme.lavenderText(colorScheme))
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
                     .disabled(isSubmitting)
 
-                    Button {
-                        showingRequestInvite = true
-                    } label: {
-                        Label("Não tem conta? Pedir convite", systemImage: "envelope.badge.person.crop")
-                            .font(.subheadline.weight(.medium))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(Color(hex: "#232149"))
-                            .foregroundStyle(FeitinTheme.cyan)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    VStack(spacing: 10) {
+                        formButton(.register, systemImage: "ticket")
+                        formButton(.request, systemImage: "envelope.badge.person.crop")
+                        formButton(.reset, systemImage: "key")
                     }
+                    .disabled(isSubmitting)
                 }
                 .padding(20)
             }
             .background(FeitinWaveBackdrop())
             .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $showingRequestInvite) {
-                RequestInviteSheet()
+            .sheet(item: $activeForm) { form in
+                AuthFormSheet(form: form)
             }
         }
         .environment(\.colorScheme, .dark)
         .preferredColorScheme(.dark)
     }
 
+    private func formButton(_ form: AuthForm, systemImage: String) -> some View {
+        Button {
+            activeForm = form
+        } label: {
+            Label(form.title, systemImage: systemImage)
+                .font(.subheadline.weight(.medium))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Color(hex: "#232149"))
+                .foregroundStyle(FeitinTheme.cyanText(colorScheme))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
     private func submitLogin() async {
-        isSubmitting = true
         errorMessage = nil
+        guard let address = EmailAddress.normalize(email) else {
+            emailError = AuthErrorMessage.invalidEmail
+            return
+        }
+        isSubmitting = true
         defer { isSubmitting = false }
 
         do {
-            try await viewModel.signIn(serverURL: FeitinAppConfig.serverURL, email: email, password: password)
+            try await viewModel.signIn(serverURL: FeitinAppConfig.serverURL, email: address, password: password)
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = AuthErrorMessage.text(for: error)
         }
     }
 
@@ -162,22 +189,66 @@ struct LoginView: View {
 
         do {
             try await viewModel.loginWithPasskey(serverURL: FeitinAppConfig.serverURL)
+        } catch PasskeyAuthError.cancelled {
+            errorMessage = "Nenhuma chave de acesso foi selecionada."
+        } catch is PasskeyAuthError, is ASAuthorizationError {
+            errorMessage = "Não foi possível usar a chave de acesso. Entre com e-mail e senha."
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = AuthErrorMessage.text(for: error)
         }
     }
 }
 
-private struct RequestInviteSheet: View {
+private enum AuthForm: String, Identifiable {
+    case register
+    case request
+    case reset
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .register: "Tenho convite"
+        case .request: "Pedir convite"
+        case .reset: "Redefinir senha"
+        }
+    }
+
+    var submitTitle: String {
+        switch self {
+        case .register: "Criar conta"
+        case .request: "Enviar pedido de convite"
+        case .reset: "Redefinir senha"
+        }
+    }
+}
+
+private struct AuthFormSheet: View {
+    let form: AuthForm
+
+    @Environment(AppViewModel.self) private var viewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var displayName: String = ""
     @State private var email: String = ""
+    @State private var code: String = ""
+    @State private var password: String = ""
+    @State private var revealPassword: Bool = false
     @State private var note: String = ""
     @State private var isSending: Bool = false
     @State private var sent: Bool = false
+    @State private var emailError: String?
     @State private var errorMessage: String?
+
+    private var isIncomplete: Bool {
+        let blank = { (text: String) in text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        switch form {
+        case .register: return blank(displayName) || blank(email) || blank(code) || password.isEmpty
+        case .request: return blank(displayName) || blank(email)
+        case .reset: return blank(code) || password.isEmpty
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -187,7 +258,7 @@ private struct RequestInviteSheet: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Label("Pedido enviado!", systemImage: "checkmark.circle.fill")
                                 .font(.headline)
-                                .foregroundStyle(Color.green)
+                                .foregroundStyle(FeitinTheme.mintText(colorScheme))
                             Text("O administrador deste servidor recebeu seu pedido de convite e poderá gerar um link de acesso para você.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
@@ -196,51 +267,75 @@ private struct RequestInviteSheet: View {
                     }
                 } else {
                     SwiftUI.Section("Seus dados") {
-                        TextField("Seu nome", text: $displayName)
-                            .textContentType(.name)
-                        TextField("voce@exemplo.com", text: $email)
-                            .textContentType(.emailAddress)
-                            .keyboardType(.emailAddress)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        TextField("Mensagem opcional (ex: como conheceu o Feitin)", text: $note, axis: .vertical)
+                        if form != .reset {
+                            TextField("Nome", text: $displayName, prompt: authPrompt("Seu nome"))
+                                .textContentType(.name)
+                            TextField("E-mail", text: $email, prompt: authPrompt("voce@exemplo.com"))
+                                .textContentType(form == .register ? .username : .emailAddress)
+                                .keyboardType(.emailAddress)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            if let emailError {
+                                Text(emailError)
+                                    .font(.footnote)
+                                    .foregroundStyle(FeitinTheme.coralText(colorScheme))
+                            }
+                        }
+                        if form == .request {
+                            TextField(
+                                "Mensagem",
+                                text: $note,
+                                prompt: authPrompt("Mensagem opcional (ex: como conheceu o Feitin)"),
+                                axis: .vertical
+                            )
                             .lineLimit(2...4)
+                        } else {
+                            let codeLabel = form == .reset ? "Link ou código de redefinição" : "Link ou código de convite"
+                            TextField(codeLabel, text: $code, prompt: authPrompt(codeLabel))
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                            passwordField(form == .reset ? "Nova senha" : "Senha")
+                        }
                     }
 
                     if let errorMessage {
                         SwiftUI.Section {
                             Text(errorMessage)
                                 .font(.footnote)
-                                .foregroundStyle(FeitinTheme.coral)
+                                .foregroundStyle(FeitinTheme.coralText(colorScheme))
                         }
                     }
 
                     SwiftUI.Section {
                         Button {
-                            Task { await submitRequest() }
+                            Task { await submit() }
                         } label: {
                             HStack {
                                 Spacer()
                                 if isSending {
                                     ProgressView()
                                 }
-                                Text(isSending ? "Enviando..." : "Enviar pedido de convite")
+                                Text(isSending ? "Enviando..." : form.submitTitle)
                                     .fontWeight(.semibold)
                                 Spacer()
                             }
                         }
-                        .disabled(isSending || displayName.trimmingCharacters(in: .whitespaces).isEmpty || email.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(isSending || isIncomplete)
                     }
 
-                    SwiftUI.Section {
-                        Text("O Feitin é open-source e self-hosted. Você também pode rodar seu próprio servidor em github.com/squiter/feitin.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                    if form == .request {
+                        SwiftUI.Section {
+                            Text("O Feitin é open-source e self-hosted. Você também pode rodar seu próprio servidor em github.com/squiter/feitin.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
             }
-            .navigationTitle("Pedir convite")
+            .onChange(of: email) { emailError = nil }
+            .navigationTitle(form.title)
             .navigationBarTitleDisplayMode(.inline)
+            .preferredColorScheme(.dark)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(sent ? "Concluir" : "Fechar") { dismiss() }
@@ -249,38 +344,70 @@ private struct RequestInviteSheet: View {
         }
     }
 
-    private func submitRequest() async {
-        isSending = true
-        errorMessage = nil
-        defer { isSending = false }
+    private func passwordField(_ label: String) -> some View {
+        HStack {
+            Group {
+                if revealPassword {
+                    TextField(label, text: $password, prompt: authPrompt(label))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                } else {
+                    SecureField(label, text: $password, prompt: authPrompt(label))
+                }
+            }
+            .textContentType(.newPassword)
 
-        let trimmed = FeitinAppConfig.serverURL
-        guard let url = URL(string: "\(trimmed)/api/v1/auth/invite-requests") else {
-            errorMessage = "URL do servidor inválida."
-            return
+            Button {
+                revealPassword.toggle()
+            } label: {
+                Image(systemName: revealPassword ? "eye.slash" : "eye")
+                    .foregroundStyle(FeitinTheme.lavenderText(colorScheme))
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(revealPassword ? "Ocultar senha" : "Mostrar senha")
         }
+    }
 
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(trimmed, forHTTPHeaderField: "Origin")
-
-        let body: [String: String] = [
-            "display_name": displayName.trimmingCharacters(in: .whitespacesAndNewlines),
-            "email": email.trimmingCharacters(in: .whitespacesAndNewlines),
-            "note": note.trimmingCharacters(in: .whitespacesAndNewlines),
-        ]
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-
-        do {
-            let (_, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
-                errorMessage = "Não foi possível enviar o pedido para este servidor. Verifique a URL ou tente novamente."
+    private func submit() async {
+        errorMessage = nil
+        let serverURL = FeitinAppConfig.serverURL
+        var address = ""
+        if form != .reset {
+            guard let normalized = EmailAddress.normalize(email) else {
+                emailError = AuthErrorMessage.invalidEmail
                 return
             }
-            sent = true
+            address = normalized
+        }
+        var token = ""
+        if form != .request {
+            guard let parsed = (form == .reset ? AuthLink.reset : .invite).token(from: code, serverURL: serverURL) else {
+                errorMessage = "Este link não contém um código válido. Copie o link completo ou apenas o código."
+                return
+            }
+            token = parsed
+        }
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        isSending = true
+        defer { isSending = false }
+
+        do {
+            switch form {
+            case .register:
+                try await viewModel.register(
+                    serverURL: serverURL, email: address, displayName: name, password: password, inviteToken: token
+                )
+            case .reset:
+                try await viewModel.resetPassword(serverURL: serverURL, token: token, password: password)
+            case .request:
+                guard let url = URL(string: serverURL) else { throw FeitinAPIError.invalidURL }
+                try await FeitinAPIClient(baseURL: url).requestInvite(
+                    email: address, displayName: name, note: note.trimmingCharacters(in: .whitespacesAndNewlines)
+                )
+                sent = true
+            }
         } catch {
-            errorMessage = error.localizedDescription
+            errorMessage = AuthErrorMessage.text(for: error)
         }
     }
 }

@@ -130,8 +130,8 @@ public protocol FeitinAPI: Sendable {
     func getPushPreferences() async throws -> PushPreferences
     func updatePushPreferences(enabled: Bool, time: String) async throws -> PushPreferences
     func exportAccountJSON() async throws -> Data
-    func importAccountJSON(data: Data) async throws
-    func clearAccountData() async throws
+    func importAccountJSON(data: Data) async throws -> AccountImportSummary
+    func clearAccountData() async throws -> AccountClearSummary
     func listTaskReminders(taskID: String) async throws -> [TaskReminderInfo]
     func createTaskReminder(taskID: String, remindAt: String) async throws -> TaskReminderInfo
     func deleteReminder(id: String) async throws
@@ -237,6 +237,27 @@ public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
         return response.user
     }
 
+    public func resetPassword(token: String, password: String) async throws -> User {
+        struct ResetBody: Encodable {
+            let token: String
+            let password: String
+        }
+        let response: AuthUserResponse = try await request(
+            path: "/api/v1/auth/reset-password",
+            method: "POST",
+            body: ResetBody(token: token, password: password)
+        )
+        if let sessionToken = response.sessionToken, !sessionToken.isEmpty {
+            setBearerToken(sessionToken)
+        }
+        return response.user
+    }
+
+    public func requestInvite(email: String, displayName: String, note: String) async throws {
+        let body = try JSONEncoder().encode(["email": email, "display_name": displayName, "note": note])
+        _ = try await performRaw(path: "/api/v1/auth/invite-requests", method: "POST", bodyData: body)
+    }
+
     public func me() async throws -> User {
         let response: AuthUserResponse = try await request(path: "/api/v1/auth/me", method: "GET")
         return response.user
@@ -339,10 +360,11 @@ public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
 
     public func listAdminBackups() async throws -> [BackupFileInfo] {
         struct BackupsResponse: Decodable {
-            let backups: [BackupFileInfo]
+            // Go encodes an empty snapshot directory as `null`.
+            let backups: [BackupFileInfo]?
         }
         let response: BackupsResponse = try await request(path: "/api/v1/admin/backups", method: "GET")
-        return response.backups
+        return response.backups ?? []
     }
 
     public func createAdminBackup() async throws -> BackupFileInfo {
@@ -389,12 +411,17 @@ public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
         return data
     }
 
-    public func importAccountJSON(data: Data) async throws {
-        _ = try await performRaw(path: "/api/v1/account/import", method: "POST", bodyData: data)
+    public func importAccountJSON(data: Data) async throws -> AccountImportSummary {
+        let (response, _) = try await performRaw(path: "/api/v1/account/import", method: "POST", bodyData: data)
+        do {
+            return try JSONDecoder().decode(AccountImportSummary.self, from: response)
+        } catch {
+            throw FeitinAPIError.decodingError(error.localizedDescription)
+        }
     }
 
-    public func clearAccountData() async throws {
-        _ = try await performRaw(path: "/api/v1/account/clear-data", method: "POST", bodyData: nil)
+    public func clearAccountData() async throws -> AccountClearSummary {
+        try await request(path: "/api/v1/account/clear-data", method: "POST")
     }
 
     public func listTaskReminders(taskID: String) async throws -> [TaskReminderInfo] {

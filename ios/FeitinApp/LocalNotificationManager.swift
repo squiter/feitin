@@ -8,6 +8,8 @@ final class LocalNotificationManager: NSObject, UNUserNotificationCenterDelegate
 
     private let center = UNUserNotificationCenter.current()
     private let managedPrefix = "feitin.local."
+    private let storedRemindersPrefix = "feitin.reminders|"
+    private var lastReconcile: Task<Void, Never>?
 
     private override init() {
         super.init()
@@ -30,10 +32,62 @@ final class LocalNotificationManager: NSObject, UNUserNotificationCenterDelegate
         [.banner, .sound, .list]
     }
 
+    /// Extra task reminders kept on this device, isolated per `scope` (server and account).
+    func storedReminders(scope: String) -> [TaskReminderInfo] {
+        guard let data = UserDefaults.standard.data(forKey: storedRemindersPrefix + scope) else { return [] }
+        do {
+            return try JSONDecoder().decode([TaskReminderInfo].self, from: data)
+        } catch {
+            // Unreadable cache: discard it; opening a task fetches its reminders again.
+            UserDefaults.standard.removeObject(forKey: storedRemindersPrefix + scope)
+            return []
+        }
+    }
+
+    func storeReminders(_ reminders: [TaskReminderInfo], scope: String) {
+        let now = Date()
+        let upcoming = reminders.filter {
+            $0.sentAt == nil && (NotificationPlanner.parseRFC3339($0.remindAt).map { $0 > now } ?? false)
+        }
+        do {
+            UserDefaults.standard.set(try JSONEncoder().encode(upcoming), forKey: storedRemindersPrefix + scope)
+        } catch {
+            assertionFailure("TaskReminderInfo must encode: \(error)")
+        }
+    }
+
+    func removeAllStoredReminders() {
+        for key in UserDefaults.standard.dictionaryRepresentation().keys where key.hasPrefix(storedRemindersPrefix) {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
     /// Reconciles local UNCalendarNotificationTrigger requests from FeitinCore.NotificationPlanner.
-    /// Works 100% offline and in Low Power Mode.
+    /// Works 100% offline and in Low Power Mode. Calls run one at a time, in order, so an older
+    /// snapshot can never re-add an alert that a newer one cancelled.
     func reconcile(
         tasks: [FeitinTask],
+        reminders: [TaskReminderInfo],
+        dailyDigestEnabled: Bool,
+        dailyDigestTime: String
+    ) async {
+        let previous = lastReconcile
+        let current = Task {
+            await previous?.value
+            await apply(
+                tasks: tasks,
+                reminders: reminders,
+                dailyDigestEnabled: dailyDigestEnabled,
+                dailyDigestTime: dailyDigestTime
+            )
+        }
+        lastReconcile = current
+        await current.value
+    }
+
+    private func apply(
+        tasks: [FeitinTask],
+        reminders: [TaskReminderInfo],
         dailyDigestEnabled: Bool,
         dailyDigestTime: String
     ) async {
@@ -49,10 +103,13 @@ final class LocalNotificationManager: NSObject, UNUserNotificationCenterDelegate
             guard parts.count == 2 else { return (8, 0) }
             return (parts[0], parts[1])
         }()
+        let calendar = NotificationPlanner.deviceCalendar
         let planned = NotificationPlanner.plan(
             tasks: tasks,
+            reminders: reminders,
             now: Date(),
-            dailyDigestTime: digestTuple
+            dailyDigestTime: digestTuple,
+            calendar: calendar
         )
 
         for item in planned {
@@ -61,10 +118,12 @@ final class LocalNotificationManager: NSObject, UNUserNotificationCenterDelegate
             content.body = item.body
             content.sound = .default
 
-            let components = Calendar.current.dateComponents(
-                [.year, .month, .day, .hour, .minute],
+            // Seconds matter: truncating them can put the trigger in the past, where it never fires.
+            var components = calendar.dateComponents(
+                [.year, .month, .day, .hour, .minute, .second],
                 from: item.fireDate
             )
+            components.calendar = calendar
             let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
             let request = UNNotificationRequest(
                 identifier: "\(managedPrefix)\(item.id)",

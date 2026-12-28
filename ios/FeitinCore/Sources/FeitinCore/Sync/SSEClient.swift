@@ -1,10 +1,48 @@
 import Foundation
 
+/// What the server's sync event stream asks the client to do.
+public enum SSESignal: Sendable, Equatable {
+    /// The stream (re)connected: events may have been missed, so sync.
+    case connected
+    /// The server applied a change up to this cursor.
+    case changed(cursor: Int64)
+    /// The token was refused; the stream has stopped.
+    case unauthorized
+}
+
+/// Line-oriented parser for `/api/v1/sync/events`. `AsyncBytes.lines` drops blank
+/// lines, so an `event:` line stays in effect until the next one.
+struct SSELineParser {
+    private var event: String?
+
+    mutating func consume(_ line: String) -> SSESignal? {
+        if line.isEmpty {
+            event = nil
+        } else if line.hasPrefix("event:") {
+            event = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
+        } else if line.hasPrefix("data:") {
+            switch event {
+            case "ready":
+                return .connected
+            case "sync", nil:
+                return SSEClient.parseSSECursor(from: line).map { .changed(cursor: $0) }
+            default:
+                break
+            }
+        }
+        return nil
+    }
+}
+
 public actor SSEClient {
+    private static let initialBackoffSeconds: UInt64 = 2
+    private static let maxBackoffSeconds: UInt64 = 30
+
     private let baseURL: URL
     private let session: URLSession
-    private var bearerToken: String?
+    private let bearerToken: String?
     private var task: Task<Void, Never>?
+    private var backoffSeconds = SSEClient.initialBackoffSeconds
 
     public init(baseURL: URL, bearerToken: String? = nil, session: URLSession = .shared) {
         self.baseURL = baseURL
@@ -12,15 +50,11 @@ public actor SSEClient {
         self.session = session
     }
 
-    public func setBearerToken(_ token: String?) {
-        self.bearerToken = token
-    }
-
-    public func start(onCursor: @escaping @Sendable (Int64) async -> Void) {
+    public func start(onSignal: @escaping @Sendable (SSESignal) async -> Void) {
         stop()
+        backoffSeconds = Self.initialBackoffSeconds
         task = Task { [weak self] in
-            guard let self else { return }
-            await self.runLoop(onCursor: onCursor)
+            await self?.runLoop(onSignal: onSignal)
         }
     }
 
@@ -53,31 +87,32 @@ public actor SSEClient {
         return nil
     }
 
-    private func runLoop(onCursor: @escaping @Sendable (Int64) async -> Void) async {
-        var backoffSeconds: UInt64 = 2
-
+    private func runLoop(onSignal: @escaping @Sendable (SSESignal) async -> Void) async {
         while !Task.isCancelled {
             do {
-                try await connectOnce(onCursor: onCursor)
-                backoffSeconds = 2
-            } catch is CancellationError {
+                try await connectOnce(onSignal: onSignal)
+            } catch FeitinAPIError.unauthorized {
+                if !Task.isCancelled { await onSignal(.unauthorized) }
                 return
             } catch {
-                // Reconnect with exponential backoff (2s..30s)
+                // Network drops and server restarts are expected; reconnect below.
             }
 
-            if Task.isCancelled { return }
-            try? await Task.sleep(nanoseconds: backoffSeconds * 1_000_000_000)
-            backoffSeconds = min(backoffSeconds * 2, 30)
+            do {
+                try await Task.sleep(nanoseconds: backoffSeconds * 1_000_000_000)
+            } catch {
+                return // stopped or replaced while waiting
+            }
+            backoffSeconds = min(backoffSeconds * 2, Self.maxBackoffSeconds)
         }
     }
 
-    private func connectOnce(onCursor: @escaping @Sendable (Int64) async -> Void) async throws {
+    private func connectOnce(onSignal: @escaping @Sendable (SSESignal) async -> Void) async throws {
         guard let url = URL(string: "/api/v1/sync/events", relativeTo: baseURL) else {
             throw FeitinAPIError.invalidURL
         }
+        // The default 60 s idle timeout outlasts the server's 25 s keepalive.
         var req = URLRequest(url: url)
-        req.httpMethod = "GET"
         req.setValue("text/event-stream", forHTTPHeaderField: "Accept")
         if let token = bearerToken, !token.isEmpty {
             req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -93,22 +128,13 @@ public actor SSEClient {
         guard (200..<300).contains(http.statusCode) else {
             throw FeitinAPIError.httpError(statusCode: http.statusCode, message: "SSE HTTP \(http.statusCode)")
         }
+        backoffSeconds = Self.initialBackoffSeconds
 
-        var currentEvent: String?
+        var parser = SSELineParser()
         for try await line in bytes.lines {
             if Task.isCancelled { return }
-            if line.isEmpty {
-                currentEvent = nil
-                continue
-            }
-            if line.hasPrefix("event:") {
-                currentEvent = line.dropFirst(6).trimmingCharacters(in: .whitespaces)
-            } else if line.hasPrefix("data:") {
-                if currentEvent == nil || currentEvent == "sync" {
-                    if let cursor = Self.parseSSECursor(from: line) {
-                        await onCursor(cursor)
-                    }
-                }
+            if let signal = parser.consume(line) {
+                await onSignal(signal)
             }
         }
     }

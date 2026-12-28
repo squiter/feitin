@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct FeitinApp: App {
     @State private var viewModel = AppViewModel()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         _ = LocalNotificationManager.shared
@@ -20,6 +21,11 @@ struct FeitinApp: App {
             }
             .environment(viewModel)
             .preferredColorScheme(viewModel.colorSchemeOverride)
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    Task { await viewModel.appDidBecomeActive() }
+                }
+            }
         }
     }
 }

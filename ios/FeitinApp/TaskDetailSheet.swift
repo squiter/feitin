@@ -11,6 +11,8 @@ struct TaskDetailSheet: View {
     @State private var title: String
     @State private var descriptionText: String
     @State private var priority: Int
+    @State private var projectID: String
+    @State private var sectionID: String?
     @State private var labelsText: String
     @State private var dueDateText: String
     @State private var dueTimeText: String
@@ -20,12 +22,16 @@ struct TaskDetailSheet: View {
     @State private var reminders: [TaskReminderInfo] = []
     @State private var newReminderDate: Date = Date().addingTimeInterval(3600)
     @State private var isLoadingReminders = false
+    @State private var isChangingReminders = false
+    @State private var reminderMessage: String?
 
     init(task: FeitinTask) {
         self.task = task
         _title = State(initialValue: task.title)
         _descriptionText = State(initialValue: task.description ?? "")
         _priority = State(initialValue: task.priority ?? 4)
+        _projectID = State(initialValue: task.projectID)
+        _sectionID = State(initialValue: task.sectionID)
         _labelsText = State(initialValue: (task.labels ?? []).joined(separator: ", "))
         _dueDateText = State(initialValue: task.dueDate ?? "")
         _dueTimeText = State(initialValue: task.dueTime ?? "")
@@ -41,6 +47,25 @@ struct TaskDetailSheet: View {
                     TextField("Título", text: $title)
                     TextField("Descrição", text: $descriptionText, axis: .vertical)
                         .lineLimit(3...6)
+                }
+                .listRowBackground(FeitinTheme.cardSurface(colorScheme))
+
+                Section("Organização") {
+                    Picker("Lista", selection: $projectID) {
+                        ForEach(viewModel.activeProjects) { project in
+                            Text(project.name).tag(project.id)
+                        }
+                    }
+                    Picker("Seção", selection: $sectionID) {
+                        Text("Sem seção").tag(String?.none)
+                        ForEach(
+                            viewModel.sections
+                                .filter { $0.projectID == projectID && !$0.isDeleted }
+                                .sorted { $0.sortOrder < $1.sortOrder }
+                        ) { section in
+                            Text(section.name).tag(String?.some(section.id))
+                        }
+                    }
                 }
                 .listRowBackground(FeitinTheme.cardSurface(colorScheme))
 
@@ -83,16 +108,15 @@ struct TaskDetailSheet: View {
                                     .font(.subheadline)
                                 Spacer()
                                 Button(role: .destructive) {
-                                    Task {
-                                        await viewModel.removeTaskReminder(id: rem.id)
-                                        reminders.removeAll { $0.id == rem.id }
-                                    }
+                                    Task { await removeReminder(id: rem.id) }
                                 } label: {
                                     Image(systemName: "trash")
                                         .font(.caption)
                                 }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(.red)
+                                .disabled(isChangingReminders)
+                                .accessibilityLabel("Remover lembrete")
                             }
                         }
                     }
@@ -105,13 +129,16 @@ struct TaskDetailSheet: View {
                     .datePickerStyle(.compact)
 
                     Button("+ Agendar lembrete") {
-                        Task {
-                            if let created = await viewModel.addTaskReminder(taskID: task.id, remindAt: newReminderDate) {
-                                reminders.append(created)
-                            }
-                        }
+                        Task { await addReminder() }
                     }
                     .foregroundStyle(FeitinTheme.goldText(colorScheme))
+                    .disabled(isChangingReminders)
+
+                    if let reminderMessage {
+                        Text(reminderMessage)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
                 }
                 .listRowBackground(FeitinTheme.cardSurface(colorScheme))
 
@@ -124,12 +151,15 @@ struct TaskDetailSheet: View {
                         Text("Anualmente").tag("year")
                     }
                     if recurrenceUnit != "none" {
-                        Stepper("A cada \(recurrenceInterval)", value: $recurrenceInterval, in: 1...30)
+                        Stepper("A cada \(recurrenceInterval)", value: $recurrenceInterval, in: 1...365)
                     }
                 }
                 .listRowBackground(FeitinTheme.cardSurface(colorScheme))
             }
             .feitinScreenBackground()
+            .onChange(of: projectID) { _, newProjectID in
+                sectionID = FeitinSection.retainedID(sectionID, inProject: newProjectID, sections: viewModel.sections)
+            }
             .navigationTitle("Editar Tarefa")
             .navigationBarTitleDisplayMode(.inline)
             .task {
@@ -151,11 +181,36 @@ struct TaskDetailSheet: View {
         }
     }
 
+    private func addReminder() async {
+        isChangingReminders = true
+        defer { isChangingReminders = false }
+        reminderMessage = nil
+        do {
+            let result = try await viewModel.addTaskReminder(taskID: task.id, remindAt: newReminderDate)
+            reminders.removeAll { $0.id == result.reminder.id }
+            reminders.append(result.reminder)
+            reminderMessage = result.warning
+        } catch is ReminderTimeInPastError {
+            reminderMessage = "Escolha um horário no futuro."
+        } catch {
+            reminderMessage = "Não foi possível agendar o lembrete."
+        }
+    }
+
+    private func removeReminder(id: String) async {
+        isChangingReminders = true
+        defer { isChangingReminders = false }
+        reminderMessage = nil
+        do {
+            try await viewModel.removeTaskReminder(id: id)
+            reminders.removeAll { $0.id == id }
+        } catch {
+            reminderMessage = "Não foi possível remover o lembrete."
+        }
+    }
+
     private func formattedReminderDate(_ iso: String) -> String {
-        let isoFormatter = ISO8601DateFormatter()
-        isoFormatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date = isoFormatter.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
-        guard let date else { return iso }
+        guard let date = NotificationPlanner.parseRFC3339(iso) else { return iso }
         let df = DateFormatter()
         df.dateStyle = .short
         df.timeStyle = .short
@@ -168,24 +223,16 @@ struct TaskDetailSheet: View {
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "@", with: "") }
             .filter { !$0.isEmpty }
 
-        let recurrence: RecurrenceRule? = {
-            guard recurrenceUnit != "none",
-                  let unit = RecurrenceUnit(rawValue: recurrenceUnit) else {
-                return nil
-            }
-            return RecurrenceRule(
-                mode: .fixed,
-                unit: unit,
-                interval: recurrenceInterval,
-                dayOfMonth: nil,
-                weekdays: nil
-            )
-        }()
+        let recurrence = RecurrenceRule.edited(
+            task.recurrence,
+            unit: RecurrenceUnit(rawValue: recurrenceUnit),
+            interval: recurrenceInterval
+        )
 
         let updated = FeitinTask(
             id: task.id,
-            projectID: task.projectID,
-            sectionID: task.sectionID,
+            projectID: projectID,
+            sectionID: sectionID,
             createdByUserID: task.createdByUserID,
             title: title.trimmingCharacters(in: .whitespacesAndNewlines),
             description: descriptionText.isEmpty ? nil : descriptionText,

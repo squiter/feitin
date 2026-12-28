@@ -553,6 +553,58 @@ public struct AdminVersionInfo: Sendable, Codable, Equatable, Identifiable {
     }
 }
 
+/// Response of `POST /api/v1/account/import`; existing items are skipped.
+public struct AccountImportSummary: Sendable, Codable, Equatable {
+    public let importedProjects: Int
+    public let importedSections: Int
+    public let importedTasks: Int
+    public let skippedProjects: Int
+    public let skippedSections: Int
+    public let skippedTasks: Int
+
+    enum CodingKeys: String, CodingKey {
+        case importedProjects = "imported_projects"
+        case importedSections = "imported_sections"
+        case importedTasks = "imported_tasks"
+        case skippedProjects = "skipped_projects"
+        case skippedSections = "skipped_sections"
+        case skippedTasks = "skipped_tasks"
+    }
+
+    public var message: String {
+        let restored = "Restaurado: \(importedProjects) lista(s), \(importedTasks) tarefa(s)."
+        guard skippedProjects + skippedTasks > 0 else { return restored }
+        return restored + " Já existiam: \(skippedProjects) lista(s), \(skippedTasks) tarefa(s)."
+    }
+}
+
+/// Response of `POST /api/v1/account/clear-data`; the account itself is kept.
+public struct AccountClearSummary: Sendable, Codable, Equatable {
+    public let deletedProjects: Int
+    public let deletedSections: Int
+    public let deletedTasks: Int
+
+    enum CodingKeys: String, CodingKey {
+        case deletedProjects = "deleted_projects"
+        case deletedSections = "deleted_sections"
+        case deletedTasks = "deleted_tasks"
+    }
+
+    public var message: String {
+        "Conta limpa: \(deletedTasks) tarefa(s) e \(deletedProjects) lista(s) removidas."
+    }
+
+    /// Whether the typed text confirms the clear.
+    public static func isConfirmation(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("LIMPAR") == .orderedSame
+    }
+}
+
+/// The chosen reminder time has already passed.
+public struct ReminderTimeInPastError: Error {
+    public init() {}
+}
+
 public struct TaskReminderInfo: Sendable, Codable, Equatable, Identifiable {
     public var id: String
     public var taskID: String

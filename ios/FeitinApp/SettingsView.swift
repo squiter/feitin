@@ -1,5 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
+// Scoped: a full import would make `Section` ambiguous with SwiftUI's.
+import struct FeitinCore.AccountClearSummary
 
 struct SettingsView: View {
     enum Tab: String, CaseIterable, Identifiable {
@@ -25,6 +27,7 @@ struct SettingsView: View {
     @State private var exportedJSONURL: URL?
     @State private var isShowingRestoreImporter: Bool = false
     @State private var isShowingClearAccountConfirm: Bool = false
+    @State private var clearConfirmationText: String = ""
     @State private var dataStatusMessage: String?
     @State private var isShowingTodoistImporter: Bool = false
 
@@ -93,23 +96,18 @@ struct SettingsView: View {
             ) { result in
                 handleTodoistImport(result)
             }
-            .confirmationDialog(
-                "Limpar minha conta",
-                isPresented: $isShowingClearAccountConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("Limpar minha conta", role: .destructive) {
-                    Task {
-                        do {
-                            try await viewModel.clearAccount()
-                        } catch {
-                            dataStatusMessage = error.localizedDescription
-                        }
-                    }
+            .alert("Limpar minha conta", isPresented: $isShowingClearAccountConfirm) {
+                TextField("LIMPAR", text: $clearConfirmationText)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                Button("Limpar dados", role: .destructive) {
+                    guard AccountClearSummary.isConfirmation(clearConfirmationText) else { return }
+                    Task { dataStatusMessage = await viewModel.clearAccount() }
                 }
+                .disabled(!AccountClearSummary.isConfirmation(clearConfirmationText))
                 Button("Cancelar", role: .cancel) {}
             } message: {
-                Text("Esta ação remove seus dados da conta e encerra sua sessão.")
+                Text("Isso vai apagar TODAS as listas, seções, tarefas e lembretes criados pela sua conta. Digite LIMPAR para confirmar:")
             }
         }
     }
@@ -299,9 +297,15 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(FeitinTheme.coralText(colorScheme))
             }
-            Button("Ressincronizar cache local") {
-                Task { await viewModel.resyncLocalCache() }
+            if let rejected = viewModel.rejectedChangeMessage {
+                Text(rejected)
+                    .font(.caption)
+                    .foregroundStyle(FeitinTheme.coralText(colorScheme))
             }
+            Button("Ressincronizar cache local") {
+                Task { dataStatusMessage = await viewModel.resyncLocalCache() }
+            }
+            .disabled(viewModel.isReplacingData)
         }
 
         Section("Backup da Conta (.json)") {
@@ -313,10 +317,11 @@ struct SettingsView: View {
                         try data.write(to: url, options: .atomic)
                         exportedJSONURL = url
                     } catch {
-                        dataStatusMessage = error.localizedDescription
+                        dataStatusMessage = "Não foi possível preparar a exportação. Verifique a conexão e tente de novo."
                     }
                 }
             }
+            .disabled(viewModel.isReplacingData)
 
             if let exportedJSONURL {
                 ShareLink("Exportar .json", item: exportedJSONURL)
@@ -325,9 +330,15 @@ struct SettingsView: View {
             Button("Restaurar .json") {
                 isShowingRestoreImporter = true
             }
+            .disabled(viewModel.isReplacingData)
 
             Button("Importar do Todoist (.csv)") {
                 isShowingTodoistImporter = true
+            }
+            .disabled(viewModel.isReplacingData)
+
+            if viewModel.isReplacingData {
+                ProgressView("Aguarde…")
             }
 
             if let dataStatusMessage {
@@ -339,19 +350,18 @@ struct SettingsView: View {
 
         Section("Zona de perigo") {
             Button("Limpar minha conta", role: .destructive) {
+                clearConfirmationText = ""
                 isShowingClearAccountConfirm = true
             }
+            .disabled(viewModel.isReplacingData)
         }
     }
 
     @ViewBuilder
     private var adminTab: some View {
         Section("Convites") {
-            Button("Convidar colaborador (vê listas compartilhadas)") {
-                Task { await generateInvite(scope: "household") }
-            }
-            Button("Convidar novo usuário (conta independente)") {
-                Task { await generateInvite(scope: "isolated") }
+            Button("Gerar link de convite (nova conta)") {
+                Task { await generateInvite() }
             }
             if let generatedInviteLink {
                 VStack(alignment: .leading, spacing: 8) {
@@ -373,18 +383,51 @@ struct SettingsView: View {
             }
         }
 
+        if let adminStatusMessage {
+            Section {
+                Text(adminStatusMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+
+        switch viewModel.adminLoadState {
+        case .loading:
+            Section {
+                ProgressView("Carregando…")
+            }
+        case let .failed(message):
+            Section {
+                Text("Não foi possível carregar os dados de administração. \(message)")
+                    .font(.caption)
+                    .foregroundStyle(FeitinTheme.coralText(colorScheme))
+                Button("Tentar novamente") {
+                    Task { await viewModel.fetchAdminOverview() }
+                }
+            }
+        case .loaded:
+            adminOverview
+        }
+    }
+
+    @ViewBuilder
+    private var adminOverview: some View {
         Section("Usuários") {
+            if viewModel.adminUsers.isEmpty {
+                Text("Nenhum usuário.")
+                    .foregroundStyle(.secondary)
+            }
             ForEach(viewModel.adminUsers) { user in
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(user.displayName ?? user.email)
+                            Text(user.displayName.isEmpty ? user.email : user.displayName)
                             Text(user.email)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Text(user.role)
+                        Text(user.role.rawValue)
                             .font(.caption.weight(.semibold))
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
@@ -458,17 +501,12 @@ struct SettingsView: View {
 
         Section("Servidor") {
             LabeledContent("Versão do servidor", value: viewModel.serverVersion)
-            if let adminStatusMessage {
-                Text(adminStatusMessage)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
         }
     }
 
-    private func generateInvite(scope: String) async {
+    private func generateInvite() async {
         do {
-            generatedInviteLink = try await viewModel.createInvite(scope: scope)
+            generatedInviteLink = try await viewModel.createInvite()
         } catch {
             adminStatusMessage = error.localizedDescription
         }
@@ -511,19 +549,12 @@ struct SettingsView: View {
             }
             do {
                 let data = try Data(contentsOf: url)
-                Task {
-                    do {
-                        try await viewModel.restoreAccountData(data)
-                        dataStatusMessage = "Dados restaurados com sucesso."
-                    } catch {
-                        dataStatusMessage = error.localizedDescription
-                    }
-                }
+                Task { dataStatusMessage = await viewModel.restoreAccountData(data) }
             } catch {
-                dataStatusMessage = error.localizedDescription
+                dataStatusMessage = "Não foi possível ler o arquivo de backup."
             }
-        case .failure(let error):
-            dataStatusMessage = error.localizedDescription
+        case .failure:
+            dataStatusMessage = "Não foi possível abrir o arquivo de backup."
         }
     }
 }

@@ -4,76 +4,10 @@ import SwiftUI
 import FeitinCore
 
 
-struct AdminUser: Codable, Sendable, Identifiable, Equatable {
-    let id: String
-    let email: String
-    let displayName: String?
-    let role: String
-    let scope: String
-
-    enum CodingKeys: String, CodingKey {
-        case id
-        case email
-        case displayName = "display_name"
-        case role
-        case scope
-    }
-}
-
-struct AdminBackupInfo: Codable, Sendable, Equatable {
-    let filename: String
-    let createdAt: String
-    let sizeBytes: Int64?
-
-    enum CodingKeys: String, CodingKey {
-        case filename
-        case createdAt = "created_at"
-        case sizeBytes = "size_bytes"
-    }
-}
-
-private actor SSEStreamClient {
-    private var task: Task<Void, Never>?
-
-    func start(baseURL: URL, token: String, onEvent: @escaping @Sendable () async -> Void) {
-        stop()
-        task = Task {
-            var backoffSeconds: UInt64 = 1
-            while !Task.isCancelled {
-                guard let url = URL(string: "/api/v1/events", relativeTo: baseURL) else { return }
-                var request = URLRequest(url: url)
-                request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-                request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-                request.timeoutInterval = 300
-
-                do {
-                    let (bytes, response) = try await URLSession.shared.bytes(for: request)
-                    guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                        try await Task.sleep(nanoseconds: backoffSeconds * 1_000_000_000)
-                        backoffSeconds = min(backoffSeconds * 2, 30)
-                        continue
-                    }
-
-                    backoffSeconds = 1
-                    for try await line in bytes.lines {
-                        if Task.isCancelled { break }
-                        if line.hasPrefix("data:") {
-                            await onEvent()
-                        }
-                    }
-                } catch {
-                    if Task.isCancelled { break }
-                    try? await Task.sleep(nanoseconds: backoffSeconds * 1_000_000_000)
-                    backoffSeconds = min(backoffSeconds * 2, 30)
-                }
-            }
-        }
-    }
-
-    func stop() {
-        task?.cancel()
-        task = nil
-    }
+enum AdminLoadState: Equatable {
+    case loading
+    case loaded
+    case failed(String)
 }
 
 @MainActor
@@ -101,9 +35,14 @@ final class AppViewModel {
 
     var passkeys: [PasskeyInfo] = []
     var apiTokens: [APITokenInfo] = []
-    var adminUsers: [AdminUser] = []
-    var lastBackup: AdminBackupInfo?
+    var adminUsers: [User] = []
+    var lastBackup: BackupFileInfo?
     var serverVersion: String = "—"
+    var adminLoadState: AdminLoadState = .loading
+    /// The latest change the server refused; it is no longer queued.
+    var rejectedChangeMessage: String?
+    /// True while a restore, clear or resync runs.
+    var isReplacingData = false
     var pendingProjectInvites: [PendingProjectInvite] = []
 
     var soundEnabled: Bool = true {
@@ -154,8 +93,7 @@ final class AppViewModel {
 
     private let keychain = KeychainStore.shared
     private let notifications = LocalNotificationManager.shared
-    private let sseClient = SSEStreamClient()
-    private var store: OfflineStore?
+    private var sseClient: SSEClient?
     private var apiClient: FeitinAPIClient?
     private var syncEngine: SyncEngine?
     private var undoAction: (() async -> Void)?
@@ -174,6 +112,8 @@ final class AppViewModel {
            !savedToken.isEmpty {
             self.serverURL = savedURL
             self.userEmail = keychain.get(.userEmail) ?? ""
+            self.currentUser = keychain.get(.userProfile)
+                .flatMap { try? JSONDecoder().decode(User.self, from: Data($0.utf8)) }
             configureSession(serverURL: savedURL, token: savedToken)
             self.authState = .signedIn
         }
@@ -211,18 +151,32 @@ final class AppViewModel {
         let user = try await client.login(email: email, password: password)
         let token = client.currentBearerToken() ?? ""
 
-        keychain.set(normalizedURL, for: .serverURL)
-        keychain.set(token, for: .apiToken)
-        keychain.set(email, for: .userEmail)
+        await completeSignIn(serverURL: normalizedURL, token: token, user: user)
+    }
 
-        self.serverURL = normalizedURL
-        self.userEmail = email
-        self.currentUser = user
-        configureSession(serverURL: normalizedURL, token: token)
-        self.authState = .signedIn
+    func register(serverURL: String, email: String, displayName: String, password: String, inviteToken: String) async throws {
+        try await authenticate(serverURL: serverURL) {
+            try await $0.register(email: email, displayName: displayName, password: password, inviteToken: inviteToken)
+        }
+    }
 
-        _ = await notifications.requestAuthorization()
-        await syncNow()
+    func resetPassword(serverURL: String, token: String, password: String) async throws {
+        try await authenticate(serverURL: serverURL) {
+            try await $0.resetPassword(token: token, password: password)
+        }
+    }
+
+    private func authenticate(serverURL rawURL: String, using call: (FeitinAPIClient) async throws -> User) async throws {
+        let normalizedURL = normalizeServerURL(rawURL)
+        guard let url = URL(string: normalizedURL) else {
+            throw URLError(.badURL)
+        }
+        let client = FeitinAPIClient(baseURL: url)
+        let user = try await call(client)
+        guard let token = client.currentBearerToken(), !token.isEmpty else {
+            throw FeitinAPIError.decodingError("Missing session token")
+        }
+        await completeSignIn(serverURL: normalizedURL, token: token, user: user)
     }
 
     func loginWithPasskey(serverURL rawURL: String) async throws {
@@ -283,34 +237,31 @@ final class AppViewModel {
         let finishData = try await rawRequest(baseURL: url, path: "/api/v1/auth/passkeys/login/finish", method: "POST", body: finishBody, token: nil)
         let finish = try JSONDecoder().decode(FinishResponse.self, from: finishData)
 
-        keychain.set(normalizedURL, for: .serverURL)
-        keychain.set(finish.sessionToken, for: .apiToken)
-        keychain.set(finish.user.email, for: .userEmail)
-
-        self.serverURL = normalizedURL
-        self.userEmail = finish.user.email
-        self.currentUser = finish.user
-        configureSession(serverURL: normalizedURL, token: finish.sessionToken)
-        self.authState = .signedIn
-
-        _ = await notifications.requestAuthorization()
-        await syncNow()
+        await completeSignIn(serverURL: normalizedURL, token: finish.sessionToken, user: finish.user)
     }
 
     func signOut() {
         let logoutURL = URL(string: serverURL)
         let logoutToken = keychain.get(.apiToken)
+        let endingStream = sseClient
+        let endingEngine = syncEngine
         Task {
-            await sseClient.stop()
+            await endingStream?.stop()
+            await endingEngine?.invalidate()
             if let logoutURL, let logoutToken, !logoutToken.isEmpty {
                 _ = try? await rawRequest(baseURL: logoutURL, path: "/api/v1/auth/logout", method: "POST", body: nil, token: logoutToken)
             }
         }
         keychain.clearAll()
         syncEngine = nil
+        sseClient = nil
         apiClient = nil
-        store = nil
         currentUser = nil
+        syncError = nil
+        rejectedChangeMessage = nil
+        lastSyncedAt = nil
+        serverVersion = "—"
+        adminLoadState = .loading
         projects = []
         sections = []
         tasks = []
@@ -321,26 +272,42 @@ final class AppViewModel {
         lastBackup = nil
         pendingProjectInvites = []
         authState = .signedOut
+        Task { await reconcileNotifications() }
     }
 
     func syncNow() async {
-        guard let syncEngine else { return }
+        guard let engine = syncEngine else { return }
         isSyncing = true
         syncError = nil
         defer { isSyncing = false }
 
         do {
-            let state = try await syncEngine.syncNow()
-            self.projects = state.projects
-            self.sections = state.sections
-            self.tasks = state.tasks
-            self.outboxCount = state.outbox.count
+            let state = try await engine.syncNow()
+            guard engine === syncEngine else { return }
+            publish(state)
             lastSyncedAt = Date()
+            await reportRejections(from: engine)
             await reconcileNotifications()
             await refreshPendingProjectInvites()
         } catch {
+            guard engine === syncEngine else { return }
+            if error as? FeitinAPIError == .unauthorized {
+                signOut()
+                return
+            }
             syncError = error.localizedDescription
+            // Show the queued changes while they cannot be pushed.
+            let state = await engine.currentState()
+            if engine === syncEngine, !state.outbox.isEmpty {
+                publish(state)
+            }
+            await reportRejections(from: engine)
         }
+    }
+
+    /// iOS suspends the event stream in the background; reconnecting also syncs.
+    func appDidBecomeActive() async {
+        await startEventStream()
     }
 
     func refreshPendingProjectInvites() async {
@@ -397,12 +364,18 @@ final class AppViewModel {
         await syncNow()
     }
 
-    func addTaskFromQuickAdd(_ input: String, defaultProjectID: String? = nil) async {
+    func addTaskFromQuickAdd(
+        _ input: String,
+        defaultProjectID: String? = nil,
+        defaultSectionID: String? = nil,
+        defaultDueDate: String? = nil
+    ) async {
         let parsed = QuickAddParser.parse(input, projects: activeProjects, sections: sections)
+            .applyingDefaults(projectID: defaultProjectID, sectionID: defaultSectionID, dueDate: defaultDueDate)
         let trimmedTitle = parsed.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty else { return }
 
-        let targetProjectID = parsed.projectID ?? defaultProjectID ?? inboxProject?.id ?? activeProjects.first?.id ?? "inbox"
+        let targetProjectID = parsed.projectID ?? inboxProject?.id ?? activeProjects.first?.id ?? "inbox"
         let now = ISO8601DateFormatter().string(from: Date())
         let taskID = UUID().uuidString.lowercased()
         let nextOrder = (tasks.map(\.sortOrder).max() ?? 0) + 1
@@ -413,7 +386,7 @@ final class AppViewModel {
             createdByUserID: currentUser?.id ?? "local",
             title: trimmedTitle,
             description: nil,
-            priority: parsed.priority ?? 4,
+            priority: parsed.priority,
             labels: parsed.labels,
             dueDate: parsed.dueDate,
             dueTime: parsed.dueTime,
@@ -432,21 +405,7 @@ final class AppViewModel {
             return
         }
 
-        let mut = SyncMutation(
-            mutationID: UUID().uuidString.lowercased(),
-            type: "task.upsert",
-            entityID: taskID,
-            sortOrder: nextOrder,
-            projectID: targetProjectID,
-            sectionID: parsed.sectionID,
-            title: trimmedTitle,
-            priority: parsed.priority ?? 4,
-            labels: parsed.labels,
-            dueDate: parsed.dueDate,
-            dueTime: parsed.dueTime,
-            recurrence: parsed.recurrence
-        )
-        try? await syncEngine.enqueue(mut)
+        try? await syncEngine.enqueue(.taskUpsert(task, mutationID: UUID().uuidString.lowercased()))
         await reconcileNotifications()
         await syncNow()
     }
@@ -478,26 +437,10 @@ final class AppViewModel {
 
     func updateTask(_ task: FeitinTask) async {
         guard let syncEngine else { return }
-        let mut = SyncMutation(
-            mutationID: UUID().uuidString.lowercased(),
-            type: "task.upsert",
-            entityID: task.id,
-            sortOrder: task.sortOrder,
-            projectID: task.projectID,
-            sectionID: task.sectionID,
-            title: task.title,
-            description: task.description,
-            priority: task.priority,
-            labels: task.labels,
-            dueDate: task.dueDate,
-            dueTime: task.dueTime,
-            clearDue: task.dueDate == nil,
-            deadlineDate: task.deadlineDate,
-            clearDeadline: task.deadlineDate == nil,
-            recurrence: task.recurrence,
-            clearRecurrence: task.recurrence == nil
-        )
-        try? await syncEngine.enqueue(mut)
+        if let idx = tasks.firstIndex(where: { $0.id == task.id }) {
+            tasks[idx] = task
+        }
+        try? await syncEngine.enqueue(.taskUpsert(task, mutationID: UUID().uuidString.lowercased()))
         await reconcileNotifications()
         await syncNow()
     }
@@ -721,20 +664,61 @@ final class AppViewModel {
         await syncNow()
     }
 
+    /// Server and account, both persisted in the keychain, so it is known right after a relaunch.
+    private var reminderScope: String {
+        "\(serverURL)|\(userEmail.lowercased())"
+    }
+
+    /// Reminders for the task sheet: refreshed from the server, or the device copy when that fails.
     func fetchTaskReminders(taskID: String) async -> [TaskReminderInfo] {
-        guard let apiClient else { return [] }
-        return (try? await apiClient.listTaskReminders(taskID: taskID)) ?? []
+        let scope = reminderScope
+        guard let apiClient, let fetched = try? await apiClient.listTaskReminders(taskID: taskID) else {
+            return notifications.storedReminders(scope: scope).filter { $0.taskID == taskID }
+        }
+        guard authState == .signedIn, scope == reminderScope else { return fetched }
+        let stored = notifications.storedReminders(scope: scope)
+        let kept = NotificationPlanner.remindersToStore(
+            fetched: fetched,
+            cached: stored.filter { $0.taskID == taskID },
+            task: tasks.first { $0.id == taskID }
+        )
+        notifications.storeReminders(stored.filter { $0.taskID != taskID } + kept, scope: scope)
+        await reconcileNotifications()
+        return fetched
     }
 
-    func addTaskReminder(taskID: String, remindAt: Date) async -> TaskReminderInfo? {
-        guard let apiClient else { return nil }
-        let iso = ISO8601DateFormatter().string(from: remindAt)
-        return try? await apiClient.createTaskReminder(taskID: taskID, remindAt: iso)
+    /// Creates the reminder on the server and schedules it on this device. The warning is set when
+    /// it was saved but this device will not alert.
+    func addTaskReminder(taskID: String, remindAt: Date) async throws -> (reminder: TaskReminderInfo, warning: String?) {
+        guard let apiClient else { throw FeitinAPIError.unauthorized }
+        // The picker shows minutes, so the alert fires at the start of the chosen one.
+        let minute = Date(timeIntervalSinceReferenceDate: (remindAt.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
+        guard minute > Date() else { throw ReminderTimeInPastError() }
+        let scope = reminderScope
+        let created = try await apiClient.createTaskReminder(
+            taskID: taskID,
+            remindAt: ISO8601DateFormatter().string(from: minute)
+        )
+        guard authState == .signedIn, scope == reminderScope else { return (created, nil) }
+        let stored = notifications.storedReminders(scope: scope).filter { $0.id != created.id }
+        notifications.storeReminders(stored + [created], scope: scope)
+
+        var warning: String?
+        if !localNotificationsEnabled {
+            warning = "Lembrete salvo, mas as notificações locais estão desativadas nos Ajustes do Feitin."
+        } else if !(await notifications.requestAuthorization()) {
+            warning = "Lembrete salvo, mas permita as notificações do Feitin nos Ajustes do iPhone para receber o alerta."
+        }
+        await reconcileNotifications()
+        return (created, warning)
     }
 
-    func removeTaskReminder(id: String) async {
-        guard let apiClient else { return }
-        try? await apiClient.deleteReminder(id: id)
+    func removeTaskReminder(id: String) async throws {
+        guard let apiClient else { throw FeitinAPIError.unauthorized }
+        let scope = reminderScope
+        try await apiClient.deleteReminder(id: id)
+        notifications.storeReminders(notifications.storedReminders(scope: scope).filter { $0.id != id }, scope: scope)
+        await reconcileNotifications()
     }
 
     func importTodoistCSVFiles(_ files: [(name: String, text: String)]) async -> (projects: Int, tasks: Int) {
@@ -867,9 +851,17 @@ final class AppViewModel {
     }
 
     func reconcileNotifications() async {
+        // Await the outbox before reading anything else, so the snapshot below is current.
+        let outbox = await syncEngine?.currentState().outbox ?? []
+        let signedIn = authState == .signedIn
+        if !signedIn {
+            notifications.removeAllStoredReminders()
+        }
+        let enabled = signedIn && localNotificationsEnabled
         await notifications.reconcile(
-            tasks: localNotificationsEnabled ? activeTasks : [],
-            dailyDigestEnabled: localNotificationsEnabled && dailyDigestEnabled,
+            tasks: enabled ? NotificationPlanner.applyingPendingRemovals(to: activeTasks, outbox: outbox) : [],
+            reminders: enabled ? notifications.storedReminders(scope: reminderScope) : [],
+            dailyDigestEnabled: enabled && dailyDigestEnabled,
             dailyDigestTime: dailyDigestTime
         )
     }
@@ -960,85 +952,146 @@ final class AppViewModel {
         return try await apiClient.exportAccountJSON()
     }
 
-    func restoreAccountData(_ data: Data) async throws {
-        guard let baseURL = URL(string: serverURL), let token = keychain.get(.apiToken) else { return }
-        _ = try await rawRequest(baseURL: baseURL, path: "/api/v1/account/restore", method: "POST", body: data, token: token)
-        await syncNow()
+    /// Restores a backup and returns the message to show.
+    func restoreAccountData(_ data: Data) async -> String {
+        await replaceData(failure: "Não foi possível restaurar o backup.") {
+            try await $0.importAccountJSON(data: data).message
+        }
     }
 
-    func resyncLocalCache() async {
-        await syncNow()
+    /// Deletes everything the account created; the session stays signed in.
+    func clearAccount() async -> String {
+        await replaceData(failure: "Não foi possível limpar os dados da conta.") {
+            try await $0.clearAccountData().message
+        }
     }
 
-    func clearAccount() async throws {
-        guard let baseURL = URL(string: serverURL), let token = keychain.get(.apiToken) else { return }
-        _ = try await rawRequest(baseURL: baseURL, path: "/api/v1/account", method: "DELETE", body: nil, token: token)
-        signOut()
+    func resyncLocalCache() async -> String {
+        let failure = "Não foi possível ressincronizar."
+        guard !isReplacingData, let engine = syncEngine else { return failure }
+        isReplacingData = true
+        defer { isReplacingData = false }
+        do {
+            let state = try await engine.resync()
+            await adopt(state, from: engine, isComplete: true)
+            return "Cache local ressincronizado."
+        } catch {
+            return dataErrorMessage(error, from: engine, failure: failure)
+        }
+    }
+
+    private func replaceData(
+        failure: String,
+        _ operation: @escaping @Sendable (FeitinAPIClient) async throws -> String
+    ) async -> String {
+        guard !isReplacingData, let engine = syncEngine, let apiClient else { return failure }
+        isReplacingData = true
+        defer { isReplacingData = false }
+        do {
+            let outcome = try await engine.replaceData { try await operation(apiClient) }
+            await adopt(outcome.state, from: engine, isComplete: outcome.isRefreshed)
+            if outcome.isRefreshed { return outcome.value }
+            return outcome.value + " A tela será atualizada na próxima sincronização."
+        } catch {
+            return dataErrorMessage(error, from: engine, failure: failure)
+        }
+    }
+
+    /// Shows a rebuilt cache. When it is complete, reminders of vanished tasks are forgotten.
+    private func adopt(_ state: LocalState, from engine: SyncEngine, isComplete: Bool) async {
+        guard engine === syncEngine else { return }
+        publish(state)
+        if isComplete {
+            syncError = nil
+            lastSyncedAt = Date()
+            let taskIDs = Set(tasks.map(\.id))
+            let kept = notifications.storedReminders(scope: reminderScope).filter { taskIDs.contains($0.taskID) }
+            notifications.storeReminders(kept, scope: reminderScope)
+        }
+        await reportRejections(from: engine)
+        await reconcileNotifications()
+    }
+
+    private func dataErrorMessage(_ error: any Error, from engine: SyncEngine, failure: String) -> String {
+        switch error {
+        case is PendingChangesNotSentError:
+            return "\(failure) Há alterações pendentes que não puderam ser enviadas. Verifique a conexão e tente de novo."
+        case FeitinAPIError.unauthorized:
+            if engine === syncEngine { signOut() }
+            return "Sessão expirada. Entre novamente."
+        case FeitinAPIError.httpError(statusCode: 400, message: _):
+            return "\(failure) O servidor não aceitou os dados enviados."
+        case is URLError:
+            return "\(failure) Verifique a conexão e tente de novo."
+        default:
+            return failure
+        }
     }
 
     func fetchAdminOverview() async {
-        guard currentUser?.role == .admin,
-              let baseURL = URL(string: serverURL),
-              let token = keychain.get(.apiToken) else { return }
-
-        if let data = try? await rawRequest(baseURL: baseURL, path: "/api/v1/admin/users", method: "GET", body: nil, token: token),
-           let decoded = try? JSONDecoder().decode([AdminUser].self, from: data) {
-            adminUsers = decoded
-        }
-        if let data = try? await rawRequest(baseURL: baseURL, path: "/api/v1/admin/backups", method: "GET", body: nil, token: token),
-           let decoded = try? JSONDecoder().decode([AdminBackupInfo].self, from: data) {
-            lastBackup = decoded.first
-        }
-        struct VersionResponse: Decodable { let version: String }
-        if let data = try? await rawRequest(baseURL: baseURL, path: "/api/v1/version", method: "GET", body: nil, token: token),
-           let decoded = try? JSONDecoder().decode(VersionResponse.self, from: data) {
-            serverVersion = decoded.version
+        guard currentUser?.role == .admin, let apiClient else { return }
+        adminLoadState = .loading
+        do {
+            async let users = apiClient.listAdminUsers()
+            async let backups = apiClient.listAdminBackups()
+            async let version = apiClient.getAdminVersion()
+            let loaded = try await (users: users, backups: backups, version: version)
+            adminUsers = loaded.users
+            lastBackup = loaded.backups.first
+            serverVersion = loaded.version.current
+            adminLoadState = .loaded
+        } catch {
+            adminLoadState = .failed(error.localizedDescription)
         }
     }
 
-    func createInvite(scope: String) async throws -> String {
-        guard let baseURL = URL(string: serverURL), let token = keychain.get(.apiToken) else {
-            throw URLError(.userAuthenticationRequired)
-        }
-        struct InviteResponse: Decodable {
-            let token: String
-            let url: String?
-        }
-        let body = try JSONSerialization.data(withJSONObject: ["scope": scope])
-        let data = try await rawRequest(baseURL: baseURL, path: "/api/v1/auth/invites", method: "POST", body: body, token: token)
-        let decoded = try JSONDecoder().decode(InviteResponse.self, from: data)
-        return decoded.url ?? "\(serverURL)/?invite=\(decoded.token)"
+    /// An invite for a new, independent account.
+    func createInvite() async throws -> String {
+        guard let apiClient else { throw FeitinAPIError.unauthorized }
+        let invite = try await apiClient.createInvite(scope: UserScope.isolated.rawValue)
+        return "\(serverURL)/?invite=\(invite.token)"
     }
 
     func resetUserPassword(userID: String) async throws -> String {
-        guard let baseURL = URL(string: serverURL), let token = keychain.get(.apiToken) else {
-            throw URLError(.userAuthenticationRequired)
-        }
-        struct ResetResponse: Decodable {
-            let token: String
-        }
-        let data = try await rawRequest(baseURL: baseURL, path: "/api/v1/admin/users/\(userID)/reset-password", method: "POST", body: Data("{}".utf8), token: token)
-        let decoded = try JSONDecoder().decode(ResetResponse.self, from: data)
-        return "\(serverURL)/?reset=\(decoded.token)"
+        guard let apiClient else { throw FeitinAPIError.unauthorized }
+        let reset = try await apiClient.createPasswordReset(userID: userID)
+        return "\(serverURL)/?reset=\(reset.token)"
     }
 
     func deleteUser(userID: String) async throws {
-        guard let baseURL = URL(string: serverURL), let token = keychain.get(.apiToken) else { return }
-        _ = try await rawRequest(baseURL: baseURL, path: "/api/v1/admin/users/\(userID)", method: "DELETE", body: nil, token: token)
+        guard let apiClient else { throw FeitinAPIError.unauthorized }
+        try await apiClient.deleteAdminUser(id: userID)
         adminUsers.removeAll { $0.id == userID }
     }
 
     func createBackup() async throws {
-        guard let baseURL = URL(string: serverURL), let token = keychain.get(.apiToken) else { return }
-        let data = try await rawRequest(baseURL: baseURL, path: "/api/v1/admin/backups", method: "POST", body: Data("{}".utf8), token: token)
-        if let decoded = try? JSONDecoder().decode(AdminBackupInfo.self, from: data) {
-            lastBackup = decoded
-        } else {
-            await fetchAdminOverview()
-        }
+        guard let apiClient else { throw FeitinAPIError.unauthorized }
+        lastBackup = try await apiClient.createAdminBackup()
     }
 
     // MARK: - Private
+
+    private func completeSignIn(serverURL: String, token: String, user: User) async {
+        keychain.set(serverURL, for: .serverURL)
+        keychain.set(token, for: .apiToken)
+        saveProfile(user)
+
+        self.serverURL = serverURL
+        configureSession(serverURL: serverURL, token: token)
+        self.authState = .signedIn
+
+        _ = await notifications.requestAuthorization()
+        await syncNow()
+    }
+
+    private func saveProfile(_ user: User) {
+        currentUser = user
+        userEmail = user.email
+        keychain.set(user.email, for: .userEmail)
+        if let data = try? JSONEncoder().encode(user) {
+            keychain.set(String(decoding: data, as: UTF8.self), for: .userProfile)
+        }
+    }
 
     private func configureSession(serverURL: String, token: String) {
         guard let url = URL(string: serverURL) else { return }
@@ -1049,25 +1102,74 @@ final class AppViewModel {
             .appendingPathComponent("feitin-state.json")
         let offlineStore = OfflineStore(fileURL: storeURL)
         self.apiClient = client
-        self.store = offlineStore
-        self.syncEngine = SyncEngine(api: client, store: offlineStore, initialState: LocalState(userID: currentUser?.id))
+        self.syncEngine = SyncEngine(api: client, store: offlineStore, userID: currentUser?.id)
+        self.sseClient = SSEClient(baseURL: url, bearerToken: token)
 
         Task {
             await reloadFromStore()
             await reconcileNotifications()
-            await sseClient.start(baseURL: url, token: token) { [weak self] in
-                await self?.syncNow()
-            }
+            await startEventStream()
         }
     }
 
     private func reloadFromStore() async {
-        guard let store else { return }
-        guard let state = try? await store.load(forUserID: currentUser?.id) else { return }
-        self.projects = state.projects
-        self.sections = state.sections
-        self.tasks = state.tasks
-        self.outboxCount = state.outbox.count
+        guard let engine = syncEngine else { return }
+        do {
+            let state = try await engine.load()
+            if engine === syncEngine { publish(state) }
+        } catch {
+            if engine === syncEngine { syncError = error.localizedDescription }
+        }
+    }
+
+    private func publish(_ state: LocalState) {
+        let visible = state.projectingOutbox()
+        projects = visible.projects
+        sections = visible.sections
+        tasks = visible.tasks
+        outboxCount = state.outbox.count
+    }
+
+    private func reportRejections(from engine: SyncEngine) async {
+        guard let rejected = await engine.takeRejections().last, engine === syncEngine else { return }
+        rejectedChangeMessage = "O servidor recusou uma alteração: \(rejected.error ?? "sem detalhes")"
+    }
+
+    private func startEventStream() async {
+        guard let engine = syncEngine, let sseClient else { return }
+        await sseClient.start { [weak self] signal in
+            await self?.handle(signal, from: engine)
+        }
+    }
+
+    private func handle(_ signal: SSESignal, from engine: SyncEngine) async {
+        guard engine === syncEngine else { return }
+        switch signal {
+        case .connected:
+            await refreshProfile()
+            await syncNow()
+        case .changed:
+            await syncNow()
+        case .unauthorized:
+            signOut()
+        }
+    }
+
+    /// Only a 401 ends the session; any other failure keeps the cached profile
+    /// until the next connection.
+    private func refreshProfile() async {
+        guard let apiClient, let engine = syncEngine else { return }
+        do {
+            let user = try await apiClient.me()
+            guard engine === syncEngine else { return }
+            saveProfile(user)
+            try await engine.bind(userID: user.id)
+        } catch {
+            guard engine === syncEngine else { return }
+            if error as? FeitinAPIError == .unauthorized {
+                signOut()
+            }
+        }
     }
 
     private func rawRequest(baseURL: URL, path: String, method: String, body: Data?, token: String?) async throws -> Data {

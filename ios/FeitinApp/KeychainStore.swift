@@ -10,6 +10,7 @@ final class KeychainStore: Sendable {
         case serverURL
         case apiToken
         case userEmail
+        case userProfile
     }
 
     private init() {}
