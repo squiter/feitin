@@ -68,7 +68,7 @@ Findings from simulator QA on iOS and Android, approved on 2026-12-28 except QA-
 |---|---|---|---|---|
 | QA-01 | iOS real-time sync never connects | `confirmed` | `shipped` | `v0.13.0`. Uses `/api/v1/sync/events`, reconnects on foreground and never overlaps syncs |
 | QA-02 | iOS Admin shows no users, snapshots or version | `confirmed` | `shipped` | `v0.13.0`. Matches the server contract, with separate loading, error and empty states |
-| QA-03 | iOS manual reminders do not alert | `confirmed` | `in-progress` | `v0.13.0`. Extra reminders are stored and scheduled on the device; background alert verified in the simulator. Physical iPhone check pending |
+| QA-03 | iOS manual reminders do not alert | `confirmed` | `shipped` | `v0.13.0`. Extra reminders are stored and scheduled on the device; alerts confirmed on a physical iPhone |
 | QA-04 | iOS Quick Add in Today creates an undated Inbox task | `confirmed` | `shipped` | `v0.13.0`. Defaults to today; a date in the text wins |
 | QA-05 | Remove the deprecated collaborator invite from iOS and Android Admin | `confirmed` | `shipped` | `v0.13.0`. One independent-account invite, as on Web |
 | QA-06 | Localized email validation on iOS and Android auth forms | `confirmed` | `shipped` | `v0.13.0`. Checked before sending, beside the field; server errors are mapped to Portuguese |
@@ -77,11 +77,11 @@ Findings from simulator QA on iOS and Android, approved on 2026-12-28 except QA-
 | QA-09 | Android `+ Nova seção` row looks unpolished | `reported` | `shipped` | `v0.13.0`. A quiet action that becomes a name field when tapped |
 | QA-10 | iOS invite request contrast | `reported` | `shipped` | `v0.13.0`. Only placeholders failed WCAG AA: 2.41:1, now 5.53:1 (computed from theme colors) |
 | QA-11 | iOS user profile missing after relaunch | `confirmed` | `shipped` | `v0.13.0`. The profile is restored offline. The same startup path also discarded queued offline changes; they now survive relaunch |
-| QA-12 | iOS input accepted only one key | `investigate` | `in-progress` | No cause in the view code; multi-character input passes in the simulator. Physical iPhone check pending |
+| QA-12 | iOS input accepted only one key | `investigate` | `declined` | Not an app defect: it happened only in the simulator and does not occur on a physical iPhone |
 | QA-13 | iOS move task between lists/sections and add inside a section | `decision` | `shipped` | `v0.13.0`. List and section pickers plus `+ Tarefa`; editing keeps the full recurrence rule |
 | QA-14 | iOS invite signup and password reset from login | `decision` | `shipped` | `v0.13.0`. Accepts a link or a code |
 | QA-15 | iOS Todoist `.zip` import | `decision` | `deferred` | Already `⚠️` in the feature matrix; iOS accepts CSV only |
-| QA-16 | Complete native QA coverage | `investigate` | `in-progress` | Passed on both: valid invites, password reset, API tokens, daily recurrence, Todoist CSV import. JSON restore passed on both after QA-17. Passkeys pending: they need a real domain and a physical device |
+| QA-16 | Complete native QA coverage | `investigate` | `in-progress` | Passed on both: valid invites, password reset, API tokens, daily recurrence, Todoist CSV import. JSON restore passed on both after QA-17. Passkeys pending: they need a real domain and a physical device. No Android device is available for now |
 | QA-17 | iOS JSON restore fails | `confirmed` | `shipped` | `v0.13.0`. Uses `POST /api/v1/account/import`, sends pending changes first and reloads the local cache |
 | QA-18 | iOS clear account data fails | `confirmed` | `shipped` | `v0.13.0`. Uses `POST /api/v1/account/clear-data`, requires typing `LIMPAR` and keeps the session |
 | QA-19 | Restoring a JSON backup duplicates existing data | `decision` | `shipped` | `v0.13.0`. Existing items are skipped and never changed. Matches by ID, then by content, so repeated restores create nothing |
