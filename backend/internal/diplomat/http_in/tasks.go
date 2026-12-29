@@ -41,6 +41,7 @@ type recurrenceWire struct {
 
 type taskWire struct {
 	ID              string          `json:"id"`
+	Code            string          `json:"code,omitempty"`
 	ProjectID       string          `json:"project_id"`
 	SectionID       *string         `json:"section_id,omitempty"`
 	CreatedByUserID string          `json:"created_by_user_id"`
@@ -546,6 +547,7 @@ func taskModelToWire(t models.Task) taskWire {
 	}
 	return taskWire{
 		ID:              t.ID,
+		Code:            t.Code,
 		ProjectID:       t.ProjectID,
 		SectionID:       t.MaybeSectionID,
 		CreatedByUserID: t.CreatedByUserID,

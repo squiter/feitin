@@ -31,6 +31,11 @@ describe('searchLocalData', () => {
     expect(secRes.sections.map((s) => s.section.id)).toEqual(['s1']);
   });
 
+  it('matches task codes case-insensitively', () => {
+    const coded = tasks.map((t) => (t.id === 't2' ? { ...t, code: 'FED-01' } : t));
+    expect(searchLocalData('fed-01', projects, sections, coded).tasks.map((r) => r.task.id)).toEqual(['t2']);
+  });
+
   it('supports p1-p4 priority and @label filters and ranks open tasks before completed', () => {
     const p1 = searchLocalData('p1', projects, sections, tasks);
     expect(p1.tasks.map((r) => r.task.id)).toEqual(['t1']);

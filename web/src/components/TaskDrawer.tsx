@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import type { Project, RecurrenceMode, RecurrenceRule, RecurrenceUnit, Reminder, Section, Task, TaskPriority } from '../domain/types';
+import { useEffect, useState, type FormEvent } from 'react';
+import type { Comment, Project, RecurrenceMode, RecurrenceRule, RecurrenceUnit, Reminder, Section, Task, TaskPriority } from '../domain/types';
 import { addDaysISO, nextSaturdayISO, todayISO } from '../domain/views';
 import { api } from '../sync/api';
 import { formatReminderDateTime } from '../sync/push';
@@ -27,9 +27,120 @@ interface TaskDrawerProps {
     clear_recurrence?: boolean;
   }) => void;
   onDelete: () => void;
+  comments: Comment[];
+  currentUserId: string;
+  /** Creates a comment, or edits it when `commentId` is given. */
+  onSaveComment: (body: string, commentId?: string) => void;
+  onDeleteComment: (commentId: string) => void;
+  onCopyCode: (code: string) => void;
 }
 
-export function TaskDrawer({ task, projects, sections, onClose, onUpdate, onDelete }: TaskDrawerProps) {
+type TaskCommentsProps = Pick<TaskDrawerProps, 'comments' | 'currentUserId' | 'onSaveComment' | 'onDeleteComment'>;
+
+function TaskComments({ comments, currentUserId, onSaveComment, onDeleteComment }: TaskCommentsProps) {
+  const [draft, setDraft] = useState('');
+  const [editing, setEditing] = useState<{ id: string; body: string } | null>(null);
+
+  function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    const body = draft.trim();
+    if (!body) return;
+    onSaveComment(body);
+    setDraft('');
+  }
+
+  function handleSaveEdit(e: FormEvent, comment: Comment) {
+    e.preventDefault();
+    const body = editing?.body.trim();
+    if (!body) return;
+    if (body !== comment.body) onSaveComment(body, comment.id);
+    setEditing(null);
+  }
+
+  return (
+    <section className="comments" aria-labelledby="drawer-comments-title">
+      <h3 id="drawer-comments-title">Comentários</h3>
+      {comments.length > 0 && (
+        <ul className="comment-list">
+          {comments.map((c) => (
+            <li key={c.id} className="comment">
+              <div className="comment-head">
+                <strong>{c.author_name}</strong>
+                <span>
+                  {formatReminderDateTime(c.created_at)}
+                  {c.updated_at !== c.created_at ? ' · editado' : ''}
+                </span>
+              </div>
+              {editing?.id === c.id ? (
+                <form onSubmit={(e) => handleSaveEdit(e, c)}>
+                  <textarea
+                    className="comment-input"
+                    rows={3}
+                    maxLength={4000}
+                    autoFocus
+                    aria-label="Editar comentário"
+                    value={editing.body}
+                    onChange={(e) => setEditing({ id: c.id, body: e.target.value })}
+                  />
+                  <div className="comment-actions">
+                    <button type="submit" disabled={!editing.body.trim()}>
+                      Salvar
+                    </button>
+                    <button type="button" onClick={() => setEditing(null)}>
+                      Cancelar
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  <p className="comment-body">{c.body}</p>
+                  {c.author_user_id === currentUserId && (
+                    <div className="comment-actions">
+                      <button type="button" onClick={() => setEditing({ id: c.id, body: c.body })}>
+                        Editar
+                      </button>
+                      <button type="button" onClick={() => onDeleteComment(c.id)}>
+                        Excluir
+                      </button>
+                    </div>
+                  )}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <form onSubmit={handleSubmit}>
+        <textarea
+          className="comment-input"
+          rows={3}
+          maxLength={4000}
+          aria-label="Novo comentário"
+          placeholder="Escreva um comentário..."
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+        <button type="submit" className="btn-secondary" disabled={!draft.trim()}>
+          Comentar
+        </button>
+      </form>
+    </section>
+  );
+}
+
+export function TaskDrawer({
+  task,
+  projects,
+  sections,
+  onClose,
+  onUpdate,
+  onDelete,
+  comments,
+  currentUserId,
+  onSaveComment,
+  onDeleteComment,
+  onCopyCode,
+}: TaskDrawerProps) {
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description ?? '');
   const [dueDate, setDueDate] = useState(task.due_date ?? '');
@@ -135,9 +246,22 @@ export function TaskDrawer({ task, projects, sections, onClose, onUpdate, onDele
   return (
     <aside className="drawer" aria-label="Detalhes da tarefa">
       <div className="drawer-header">
-        <span className="nav-label" style={{ padding: 0 }}>
-          Detalhes
-        </span>
+        <div className="drawer-heading">
+          <span className="nav-label" style={{ padding: 0 }}>
+            Detalhes
+          </span>
+          {task.code && (
+            <button
+              type="button"
+              className="drawer-code"
+              aria-label={`Copiar código ${task.code}`}
+              title="Copiar código"
+              onClick={() => onCopyCode(task.code!)}
+            >
+              {task.code}
+            </button>
+          )}
+        </div>
         <button type="button" className="btn-secondary" onClick={onClose}>
           Fechar
         </button>
@@ -454,6 +578,14 @@ export function TaskDrawer({ task, projects, sections, onClose, onUpdate, onDele
           + Agendar lembrete
         </button>
       </div>
+
+      <TaskComments
+        key={task.id}
+        comments={comments}
+        currentUserId={currentUserId}
+        onSaveComment={onSaveComment}
+        onDeleteComment={onDeleteComment}
+      />
 
       <div className="drawer-footer">
         <span style={{ color: 'var(--t4)' }}>Sincronizado</span>

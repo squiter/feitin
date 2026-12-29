@@ -12,13 +12,10 @@ Open work in priority order, matching the Feitin Dev list. Details are in the se
 
 | Priority | Item | Status |
 |---|---|---|
-| P1 | New password: show/hide button and 8-character minimum | `planned` |
 | P2 | Location-based reminders (iOS and Android) | `planned` |
 | P3 | Manual Calendar export button | `planned` |
 | P3 | Alexa voice capture | `planned` |
 | P3 | Transactional email (optional SMTP) | `planned` |
-| P4 | Task comments | `deferred` |
-| P4 | Short task codes (e.g. `FED-01`) | `deferred` |
 
 ---
 
@@ -59,7 +56,7 @@ Explicitly deferred until v0 is in daily use.
 | Subtasks | `deferred` | Deferred for a future release |
 | Labels (`@tags`) | `shipped` | Shipped in `v0.2.0` (`0006_priorities_labels.sql`, Quick Add `@tag`, TaskDrawer editor, clickable tag chips, Todoist inline `@tag` import) |
 | Task assignees on shared projects | `deferred` | Moved from v0 |
-| Task comments | `deferred` | Idea, not designed yet. Moved from v0. Open questions: personal lists as well as shared ones, notifications to other members, and MCP/CLI access |
+| Task comments | `shipped` | Shipped in `v0.17.0` on Web, iOS, Android, MCP and CLI (`0015_task_codes_comments.sql`). Plain text on any list, offline-first; authors edit and delete their own. No automatic entries and no notifications to other members |
 | Saved filters (custom query language) & sidebar favorites | `deferred` | — |
 | Global instant search (`⌘K` / Search bar) & completed task history | `shipped` | Shipped in `v0.2.0` (`web/src/domain/search.ts`, `⌘K` / 🔍 modal, accent-insensitive search across open/completed tasks, lists, sections, `p1`–`p4`, and `@tags`) |
 | Full keyboard shortcuts (`q`/`n`, `j/k`, `e`, etc.) | `shipped` | Shipped in `v0.6.0`, enhanced in `v0.12.3` (`q`/`n` floating **Nova tarefa** Quick Add modal + `+ Nova tarefa` header trigger, `Esc` blur on inline Quick Add, `/`, `⌘K`, `j`/`k`, `Enter`/`e`, `x`, `g t`/`g i`/`g u`, `?`) |
@@ -70,7 +67,7 @@ Explicitly deferred until v0 is in daily use.
 | Cloud VPS deployment guide (e.g., Hetzner) + automated off-site backup to NAS | `shipped` | Published in `docs/hetzner-deploy.md` (Hetzner + Caddy + SQLite online backups + off-site sync) |
 | Personal Access Tokens (PAT) for non-browser clients | `shipped` | Shipped in `v0.4.0` (`0009_api_tokens.sql`, `ftn_...` Bearer tokens, Settings UI) |
 | Feitin CLI (`feitin-cli` / subcommands) | `shipped` | Shipped in `v0.4.0` (`backend/cmd/feitin-cli`: `me`, `projects`, `tasks`, `search`, `add`, `done`, `reopen`, `delete`, `--json`). `add-project` shipped in `v0.15.0` |
-| Feitin MCP server | `shipped` | Shipped in `v0.4.0`, expanded to **19 tools** in `v0.12.2` across both `feitin-cli mcp` (stdio) and `POST /api/v1/mcp` (Streamable HTTP) with full project/section/task/reminder CRUD, recurrence/section schema fields, and reflection regression guards (`docs/cli-mcp.md`) |
+| Feitin MCP server | `shipped` | Shipped in `v0.4.0`, expanded to **19 tools** in `v0.12.2` and **23** in `v0.17.0` (comments) across both `feitin-cli mcp` (stdio) and `POST /api/v1/mcp` (Streamable HTTP) with full project/section/task/reminder CRUD, recurrence/section schema fields, and reflection regression guards (`docs/cli-mcp.md`) |
 | Todoist API Token one-click importer | `deferred` | Optional direct API import (full-backup `.zip` upload already shipped in Slice 7) |
 | Isolated guest invites (multi-household / non-shared accounts) | `shipped` | Shipped in `v0.3.0` (`0007_account_scope.sql`, `household` collaborator vs `isolated` independent user invites across REST, sync pull/push, reminders, SSE, and Settings UI) |
 | Data backup & restore (in-app export/import & snapshot restore) | `shipped` | Shipped in `v0.7.0` (automatic daily `VACUUM INTO` SQLite backups with 14-day retention, admin snapshot create/download, and per-user JSON export/restore in Settings) |
@@ -112,7 +109,7 @@ Findings from simulator QA on iOS and Android, approved on 2026-12-28 except QA-
 | Bulk editing (multi-select tasks to set due dates, move lists/sections, complete, or delete) | `deferred` | Batch actions across multiple selected tasks |
 | Recurrence end dates (`até 31/12` / `until dec 31`) | `deferred` | Requires adding `recurrence_until` column and stopping rule in backend recurrence engine |
 | Monthly ordinal recurrence (`toda primeira segunda do mês` / `última sexta` / `every last friday`) | `deferred` | Requires extending backend `RecurrenceRule` with ordinal weekday-of-month semantics |
-| Short task codes (e.g. `FED-01`, as in Jira or Linear) | `deferred` | Idea, not designed yet. A unique, readable code per task, mainly to cite tasks in MCP and code work. It must stay discreet in the UI, such as small muted text in a corner of the card. Open questions: how each list gets its prefix, whether codes are opt-in per list, what happens when a task moves to another list, and how tasks created offline get a number without collisions |
+| Short task codes (e.g. `FED-01`, as in Jira or Linear) | `shipped` | Shipped in `v0.17.0`. Every list has a prefix from its name; existing tasks were numbered by creation date. A task keeps its code when it moves. Small muted text on cards and details; accepted by MCP, CLI and search. See [architecture](architecture.md#task-codes) |
 | File attachments (images/PDFs in comments stored on Docker volume) | `deferred` | Revisit after comments land in v1 |
 | Native iOS companion app (SwiftUI) | `shipped` | Shipped in `v0.9.0`–`v0.9.1` (`FeitinCore` + `FeitinApp`, TestFlight, native bearer sessions, 1Password AutoFill, cross-device Passkeys, local notifications) |
 | Native Android companion app (Kotlin + Jetpack Compose) | `shipped` | `v0.12.0`: source build and private signed APK delivery on release tags. Testers sign in at `/android` and tap **Baixar APK** to download the current version on demand. See [Android setup](../README.md#native-android-app) and [parity](feature-matrix.md). |
@@ -121,7 +118,7 @@ Findings from simulator QA on iOS and Android, approved on 2026-12-28 except QA-
 | MCP `2026-07-28` with a short-lived tool list | `shipped` | Shipped in `v0.15.0` on `POST /api/v1/mcp` and `feitin-cli mcp`. Clients may cache the tool list for two hours, so new tools can take that long to appear after an upgrade. Earlier revisions still work. Both servers share one tool list |
 | Local Raycast extension (macOS) | `shipped` | Local extension under `raycast/` (`Quick Add Task` inline no-view, `Create Task` form with live NL preview, `Today's Tasks` view) using PAT (`ftn_...`) auth |
 | App icon badge with overdue + today tasks (iOS and Android) | `shipped` | Shipped in `v0.16.0`. iOS: exact count, refreshed on every change and at the next three midnights without opening the app. Android: count on the daily digest notification only, since Android has no public API for a badge without a notification. Not on the installed PWA or the Hoje tab |
-| New password: show/hide button and 8-character minimum | `planned` | Backend, Web, iOS and Android. Lowers the minimum from 10 to 8 characters |
+| New password: show/hide button and 8-character minimum | `shipped` | Shipped in `v0.17.0`. The minimum went from 10 to 8 characters. The button is new on Web; iOS and Android already had it |
 | Manual Calendar export button ("Adicionar ao calendário") | `planned` | Webapp: client-side `.ics` (RFC 5545) download + Google Calendar deep link. iOS: native `EKEventEditViewController` (`EventKitUI`) pre-filled sheet with write-only permission (`NSCalendarsWriteOnlyAccessUsageDescription`) |
 | Alexa voice capture (Custom Alexa Skill → Feitin backend) | `planned` | Free Development-mode Custom Alexa Skill pointing directly to `POST /api/v1/integrations/alexa` (HTTPS via Caddy, zero AWS Lambda), verifying Skill `applicationId`/signature and reusing the PT-BR Quick Add parser |
 | Location-based reminders (geofencing on native iOS / Android) | `planned` | Trigger local notifications on arriving at / leaving a saved place (e.g. Home, Market, Work) using native `CLCircularRegion` / `UNLocationNotificationTrigger` (iOS) and `GeofencingClient` (Android), keeping live GPS coordinates on-device without tracking user location on the server |

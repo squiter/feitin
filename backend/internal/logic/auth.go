@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	MinPasswordLength    = 10
+	MinPasswordLength    = 8
 	MaxPasswordLength    = 128
 	MinDisplayNameLength = 1
 	MaxDisplayNameLength = 80
@@ -125,7 +125,7 @@ func ValidateDisplayName(raw string) (string, error) {
 func ValidatePassword(raw string) error {
 	n := utf8.RuneCountInString(raw)
 	if n < MinPasswordLength {
-		return domainerrors.Wrap(domainerrors.ErrInvalidInput, "password must be at least 10 characters")
+		return domainerrors.Wrap(domainerrors.ErrInvalidInput, "password must be at least 8 characters")
 	}
 	if n > MaxPasswordLength {
 		return domainerrors.Wrap(domainerrors.ErrInvalidInput, "password must be at most 128 characters")

@@ -10,8 +10,8 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 |---|---|---|
 | Account | Email and password, first admin, invite signup and requests, password reset, Autofill, passkeys, PATs and a copyable MCP setup prompt | Credential Manager requires [signing certificate association](../README.md#native-android-app) and a compatible provider. |
 | Navigation | Hoje, Em breve, Listas (including Inbox), Ajustes | Native Back, task detail sheets, pull to refresh. No desktop keyboard shortcuts. |
-| Tasks | Overdue rescheduling, completion history, undo, priorities, labels, description, deadline, relative dates, fixed and completion-relative recurrence, manual ordering | Long-press drag handle. |
-| Quick Add and search | PT-BR/EN parser, shorthands, live chips and list/section suggestions, accent-insensitive offline search | Native keyboard input. |
+| Tasks | Overdue rescheduling, completion history, undo, priorities, labels, description, deadline, relative dates, fixed and completion-relative recurrence, manual ordering, comments, short codes | Long-press drag handle. |
+| Quick Add and search | PT-BR/EN parser, shorthands, live chips and list/section suggestions, accent-insensitive offline search, including task codes | Native keyboard input. |
 | Lists | Personal and shared list editing, collapsible sections, sharing by email, member management, accept/decline invites | Online access required to change members. |
 | Sync | Offline startup, persistent outbox, idempotent replay, delta pull, revocations, cursor rollback and foreground SSE | App updates via APK, not the service worker. |
 | Notifications | Local timed reminders, extra reminders, daily digest, system permission and reminder channel recovery, tap to open, overdue + today count on the app icon while the daily digest is showing | The icon count depends on the launcher; some show only a dot. App permissions are separate from the browser. Exact timing depends on Android permissions. Extra reminders from another device are fetched when the task opens. |
@@ -25,7 +25,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 
 | Category | Feature | Webapp (PWA) | iOS Native App | Notes |
 |---|---|---|---|---|
-| **Auth & Security** | Email + password login & invite-only signup | ✅ | ✅ | Native clients use `Origin` and bearer sessions, not PATs. iOS: **Tenho convite** accepts a link or a code; the first admin account is created on Web or Android |
+| **Auth & Security** | Email + password login & invite-only signup | ✅ | ✅ | Passwords need 8 characters or more and can be shown while typing. Native clients use `Origin` and bearer sessions, not PATs. iOS: **Tenho convite** accepts a link or a code; the first admin account is created on Web or Android |
 | | Password reset with an admin link | ✅ | ✅ | iOS: **Redefinir senha** on the login screen, link or code |
 | | 1Password / iOS AutoFill recognition | ✅ | ✅ | iOS `.textContentType(.username/.password/.URL)` + backend `/.well-known/apple-app-site-association` |
 | | Portable Passkeys (WebAuthn — 1Password, iCloud, Bitwarden, YubiKey) | ✅ | ✅ | iOS uses `ASAuthorizationController` (`PasskeyAuthManager.swift`) |
@@ -48,8 +48,10 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | | Relative date labels on task cards (`±6` days: `Hoje`, `Amanhã`, `Ontem`, `Em N dias` / `Há N dias`) | ✅ | ✅ | Falls back to `DD-MM-YYYY` beyond 6 days |
 | | Fixed & completion-relative recurrence (`todo dia`, `todo! 2 sem`, `every last day`, etc.) | ✅ | ✅ | |
 | | Drag-and-drop task reordering (`sort_order` synced) | ✅ | ✅ | Web: pointer + touch handle/long-press; iOS: native `.onMove` |
-| | Undo toast (`Desfazer`) on complete / delete | ✅ | ✅ | |
-| **Search & Shortcuts** | Offline instant search (accent-insensitive, `p1`–`p4`, `@tag`, descriptions) | ✅ | ✅ | |
+| | Undo toast (`Desfazer`) on complete / delete | ✅ | ✅ | Undoing a deletion keeps the task's code, comments and reminders |
+| | Task comments (add offline, edit and delete your own) | ✅ | ✅ | Plain text, on personal and shared lists. No notification to other members |
+| | Short task codes (`FED-01`) on cards and details; tap in the details to copy | ✅ | ✅ | Assigned by the server, so a task created offline gets its code on the next sync |
+| **Search & Shortcuts** | Offline instant search (accent-insensitive, `p1`–`p4`, `@tag`, descriptions, task codes) | ✅ | ✅ | |
 | | Desktop keyboard shortcuts (`⌘K`, `/`, `q`/`n` floating Quick Add modal, `j`/`k`, `Enter`, `x`, `g t`/`i`/`u`, `?`) | ✅ | — | Desktop-focused |
 | | Right-click task menu (complete, reschedule, move to list, priority, delete) | ✅ | — | Desktop-focused |
 | **Sync & Offline** | Offline-first local store + idempotent outbox + delta pull | ✅ | ✅ | Web: IndexedDB; iOS: `OfflineStore` JSON |
@@ -62,11 +64,11 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | | Opt-in Daily Digest (`"X tarefas para hoje"`) with time picker | ✅ | ✅ | |
 | | App icon badge (overdue + due today) | ❌ | ✅ | iOS: needs notification permission, works with local notifications turned off in Feitin. Updates at midnight for up to three days without opening the app |
 | | First-session notification opt-in prompt | ✅ | ✅ | Web shows recovery instructions on denial or timeout. The `/android` installation page does not request Web Push. |
-| **Data & Backup** | Portable account JSON export & restore | ✅ | ✅ | Restore skips lists, sections and tasks that already exist and never changes them |
+| **Data & Backup** | Portable account JSON export & restore | ✅ | ✅ | Restore skips lists, sections, tasks and comments that already exist and never changes them. Restored tasks get new codes |
 | | Todoist backup importer (`.csv` / `.zip`) | ✅ | ⚠️ | Web: `.zip` + `.csv`; iOS: multi-file `.csv` only, by decision |
 | | Force resync (clear local cache) & Clear Account Data | ✅ | ✅ | |
 | **Sharing & MCP** | Granular per-list sharing (`project_members`, email invites, in-app accept/decline) | ✅ | ✅ | Shipped in `v0.10.0` (`0014_project_shares.sql`) |
-| | Remote Streamable HTTP MCP (`POST /api/v1/mcp`) + local `feitin-cli` / stdio MCP | ✅ | — | Full 19-tool API parity (projects, sections, tasks + recurrence, reminders) with one shared tool list, MCP `2026-07-28` and earlier revisions. The CLI also creates lists with `add-project` |
+| | Remote Streamable HTTP MCP (`POST /api/v1/mcp`) + local `feitin-cli` / stdio MCP | ✅ | — | Full 23-tool API parity (projects, sections, tasks + recurrence, comments, reminders) with one shared tool list, MCP `2026-07-28` and earlier revisions. The CLI also creates lists with `add-project` |
 | | Local macOS Raycast extension (`raycast/`) | — | — | macOS companion (`Quick Add Task` inline, `Create Task` form, `Today's Tasks` list via PAT `ftn_...`) |
 | **Admin** | Admin invite link for a new independent account (+ iOS `ShareLink`) | ✅ | ✅ | Sharing is per list |
 | | Admin Users panel (list, delete, 24h single-use password reset links) | ✅ | ✅ | |

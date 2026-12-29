@@ -141,6 +141,7 @@ func TaskRowToModel(row tasksdb.TaskRow) (models.Task, error) {
 
 	return models.Task{
 		ID:               row.ID,
+		Code:             row.Code,
 		ProjectID:        row.ProjectID,
 		MaybeSectionID:   cloneStringPtr(row.MaybeSectionID),
 		CreatedByUserID:  row.CreatedByUserID,
@@ -205,6 +206,46 @@ func TaskModelToRow(t models.Task) tasksdb.TaskRow {
 	}
 
 	return row
+}
+
+// CommentRowToModel converts a SQLite CommentRow to a domain Comment.
+func CommentRowToModel(row tasksdb.CommentRow) (models.Comment, error) {
+	createdAt, err := time.Parse(time.RFC3339, row.CreatedAt)
+	if err != nil {
+		return models.Comment{}, fmt.Errorf("parse comment created_at: %w", err)
+	}
+	updatedAt, err := time.Parse(time.RFC3339, row.UpdatedAt)
+	if err != nil {
+		return models.Comment{}, fmt.Errorf("parse comment updated_at: %w", err)
+	}
+	maybeDeletedAt, err := parseOptionalRFC3339(row.MaybeDeletedAt)
+	if err != nil {
+		return models.Comment{}, fmt.Errorf("parse comment deleted_at: %w", err)
+	}
+	return models.Comment{
+		ID:                row.ID,
+		TaskID:            row.TaskID,
+		MaybeAuthorUserID: cloneStringPtr(row.MaybeAuthorUserID),
+		AuthorName:        row.AuthorName,
+		Body:              row.Body,
+		CreatedAt:         createdAt.UTC(),
+		UpdatedAt:         updatedAt.UTC(),
+		MaybeDeletedAt:    maybeDeletedAt,
+	}, nil
+}
+
+// CommentModelToRow converts a domain Comment to a SQLite CommentRow.
+func CommentModelToRow(c models.Comment) tasksdb.CommentRow {
+	return tasksdb.CommentRow{
+		ID:                c.ID,
+		TaskID:            c.TaskID,
+		MaybeAuthorUserID: cloneStringPtr(c.MaybeAuthorUserID),
+		AuthorName:        c.AuthorName,
+		Body:              c.Body,
+		CreatedAt:         c.CreatedAt.UTC().Format(time.RFC3339),
+		UpdatedAt:         c.UpdatedAt.UTC().Format(time.RFC3339),
+		MaybeDeletedAt:    formatOptionalRFC3339(c.MaybeDeletedAt),
+	}
 }
 
 func parseOptionalRFC3339(maybe *string) (*time.Time, error) {

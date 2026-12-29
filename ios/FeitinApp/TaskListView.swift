@@ -478,7 +478,7 @@ struct TaskListView: View {
 
     @ViewBuilder
     private func taskRow(_ task: FeitinTask) -> some View {
-        TaskRowView(task: task) {
+        TaskRowView(task: task, commentCount: viewModel.commentsByTask[task.id]?.count ?? 0) {
             Task { await viewModel.toggleComplete(task) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -557,6 +557,7 @@ struct TaskListView: View {
 private struct TaskRowView: View {
     @Environment(\.colorScheme) private var colorScheme
     let task: FeitinTask
+    let commentCount: Int
     let onToggle: () -> Void
 
     var body: some View {
@@ -596,7 +597,26 @@ private struct TaskRowView: View {
                                 .foregroundStyle(FeitinTheme.lavenderText(colorScheme))
                         }
                     }
+
+                    if commentCount > 0 {
+                        Label("\(commentCount)", systemImage: "bubble.left")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel(commentCount == 1 ? "1 comentário" : "\(commentCount) comentários")
+                    }
+
+                    Spacer(minLength: 0)
+
+                    if let code = task.code {
+                        Text(code)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .frame(maxHeight: .infinity, alignment: .bottom)
+                    }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

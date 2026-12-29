@@ -26,7 +26,7 @@ type SyncDeps struct {
 	Now       func() time.Time
 }
 
-// PullSync returns all visible projects, sections, and tasks (including tombstones) changed after sinceSeq.
+// PullSync returns all visible projects, sections, tasks, and comments (including tombstones) changed after sinceSeq.
 func PullSync(ctx context.Context, actor models.User, sinceSeq int64, deps SyncDeps) (models.SyncPullResult, error) {
 	if err := logic.ValidateSyncCursor(sinceSeq); err != nil {
 		return models.SyncPullResult{}, err
@@ -71,11 +71,21 @@ func PullSync(ctx context.Context, actor models.User, sinceSeq int64, deps SyncD
 		tasks = append(tasks, t)
 	}
 
+	comments := make([]models.Comment, 0, len(delta.Comments))
+	for _, row := range delta.Comments {
+		c, err := adapters.CommentRowToModel(row)
+		if err != nil {
+			return models.SyncPullResult{}, err
+		}
+		comments = append(comments, c)
+	}
+
 	return models.SyncPullResult{
 		Cursor:            delta.Cursor,
 		Projects:          projects,
 		Sections:          sections,
 		Tasks:             tasks,
+		Comments:          comments,
 		RevokedProjectIDs: delta.RevokedProjectIDs,
 	}, nil
 }
@@ -430,6 +440,66 @@ func applyOneSyncMutation(
 			return "", "", "", err
 		}
 		return proj.Visibility, proj.OwnerUserID, "task", nil
+
+	case models.SyncMutationTaskRestore:
+		restored, err := RestoreTask(ctx, actor, m.EntityID, deps.TaskDeps)
+		if err != nil {
+			return "", "", "", err
+		}
+		proj, err := getAccessibleProject(ctx, actor, restored.ProjectID, deps.TaskDeps)
+		if err != nil {
+			return "", "", "", err
+		}
+		return proj.Visibility, proj.OwnerUserID, "task", nil
+
+	case models.SyncMutationCommentUpsert:
+		body := ""
+		if m.MaybeCommentBody != nil {
+			body = *m.MaybeCommentBody
+		}
+		_, task, err := getAccessibleComment(ctx, actor, m.EntityID, deps.TaskDeps)
+		if err == nil {
+			if _, err := UpdateComment(ctx, actor, m.EntityID, body, deps.TaskDeps); err != nil {
+				return "", "", "", err
+			}
+		} else {
+			if !errors.Is(err, domainerrors.ErrNotFound) {
+				return "", "", "", err
+			}
+			// An ID that belongs to a comment actor cannot see fails as a conflict on insert.
+			taskID := ""
+			if m.MaybeCommentTaskID != nil {
+				taskID = strings.TrimSpace(*m.MaybeCommentTaskID)
+			}
+			task, err = getAccessibleTask(ctx, actor, taskID, deps.TaskDeps)
+			if err != nil {
+				return "", "", "", err
+			}
+			taskDepsWithID := deps.TaskDeps
+			taskDepsWithID.NewID = func() string { return m.EntityID }
+			if _, err := CreateComment(ctx, actor, task.ID, body, taskDepsWithID); err != nil {
+				return "", "", "", err
+			}
+		}
+		proj, err := getAccessibleProject(ctx, actor, task.ProjectID, deps.TaskDeps)
+		if err != nil {
+			return "", "", "", err
+		}
+		return proj.Visibility, proj.OwnerUserID, "comment", nil
+
+	case models.SyncMutationCommentDelete:
+		_, task, err := getAccessibleComment(ctx, actor, m.EntityID, deps.TaskDeps)
+		if err != nil {
+			return "", "", "", err
+		}
+		proj, err := getAccessibleProject(ctx, actor, task.ProjectID, deps.TaskDeps)
+		if err != nil {
+			return "", "", "", err
+		}
+		if err := DeleteComment(ctx, actor, m.EntityID, deps.TaskDeps); err != nil {
+			return "", "", "", err
+		}
+		return proj.Visibility, proj.OwnerUserID, "comment", nil
 
 	default:
 		return "", "", "", domainerrors.Wrap(domainerrors.ErrInvalidInput, "unsupported sync mutation type")

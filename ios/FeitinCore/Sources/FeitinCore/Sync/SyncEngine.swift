@@ -31,8 +31,23 @@ public func mergePullIntoState(_ state: LocalState, delta: SyncPullResponse) -> 
         }
     }
 
+    if let incoming = delta.comments {
+        var commentsByID = Dictionary(uniqueKeysWithValues: (next.comments ?? []).map { ($0.id, $0) })
+        for comment in incoming {
+            if comment.deletedAt != nil {
+                commentsByID.removeValue(forKey: comment.id)
+            } else {
+                commentsByID[comment.id] = comment
+            }
+        }
+        next.comments = Array(commentsByID.values)
+    }
+
     if let revoked = delta.revokedProjectIDs, !revoked.isEmpty {
         let revokedSet = Set(revoked)
+        // Cached and incoming tasks: a task may be tombstoned by this very delta.
+        let revokedTaskIDs = Set((state.tasks + delta.tasks).filter { revokedSet.contains($0.projectID) }.map(\.id))
+        next.comments?.removeAll { revokedTaskIDs.contains($0.taskID) }
         for id in revokedSet {
             projectsByID.removeValue(forKey: id)
         }
@@ -232,7 +247,7 @@ public actor SyncEngine {
         var bytes = #"{"mutations":[]}"#.utf8.count
         var count = 0
         for mutation in outbox.prefix(maxBatchCount) {
-            bytes += try encoder.encode(mutation).count + (count == 0 ? 0 : 1)
+            bytes += try encoder.encode(mutation.wireValue).count + (count == 0 ? 0 : 1)
             if bytes > maxBatchBytes { break }
             count += 1
         }
@@ -270,7 +285,8 @@ public actor SyncEngine {
         try await pushOutbox()
 
         let prevCursor = state.cursor
-        let delta = try await api.syncPull(since: prevCursor)
+        // A cache without comments is already past them: pull everything until they arrive.
+        let delta = try await api.syncPull(since: state.comments == nil ? 0 : prevCursor)
 
         if delta.cursor < prevCursor {
             try await rebuildCache()

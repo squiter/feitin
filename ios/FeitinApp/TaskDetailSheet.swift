@@ -24,6 +24,16 @@ struct TaskDetailSheet: View {
     @State private var isLoadingReminders = false
     @State private var isChangingReminders = false
     @State private var reminderMessage: String?
+    @State private var didCopyCode = false
+    @State private var newCommentText = ""
+    @State private var editingCommentID: String?
+    @State private var editingText = ""
+    @State private var commentPendingDeletion: TaskComment?
+
+    /// The code can arrive with a sync while the sheet is open.
+    private var code: String? {
+        viewModel.tasks.first { $0.id == task.id }?.code ?? task.code
+    }
 
     init(task: FeitinTask) {
         self.task = task
@@ -43,6 +53,10 @@ struct TaskDetailSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let code {
+                    codeRow(code)
+                }
+
                 Section("Tarefa") {
                     TextField("Título", text: $title)
                     TextField("Descrição", text: $descriptionText, axis: .vertical)
@@ -104,7 +118,7 @@ struct TaskDetailSheet: View {
                                 Image(systemName: "bell.fill")
                                     .font(.caption)
                                     .foregroundStyle(FeitinTheme.lavenderText(colorScheme))
-                                Text(formattedReminderDate(rem.remindAt))
+                                Text(formattedTimestamp(rem.remindAt))
                                     .font(.subheadline)
                                 Spacer()
                                 Button(role: .destructive) {
@@ -155,6 +169,23 @@ struct TaskDetailSheet: View {
                     }
                 }
                 .listRowBackground(FeitinTheme.cardSurface(colorScheme))
+
+                commentsSection
+            }
+            .alert(
+                "Excluir comentário?",
+                isPresented: Binding(
+                    get: { commentPendingDeletion != nil },
+                    set: { if !$0 { commentPendingDeletion = nil } }
+                ),
+                presenting: commentPendingDeletion
+            ) { comment in
+                Button("Excluir", role: .destructive) {
+                    Task { await viewModel.deleteComment(comment) }
+                }
+                Button("Cancelar", role: .cancel) {}
+            } message: { _ in
+                Text("Essa ação não pode ser desfeita.")
             }
             .feitinScreenBackground()
             .onChange(of: projectID) { _, newProjectID in
@@ -179,6 +210,96 @@ struct TaskDetailSheet: View {
                 }
             }
         }
+    }
+
+    private func codeRow(_ code: String) -> some View {
+        Button {
+            UIPasteboard.general.string = code
+            didCopyCode = true
+        } label: {
+            Text(didCopyCode ? "Copiado!" : code)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(didCopyCode ? "Copiado!" : "Copiar código \(code)")
+        .task(id: didCopyCode) {
+            guard didCopyCode else { return }
+            try? await Task.sleep(for: .seconds(2))
+            didCopyCode = false
+        }
+        .listRowBackground(Color.clear)
+    }
+
+    private var commentsSection: some View {
+        Section("Comentários") {
+            ForEach(viewModel.commentsByTask[task.id] ?? []) { comment in
+                commentRow(comment)
+            }
+
+            TextField("Escreva um comentário", text: $newCommentText, axis: .vertical)
+                .lineLimit(2...6)
+            if newCommentText.unicodeScalars.count > TaskComment.maxBodyLength {
+                Text("O comentário pode ter no máximo \(TaskComment.maxBodyLength) caracteres.")
+                    .font(.footnote)
+                    .foregroundStyle(FeitinTheme.coralText(colorScheme))
+            }
+            Button("Comentar") {
+                let body = newCommentText
+                newCommentText = ""
+                Task { await viewModel.addComment(taskID: task.id, body: body) }
+            }
+            .foregroundStyle(FeitinTheme.goldText(colorScheme))
+            .disabled(TaskComment.normalizedBody(newCommentText) == nil)
+        }
+        .listRowBackground(FeitinTheme.cardSurface(colorScheme))
+    }
+
+    private func commentRow(_ comment: TaskComment) -> some View {
+        let isOwn = viewModel.isOwnComment(comment)
+        let ownName = isOwn ? viewModel.currentUser?.displayName ?? "Você" : ""
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(comment.authorName.isEmpty ? ownName : comment.authorName)
+                .font(.subheadline.weight(.semibold))
+            Text(formattedTimestamp(comment.createdAt) + (comment.isEdited ? " · editado" : ""))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if editingCommentID == comment.id {
+                TextField("Comentário", text: $editingText, axis: .vertical)
+                    .lineLimit(2...8)
+                HStack(spacing: 16) {
+                    Button("Salvar") {
+                        let body = editingText
+                        editingCommentID = nil
+                        Task { await viewModel.editComment(comment, body: body) }
+                    }
+                    .foregroundStyle(FeitinTheme.goldText(colorScheme))
+                    .disabled(TaskComment.normalizedBody(editingText) == nil)
+                    Button("Cancelar") { editingCommentID = nil }
+                        .foregroundStyle(.secondary)
+                }
+                .font(.caption)
+                .buttonStyle(.borderless)
+            } else {
+                Text(comment.body)
+                    .textSelection(.enabled)
+                if isOwn {
+                    HStack(spacing: 16) {
+                        Button("Editar") {
+                            editingText = comment.body
+                            editingCommentID = comment.id
+                        }
+                        Button("Excluir") { commentPendingDeletion = comment }
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .buttonStyle(.borderless)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func addReminder() async {
@@ -209,7 +330,7 @@ struct TaskDetailSheet: View {
         }
     }
 
-    private func formattedReminderDate(_ iso: String) -> String {
+    private func formattedTimestamp(_ iso: String) -> String {
         guard let date = NotificationPlanner.parseRFC3339(iso) else { return iso }
         let df = DateFormatter()
         df.dateStyle = .short
@@ -246,7 +367,8 @@ struct TaskDetailSheet: View {
             sortOrder: task.sortOrder,
             createdAt: task.createdAt,
             updatedAt: ISO8601DateFormatter().string(from: Date()),
-            deletedAt: task.deletedAt
+            deletedAt: task.deletedAt,
+            code: code
         )
 
         await viewModel.updateTask(updated)

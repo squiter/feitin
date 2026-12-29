@@ -85,8 +85,8 @@ public enum AuthErrorMessage {
         case "email is required", "email is too long", "email must be a valid address",
              "email must include a valid domain":
             return invalidEmail
-        case "password must be at least 10 characters":
-            return "A senha precisa ter pelo menos 10 caracteres."
+        case "password must be at least 8 characters":
+            return "A senha precisa ter pelo menos 8 caracteres."
         case "password must be at most 128 characters":
             return "A senha pode ter no máximo 128 caracteres."
         case "display name is required":

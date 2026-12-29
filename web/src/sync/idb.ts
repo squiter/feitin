@@ -11,6 +11,7 @@ export const EMPTY_LOCAL_STATE: LocalState = {
   projects: [],
   sections: [],
   tasks: [],
+  comments: [],
   outbox: [],
 };
 

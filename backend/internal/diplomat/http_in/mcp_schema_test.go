@@ -45,6 +45,8 @@ func TestServerMCPToolsSchemaCoversWireStructs(t *testing.T) {
 		{"create_task", reflect.TypeOf(createTaskRequestWire{})},
 		{"update_task", reflect.TypeOf(updateTaskRequestWire{})},
 		{"create_task_reminder", reflect.TypeOf(createReminderRequestWire{})},
+		{"create_task_comment", reflect.TypeOf(commentRequestWire{})},
+		{"update_comment", reflect.TypeOf(commentRequestWire{})},
 	}
 
 	for _, tc := range checks {

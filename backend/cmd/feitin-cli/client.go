@@ -82,6 +82,7 @@ type RecurrenceRule struct {
 
 type Task struct {
 	ID              string          `json:"id"`
+	Code            string          `json:"code,omitempty"`
 	ProjectID       string          `json:"project_id"`
 	SectionID       *string         `json:"section_id,omitempty"`
 	CreatedByUserID string          `json:"created_by_user_id,omitempty"`
@@ -137,6 +138,20 @@ type Reminder struct {
 	RemindAt  string  `json:"remind_at"`
 	SentAt    *string `json:"sent_at,omitempty"`
 	CreatedAt string  `json:"created_at,omitempty"`
+}
+
+type Comment struct {
+	ID           string  `json:"id"`
+	TaskID       string  `json:"task_id"`
+	AuthorUserID *string `json:"author_user_id,omitempty"`
+	AuthorName   string  `json:"author_name"`
+	Body         string  `json:"body"`
+	CreatedAt    string  `json:"created_at"`
+	UpdatedAt    string  `json:"updated_at"`
+}
+
+type CommentParams struct {
+	Body string `json:"body"`
 }
 
 type CreateReminderParams struct {
@@ -409,6 +424,40 @@ func (c *Client) DeleteReminder(ctx context.Context, reminderID string) error {
 	return c.doJSON(ctx, http.MethodDelete, "/api/v1/reminders/"+url.PathEscape(reminderID), nil, nil)
 }
 
+func (c *Client) ListTaskComments(ctx context.Context, taskID string) ([]Comment, error) {
+	var resp struct {
+		Comments []Comment `json:"comments"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/tasks/"+url.PathEscape(taskID)+"/comments", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Comments, nil
+}
+
+func (c *Client) CreateTaskComment(ctx context.Context, taskID string, params CommentParams) (Comment, error) {
+	var resp struct {
+		Comment Comment `json:"comment"`
+	}
+	if err := c.doJSON(ctx, http.MethodPost, "/api/v1/tasks/"+url.PathEscape(taskID)+"/comments", params, &resp); err != nil {
+		return Comment{}, err
+	}
+	return resp.Comment, nil
+}
+
+func (c *Client) UpdateComment(ctx context.Context, commentID string, params CommentParams) (Comment, error) {
+	var resp struct {
+		Comment Comment `json:"comment"`
+	}
+	if err := c.doJSON(ctx, http.MethodPatch, "/api/v1/comments/"+url.PathEscape(commentID), params, &resp); err != nil {
+		return Comment{}, err
+	}
+	return resp.Comment, nil
+}
+
+func (c *Client) DeleteComment(ctx context.Context, commentID string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/api/v1/comments/"+url.PathEscape(commentID), nil, nil)
+}
+
 func (c *Client) SearchTasks(ctx context.Context, query string, includeCompleted bool) ([]Task, error) {
 	all, err := c.ListTasks(ctx, "", "", includeCompleted)
 	if err != nil {
@@ -420,7 +469,7 @@ func (c *Client) SearchTasks(ctx context.Context, query string, includeCompleted
 	}
 	out := []Task{}
 	for _, t := range all {
-		haystack := strings.ToLower(t.Title + " " + t.Description + " " + strings.Join(t.Labels, " "))
+		haystack := strings.ToLower(t.Code + " " + t.Title + " " + t.Description + " " + strings.Join(t.Labels, " "))
 		if strings.Contains(haystack, q) {
 			out = append(out, t)
 		}

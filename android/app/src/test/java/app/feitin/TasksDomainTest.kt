@@ -195,4 +195,14 @@ class TasksDomainTest {
         val combined = TasksDomain.searchLocalData("p2 @carro fatura", projects, sections, tasks)
         assertEquals(listOf("t3"), combined.tasks.map { it.task.id })
     }
+
+    @Test
+    fun searchMatchesTaskCodeIgnoringCase() {
+        val projects = listOf(Project("p1", "u", "Casa"))
+        val tasks = listOf(task("a").copy(code = "FED-01"), task("b"))
+
+        val hits = TasksDomain.searchLocalData("fed-01", projects, emptyList(), tasks).tasks
+
+        assertEquals(listOf("a"), hits.map { it.task.id })
+    }
 }

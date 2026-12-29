@@ -206,7 +206,7 @@ public enum NotificationPlanner {
             case "task.complete": completed.insert(mutation.entityID)
             case "task.reopen": completed.remove(mutation.entityID)
             case "task.delete": deleted.insert(mutation.entityID)
-            case "task.upsert": deleted.remove(mutation.entityID)
+            case "task.upsert", "task.restore": deleted.remove(mutation.entityID)
             default: break
             }
         }

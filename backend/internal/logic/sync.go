@@ -43,7 +43,10 @@ func ValidateSyncMutation(m models.SyncMutation) error {
 		models.SyncMutationTaskUpsert,
 		models.SyncMutationTaskComplete,
 		models.SyncMutationTaskReopen,
-		models.SyncMutationTaskDelete:
+		models.SyncMutationTaskDelete,
+		models.SyncMutationTaskRestore,
+		models.SyncMutationCommentUpsert,
+		models.SyncMutationCommentDelete:
 		return nil
 	default:
 		return domainerrors.Wrap(domainerrors.ErrInvalidInput, "unsupported sync mutation type")

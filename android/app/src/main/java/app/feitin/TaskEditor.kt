@@ -1,5 +1,7 @@
 package app.feitin
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -48,7 +51,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -65,6 +71,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -159,6 +166,8 @@ fun TaskEditor(
         persist(nextLabels = next)
     }
 
+    val context = LocalContext.current
+
     FeitinSheet(
         title = "Detalhes da tarefa",
         spacing = 2.dp,
@@ -169,6 +178,31 @@ fun TaskEditor(
             onDismiss()
         },
     ) {
+        liveTask.code?.let { code ->
+            // The snackbar would be hidden behind this sheet.
+            var copied by remember { mutableStateOf(false) }
+            LaunchedEffect(copied) {
+                if (copied) {
+                    delay(2_000)
+                    copied = false
+                }
+            }
+            Text(
+                text = if (copied) "Copiado!" else code,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .clickable(onClickLabel = "Copiar código") {
+                        context.getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Código da tarefa", code))
+                        copied = true
+                    }
+                    .padding(vertical = 4.dp),
+            )
+        }
+
         OutlinedTextField(
             value = title,
             onValueChange = { title = it },
@@ -656,6 +690,12 @@ fun TaskEditor(
                 Text("Excluir tarefa")
             }
         }
+
+        Spacer(Modifier.height(16.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f))
+        Spacer(Modifier.height(12.dp))
+
+        TaskComments(task = liveTask, state = state, store = store)
     }
 
     if (showDueCalendar) {
@@ -735,6 +775,117 @@ fun TaskEditor(
             },
         )
     }
+}
+
+@Composable
+private fun TaskComments(task: Task, state: Workspace, store: Store) {
+    val comments = remember(state.comments, task.id) { TasksDomain.commentsFor(state.comments, task.id) }
+    var draft by remember(task.id) { mutableStateOf("") }
+    var editingId by remember(task.id) { mutableStateOf<String?>(null) }
+    var editDraft by remember(task.id) { mutableStateOf("") }
+    var deleting by remember(task.id) { mutableStateOf<Comment?>(null) }
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+
+    SectionFieldLabel("Comentários")
+    Spacer(Modifier.height(6.dp))
+    comments.forEach { comment ->
+        key(comment.id) {
+            Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                val edited = if (comment.updatedAt != comment.createdAt) " · editado" else ""
+                Text(
+                    text = "${comment.authorName} · ${TasksDomain.formatCommentTime(comment.createdAt)}$edited",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = muted,
+                )
+                if (editingId == comment.id) {
+                    val body = TasksDomain.commentBody(editDraft)
+                    CommentField(editDraft, { editDraft = it }, "Editar comentário")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        TextButton(onClick = { editingId = null }) { Text("Cancelar") }
+                        TextButton(
+                            onClick = {
+                                if (body != null && body != comment.body) store.editComment(comment, body)
+                                editingId = null
+                            },
+                            enabled = body != null,
+                        ) { Text("Salvar") }
+                    }
+                } else {
+                    SelectionContainer {
+                        Text(comment.body, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (comment.authorUserId == state.user.id) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                            val colors = ButtonDefaults.textButtonColors(contentColor = muted)
+                            TextButton(
+                                onClick = {
+                                    editDraft = comment.body
+                                    editingId = comment.id
+                                },
+                                colors = colors,
+                            ) { Text("Editar", style = MaterialTheme.typography.labelMedium) }
+                            TextButton(onClick = { deleting = comment }, colors = colors) {
+                                Text("Excluir", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val body = TasksDomain.commentBody(draft)
+    CommentField(draft, { draft = it }, "Escreva um comentário…")
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(
+            onClick = {
+                if (body != null) {
+                    store.addComment(task, body)
+                    draft = ""
+                }
+            },
+            enabled = body != null,
+        ) { Text("Comentar") }
+    }
+
+    deleting?.let { comment ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Excluir comentário") },
+            text = { Text("Excluir este comentário?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        deleting = null
+                        store.delete(comment)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                ) { Text("Excluir") }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }) { Text("Cancelar") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun CommentField(value: String, onValueChange: (String) -> Unit, placeholder: String) {
+    val tooLong = value.isNotBlank() && TasksDomain.commentBody(value) == null
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        placeholder = { Text(placeholder) },
+        isError = tooLong,
+        supportingText = if (tooLong) {
+            { Text("Máximo de 4000 caracteres.") }
+        } else {
+            null
+        },
+        minLines = 2,
+        maxLines = 6,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

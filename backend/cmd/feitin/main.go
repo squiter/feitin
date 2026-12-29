@@ -86,6 +86,9 @@ func run(logger *slog.Logger) error {
 	taskDeps.ReminderStore = remindersStore
 	taskDeps.Publisher = syncPublisher
 	taskDeps.SeqReader = syncStore.GetCurrentSeq
+	if err := controllers.AssignMissingTaskCodes(ctx, taskDeps); err != nil {
+		return err
+	}
 
 	syncDeps := controllers.SyncDeps{
 		SyncStore: syncStore,

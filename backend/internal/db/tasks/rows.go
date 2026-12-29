@@ -28,6 +28,7 @@ type SectionRow struct {
 // TaskRow represents a persisted record in the tasks table.
 type TaskRow struct {
 	ID                      string
+	Code                    string // assigned by the store; ignored on writes
 	ProjectID               string
 	MaybeSectionID          *string
 	CreatedByUserID         string
@@ -48,6 +49,18 @@ type TaskRow struct {
 	CreatedAt               string
 	UpdatedAt               string
 	MaybeDeletedAt          *string
+}
+
+// CommentRow represents a persisted record in the task_comments table.
+type CommentRow struct {
+	ID                string
+	TaskID            string
+	MaybeAuthorUserID *string
+	AuthorName        string
+	Body              string
+	CreatedAt         string
+	UpdatedAt         string
+	MaybeDeletedAt    *string
 }
 
 // ProjectOwnerRow represents a project owner's summary fields.

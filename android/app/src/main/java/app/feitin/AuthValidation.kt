@@ -42,7 +42,7 @@ internal fun authErrorMessage(status: Int, serverMessage: String?): String = whe
         "email must include a valid domain" -> EMAIL_DOMAIN
         "display name is required" -> "Informe o nome."
         "display name must be at most 80 characters" -> "O nome deve ter no máximo 80 caracteres."
-        "password must be at least 10 characters" -> "A senha deve ter pelo menos 10 caracteres."
+        "password must be at least 8 characters" -> "A senha deve ter pelo menos 8 caracteres."
         "password must be at most 128 characters" -> "A senha deve ter no máximo 128 caracteres."
         "invite has already been used" -> "Este convite já foi usado."
         "invite has expired" -> "Este convite expirou."

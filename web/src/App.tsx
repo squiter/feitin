@@ -27,6 +27,10 @@ import {
 import {
   activeProjects,
   activeSectionsForProject,
+  applyCommentMutation,
+  commentsForTask,
+  countCommentsByTask,
+  pullSinceCursor,
   activeTasks,
   computeReorderedIds,
   formatDueLabel,
@@ -315,7 +319,7 @@ export function App() {
       }
       // On rejection, pull from cursor 0 to guarantee local state matches server truth cleanly.
       const prevCursor = stateRef.current.cursor;
-      const pullSince = hadRejection ? 0 : prevCursor;
+      const pullSince = pullSinceCursor(stateRef.current, hadRejection);
       const delta = await api.syncPull(pullSince);
       if (delta.cursor < prevCursor) {
         // Server cursor regressed (new server or restored backup): discard stale local cache and full-pull.
@@ -577,9 +581,11 @@ export function App() {
       try {
         const me = await api.getMe();
         saveCachedUser(me.user);
+        // Caches written by earlier versions lost their user_id on sync; the cached user identifies the owner.
+        const cacheOwnerId = cached.user_id ?? cachedUser?.id;
         // If IndexedDB cache belongs to a different account/server (or legacy untagged cache), wipe it before syncing.
         if (
-          cached.user_id !== me.user.id &&
+          cacheOwnerId !== me.user.id &&
           (cached.projects.length > 0 || cached.tasks.length > 0 || cached.cursor > 0)
         ) {
           await clearLocalState();
@@ -722,6 +728,7 @@ export function App() {
     () => localState.tasks.find((t) => t.id === selectedTaskId && !t.deleted_at) ?? null,
     [localState.tasks, selectedTaskId],
   );
+  const commentCounts = useMemo(() => countCommentsByTask(localState.comments), [localState.comments]);
 
   function countOpenTasksForProject(projectId: string): number {
     return activeTasks(localState.tasks).filter((t) => t.project_id === projectId && !t.completed_at).length;
@@ -950,6 +957,33 @@ export function App() {
     );
   }
 
+  function enqueueCommentMutation(mutation: SyncMutation) {
+    if (!user) return;
+    const nowISO = new Date().toISOString();
+    enqueueMutation(mutation, (prev) => ({
+      ...prev,
+      comments: applyCommentMutation(prev.comments, mutation, user, nowISO),
+    }));
+  }
+
+  function handleSaveComment(taskId: string, body: string, commentId: string = newID()) {
+    enqueueCommentMutation({ mutation_id: newID(), type: 'comment.upsert', entity_id: commentId, task_id: taskId, body });
+  }
+
+  function handleDeleteComment(commentId: string) {
+    if (!window.confirm('Excluir este comentário?')) return;
+    enqueueCommentMutation({ mutation_id: newID(), type: 'comment.delete', entity_id: commentId });
+  }
+
+  async function handleCopyTaskCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      showToast('Código copiado');
+    } catch {
+      showToast('Não foi possível copiar o código');
+    }
+  }
+
   function handleSaveProjectEdit(e: FormEvent) {
     e.preventDefault();
     if (!editingProject) return;
@@ -1144,37 +1178,10 @@ export function App() {
 
     if (original) {
       showToast(`"${original.title}" excluída`, () => {
-        const restoredId = newID();
-        const restoredAt = new Date().toISOString();
-        const restored: Task = {
-          ...original,
-          id: restoredId,
-          deleted_at: undefined,
-          created_at: restoredAt,
-          updated_at: restoredAt,
-        };
-        enqueueMutation(
-          {
-            mutation_id: newID(),
-            type: 'task.upsert',
-            entity_id: restoredId,
-            project_id: original.project_id,
-            ...(original.section_id ? { section_id: original.section_id } : {}),
-            title: original.title,
-            ...(original.description ? { description: original.description } : {}),
-            ...(original.deadline_date ? { deadline_date: original.deadline_date } : {}),
-            ...(original.priority ? { priority: original.priority } : {}),
-            ...(original.labels && original.labels.length > 0 ? { labels: original.labels } : {}),
-            ...(original.due_date ? { due_date: original.due_date } : {}),
-            ...(original.due_time ? { due_time: original.due_time } : {}),
-            ...(original.recurrence ? { recurrence: original.recurrence } : {}),
-            sort_order: original.sort_order,
-          },
-          (prev) => ({ ...prev, tasks: [...prev.tasks, restored] }),
-        );
-        if (original.completed_at) {
-          enqueueMutation({ mutation_id: newID(), type: 'task.complete', entity_id: restoredId }, (prev) => prev);
-        }
+        enqueueMutation({ mutation_id: newID(), type: 'task.restore', entity_id: taskId }, (prev) => ({
+          ...prev,
+          tasks: [...prev.tasks.filter((t) => t.id !== taskId), original],
+        }));
       });
     }
   }
@@ -1808,7 +1815,7 @@ export function App() {
     try {
       // Flush or drop pending local mutations before resetting so old outbox items don't replay after reset.
       const res = await api.clearAccountData();
-      updateState((prev) => ({ ...prev, outbox: [], cursor: 0, projects: [], sections: [], tasks: [] }));
+      updateState((prev) => ({ ...prev, outbox: [], cursor: 0, projects: [], sections: [], tasks: [], comments: [] }));
       setSelectedTaskId(null);
       setActiveView({ kind: 'today' });
       setSettingsOpen(false);
@@ -1972,6 +1979,7 @@ export function App() {
     const dueLabel = formatDueLabel(task.due_date, task.due_time, today);
     const recLabel = formatRecurrenceLabel(task.recurrence);
     const isDraggingThis = activeDrag?.task.id === task.id;
+    const commentCount = commentCounts.get(task.id) ?? 0;
     const dropPos =
       dropTarget?.kind === 'task' && dropTarget.taskId === task.id ? dropTarget.position : undefined;
 
@@ -1992,7 +2000,7 @@ export function App() {
           e.preventDefault();
           setTaskMenu({ taskId: task.id, position: { x: e.clientX, y: e.clientY } });
         }}
-        className={`task-card ${selectedTaskId === task.id || focusedTaskId === task.id || taskMenu?.taskId === task.id ? 'selected' : ''} ${task.completed_at ? 'completed' : ''} ${isDraggingThis ? 'dragging' : ''} ${dropPos === 'before' ? 'drag-over-before' : ''} ${dropPos === 'after' ? 'drag-over-after' : ''}`}
+        className={`task-card ${task.code ? 'has-code' : ''} ${selectedTaskId === task.id || focusedTaskId === task.id || taskMenu?.taskId === task.id ? 'selected' : ''} ${task.completed_at ? 'completed' : ''} ${isDraggingThis ? 'dragging' : ''} ${dropPos === 'before' ? 'drag-over-before' : ''} ${dropPos === 'after' ? 'drag-over-after' : ''}`}
         onClick={() => {
           if (consumeJustDragged()) return;
           setSelectedTaskId(task.id);
@@ -2017,7 +2025,7 @@ export function App() {
 
         <div className="task-main">
           <div className="task-title">{task.title}</div>
-          {(dueLabel || recLabel || task.deadline_date || Boolean(task.description) || (task.priority && task.priority < 4) || (task.labels && task.labels.length > 0)) && (
+          {(dueLabel || recLabel || task.deadline_date || Boolean(task.description) || (task.priority && task.priority < 4) || (task.labels && task.labels.length > 0) || commentCount > 0) && (
             <div className="task-meta">
               {task.priority && task.priority < 4 && (
                 <span className={`prio-badge prio-${task.priority}`}>P{task.priority}</span>
@@ -2032,6 +2040,7 @@ export function App() {
               )}
               {task.description && <span title="Possui descrição">📝</span>}
               {recLabel && <span>↻ {recLabel}</span>}
+              {commentCount > 0 && <span className="comment-count">{commentCount === 1 ? '1 comentário' : `${commentCount} comentários`}</span>}
               {task.labels?.map((tag) => (
                 <button
                   key={tag}
@@ -2056,6 +2065,7 @@ export function App() {
             {proj.name}
           </span>
         )}
+        {task.code && <span className="task-code">{task.code}</span>}
       </div>
     );
   };
@@ -2823,6 +2833,11 @@ export function App() {
           onClose={() => setSelectedTaskId(null)}
           onUpdate={(patch) => handleUpdateTask(selectedTask, patch)}
           onDelete={() => handleDeleteTask(selectedTask.id)}
+          comments={commentsForTask(localState.comments, selectedTask.id)}
+          currentUserId={user.id}
+          onSaveComment={(body, commentId) => handleSaveComment(selectedTask.id, body, commentId)}
+          onDeleteComment={handleDeleteComment}
+          onCopyCode={(code) => void handleCopyTaskCode(code)}
         />
       )}
 

@@ -89,6 +89,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import java.time.LocalDate
 
@@ -116,6 +117,8 @@ fun TasksScreen(
     val projectById = remember(state.projects) {
         TasksDomain.activeProjects(state.projects).associateBy { it.id }
     }
+
+    val commentCounts = remember(state.comments) { state.comments.groupingBy { it.taskId }.eachCount() }
 
     var selectedTaskId by remember { mutableStateOf<String?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
@@ -461,6 +464,7 @@ fun TasksScreen(
                                 task = task,
                                 project = projectById[task.projectId],
                                 showProjectBadge = true,
+                                commentCount = commentCounts[task.id] ?: 0,
                                 today = today,
                                 isDark = isDark,
                                 isDragging = draggingTask?.id == task.id,
@@ -512,6 +516,7 @@ fun TasksScreen(
                                 task = task,
                                 project = projectById[task.projectId],
                                 showProjectBadge = true,
+                                commentCount = commentCounts[task.id] ?: 0,
                                 today = today,
                                 isDark = isDark,
                                 isDragging = draggingTask?.id == task.id,
@@ -554,6 +559,7 @@ fun TasksScreen(
                                     task = task,
                                     project = projectById[task.projectId],
                                     showProjectBadge = true,
+                                    commentCount = commentCounts[task.id] ?: 0,
                                     today = today,
                                     isDark = isDark,
                                     isDragging = false,
@@ -596,6 +602,7 @@ fun TasksScreen(
                                     task = task,
                                     project = projectById[task.projectId],
                                     showProjectBadge = true,
+                                    commentCount = commentCounts[task.id] ?: 0,
                                     today = today,
                                     isDark = isDark,
                                     isDragging = draggingTask?.id == task.id,
@@ -632,6 +639,7 @@ fun TasksScreen(
                             task = task,
                             project = activeProject,
                             showProjectBadge = false,
+                            commentCount = commentCounts[task.id] ?: 0,
                             today = today,
                             isDark = isDark,
                             isDragging = draggingTask?.id == task.id,
@@ -777,6 +785,7 @@ fun TasksScreen(
                                         task = task,
                                         project = activeProject,
                                         showProjectBadge = false,
+                                        commentCount = commentCounts[task.id] ?: 0,
                                         today = today,
                                         isDark = isDark,
                                         isDragging = draggingTask?.id == task.id,
@@ -844,6 +853,7 @@ fun TasksScreen(
                                     task = task,
                                     project = activeProject,
                                     showProjectBadge = false,
+                                    commentCount = commentCounts[task.id] ?: 0,
                                     today = today,
                                     isDark = isDark,
                                     isDragging = false,
@@ -1091,6 +1101,7 @@ private fun TaskCardSlot(
     task: Task,
     project: Project?,
     showProjectBadge: Boolean,
+    commentCount: Int,
     today: String,
     isDark: Boolean,
     isDragging: Boolean,
@@ -1180,6 +1191,7 @@ private fun TaskCardSlot(
                     task = task,
                     project = project,
                     showProjectBadge = showProjectBadge,
+                    commentCount = commentCount,
                     today = today,
                     isDark = isDark,
                     isDragging = isDragging,
@@ -1218,6 +1230,7 @@ private fun TaskCardContent(
     task: Task,
     project: Project?,
     showProjectBadge: Boolean,
+    commentCount: Int,
     today: String,
     isDark: Boolean,
     isDragging: Boolean,
@@ -1256,194 +1269,216 @@ private fun TaskCardContent(
             color = if (isDragging) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.18f),
         ),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (!isDone) {
-                Icon(
-                    imageVector = Icons.Default.DragIndicator,
-                    contentDescription = "Arrastar para reordenar",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
-                    modifier = Modifier
-                        .size(20.dp)
-                        .pointerInput(task.id) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = { onDragStart() },
-                                onDragEnd = { onDragEnd() },
-                                onDragCancel = { onDragEnd() },
-                                onDrag = { change, dragAmount ->
-                                    change.consume()
-                                    onDragDelta(dragAmount.y)
-                                },
-                            )
-                        },
-                )
-            }
-
-            // Priority / completion checkbox
-            Box(
+        Column {
+            Row(
                 modifier = Modifier
-                    .size(22.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (isDone) MaterialTheme.colorScheme.tertiary else Color.Transparent)
-                    .border(
-                        width = 2.dp,
-                        color = when {
-                            isDone -> MaterialTheme.colorScheme.tertiary
-                            overdue -> MaterialTheme.colorScheme.error
-                            else -> prioColor
-                        },
-                        shape = RoundedCornerShape(6.dp),
-                    )
-                    .semantics {
-                        contentDescription = if (isDone) "Reabrir tarefa ${task.title}" else "Concluir tarefa ${task.title}"
-                    }
-                    .clickable(onClick = onToggle),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    // The code line takes the place of the bottom padding.
+                    .padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = if (task.code == null) 12.dp else 1.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (isDone) {
+                if (!isDone) {
                     Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onTertiary,
-                        modifier = Modifier.size(14.dp),
+                        imageVector = Icons.Default.DragIndicator,
+                        contentDescription = "Arrastar para reordenar",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        modifier = Modifier
+                            .size(20.dp)
+                            .pointerInput(task.id) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { onDragStart() },
+                                    onDragEnd = { onDragEnd() },
+                                    onDragCancel = { onDragEnd() },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        onDragDelta(dragAmount.y)
+                                    },
+                                )
+                            },
                     )
                 }
-            }
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = task.title,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
-                    color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                )
-
-                val hasMeta = task.priority in 1..3 ||
-                    dueLabel.isNotEmpty() ||
-                    !task.deadlineDate.isNullOrBlank() ||
-                    task.description.isNotBlank() ||
-                    recText.isNotEmpty() ||
-                    task.labels.isNotEmpty()
-
-                if (hasMeta) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        if (task.priority in 1..3) {
-                            Surface(
-                                shape = RoundedCornerShape(5.dp),
-                                color = prioColor.copy(alpha = 0.2f),
-                            ) {
-                                Text(
-                                    text = "P${task.priority}",
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = prioColor,
-                                )
-                            }
+                // Priority / completion checkbox
+                Box(
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (isDone) MaterialTheme.colorScheme.tertiary else Color.Transparent)
+                        .border(
+                            width = 2.dp,
+                            color = when {
+                                isDone -> MaterialTheme.colorScheme.tertiary
+                                overdue -> MaterialTheme.colorScheme.error
+                                else -> prioColor
+                            },
+                            shape = RoundedCornerShape(6.dp),
+                        )
+                        .semantics {
+                            contentDescription = if (isDone) "Reabrir tarefa ${task.title}" else "Concluir tarefa ${task.title}"
                         }
-
-                        if (dueLabel.isNotEmpty()) {
-                            Text(
-                                text = dueLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = if (overdue || dueToday) FontWeight.SemiBold else FontWeight.Normal,
-                                color = when {
-                                    overdue -> MaterialTheme.colorScheme.error
-                                    dueToday -> MaterialTheme.colorScheme.tertiary
-                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-
-                        if (!task.deadlineDate.isNullOrBlank()) {
-                            val deadlineOverdue = task.deadlineDate < today && !isDone
-                            Text(
-                                text = "🎯 ${TasksDomain.formatDueLabel(task.deadlineDate, null, today)}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (deadlineOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        if (task.description.isNotBlank()) {
-                            Text(
-                                text = "📝",
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-
-                        if (recText.isNotEmpty()) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Repeat,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(12.dp),
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                )
-                                Text(
-                                    text = recText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                )
-                            }
-                        }
-
-                        task.labels.forEach { tag ->
-                            Surface(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(5.dp))
-                                    .clickable { onLabelClick(tag) },
-                                shape = RoundedCornerShape(5.dp),
-                                color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
-                            ) {
-                                Text(
-                                    text = "@$tag",
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (showProjectBadge && project != null && !project.isInbox) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                        .clickable(onClick = onToggle),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(parseHexColor(project.color)),
-                        )
-                        Text(
-                            text = project.name,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                    if (isDone) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onTertiary,
+                            modifier = Modifier.size(14.dp),
                         )
                     }
                 }
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = task.title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = if (isDone) TextDecoration.LineThrough else TextDecoration.None,
+                        color = if (isDone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    )
+
+                    val hasMeta = task.priority in 1..3 ||
+                        dueLabel.isNotEmpty() ||
+                        !task.deadlineDate.isNullOrBlank() ||
+                        task.description.isNotBlank() ||
+                        recText.isNotEmpty() ||
+                        task.labels.isNotEmpty() ||
+                        commentCount > 0
+
+                    if (hasMeta) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (task.priority in 1..3) {
+                                Surface(
+                                    shape = RoundedCornerShape(5.dp),
+                                    color = prioColor.copy(alpha = 0.2f),
+                                ) {
+                                    Text(
+                                        text = "P${task.priority}",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = prioColor,
+                                    )
+                                }
+                            }
+
+                            if (dueLabel.isNotEmpty()) {
+                                Text(
+                                    text = dueLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (overdue || dueToday) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = when {
+                                        overdue -> MaterialTheme.colorScheme.error
+                                        dueToday -> MaterialTheme.colorScheme.tertiary
+                                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+
+                            if (!task.deadlineDate.isNullOrBlank()) {
+                                val deadlineOverdue = task.deadlineDate < today && !isDone
+                                Text(
+                                    text = "🎯 ${TasksDomain.formatDueLabel(task.deadlineDate, null, today)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (deadlineOverdue) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            if (task.description.isNotBlank()) {
+                                Text(
+                                    text = "📝",
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+
+                            if (recText.isNotEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Repeat,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(12.dp),
+                                        tint = MaterialTheme.colorScheme.secondary,
+                                    )
+                                    Text(
+                                        text = recText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                    )
+                                }
+                            }
+
+                            if (commentCount > 0) {
+                                Text(
+                                    text = if (commentCount == 1) "1 comentário" else "$commentCount comentários",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            task.labels.forEach { tag ->
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(5.dp))
+                                        .clickable { onLabelClick(tag) },
+                                    shape = RoundedCornerShape(5.dp),
+                                    color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.16f),
+                                ) {
+                                    Text(
+                                        text = "@$tag",
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.secondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (showProjectBadge && project != null && !project.isInbox) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(parseHexColor(project.color)),
+                            )
+                            Text(
+                                text = project.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            task.code?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, lineHeight = 11.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.align(Alignment.End).padding(end = 10.dp, bottom = 1.dp),
+                )
             }
         }
     }

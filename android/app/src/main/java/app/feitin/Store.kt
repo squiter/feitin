@@ -157,17 +157,13 @@ class Store internal constructor(
         do {
             val before = edits.withLock { snapshot }
             val (count, rejected) = if (before.outbox.isEmpty()) Api.PushResult(0, 0) else api.push(before.outbox)
-            // The server omits revocation deltas for isolated collaborators.
-            val since = if (user.scope == "isolated" && before.mirror.projects.any { it.ownerUserId != user.id }) 0L
-                else before.mirror.cursor
-            var delta = api.pull(since)
-            val reset = delta.cursor < since
-            if (reset) delta = api.pull(0)
+            val (delta, full) = before.pull(user, api::pull)
             edits.withLock {
                 // Concurrent edits only append. Never advance the cursor from push or drop
                 // unacknowledged IDs when the pull fails, even after a successful server write.
-                if (count > 0 || delta.cursor != before.mirror.cursor || since == 0L && before.mirror.cursor == 0L) {
-                    commit(snapshot.reconcile(delta, count, reset || since == 0L))
+                val backfilled = before.mirror.comments == null && delta.comments != null
+                if (count > 0 || backfilled || delta.cursor != before.mirror.cursor || before.mirror.cursor == 0L) {
+                    commit(snapshot.reconcile(delta, count, full))
                 }
             }
             if (rejected > 0) message("O servidor recusou $rejected alteração(ões). Os dados foram reconciliados.")
@@ -249,12 +245,36 @@ class Store internal constructor(
     }
 
     fun delete(task: Task) {
-        enqueue(Mutation("task.delete", task.id))
+        // Both edits run in order under the edits lock, so the undo always sees what the delete captured.
+        var restore = Mutation("task.restore", task.id, restored = task)
+        var reminders = emptyList<TaskReminder>()
+        launchEdit {
+            val view = state.value
+            restore = restore.copy(restored = view.tasks.firstOrNull { it.id == task.id } ?: task,
+                restoredComments = view.comments.filter { it.taskId == task.id })
+            // Reminders.update drops the cached reminders of a task that left the workspace.
+            reminders = Reminders.getCachedRemindersForTask(app, task.id)
+            commit(snapshot.copy(outbox = snapshot.outbox + Mutation("task.delete", task.id)))
+        }
         notices.trySend(Notice("Tarefa excluída") {
-            // Tombstoned IDs cannot be reused.
-            saveAll(emptyList(), emptyList(), listOf(task.copy(id = newId())))
+            launchEdit {
+                commit(snapshot.copy(outbox = snapshot.outbox + restore))
+                reminders.forEach { Reminders.upsertManualReminder(app, it) }
+            }
         })
     }
+
+    fun addComment(task: Task, body: String) {
+        val at = Instant.now().toString()
+        val comment = Comment(taskId = task.id, authorUserId = user.id, authorName = user.displayName,
+            body = body, createdAt = at, updatedAt = at)
+        enqueue(Mutation("comment.upsert", comment.id, comment = comment))
+    }
+
+    fun editComment(comment: Comment, body: String) = enqueue(Mutation("comment.upsert", comment.id,
+        comment = comment.copy(body = body, updatedAt = Instant.now().toString())))
+
+    fun delete(comment: Comment) = enqueue(Mutation("comment.delete", comment.id))
 
     fun toggle(task: Task) {
         if (task.completedAt != null) {

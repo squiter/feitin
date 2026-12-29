@@ -170,6 +170,8 @@ public struct FeitinTask: Sendable, Codable, Equatable, Identifiable {
     public var createdAt: String
     public var updatedAt: String
     public var deletedAt: String?
+    /// Short human code such as "FED-01". Assigned by the server only; nil until the first pull.
+    public var code: String?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -177,6 +179,7 @@ public struct FeitinTask: Sendable, Codable, Equatable, Identifiable {
         case sectionID = "section_id"
         case createdByUserID = "created_by_user_id"
         case title
+        case code
         case description
         case priority
         case labels
@@ -220,8 +223,10 @@ public struct FeitinTask: Sendable, Codable, Equatable, Identifiable {
         sortOrder: Int = 0,
         createdAt: String,
         updatedAt: String,
-        deletedAt: String? = nil
+        deletedAt: String? = nil,
+        code: String? = nil
     ) {
+        self.code = code
         self.id = id
         self.projectID = projectID
         self.sectionID = sectionID
@@ -239,6 +244,66 @@ public struct FeitinTask: Sendable, Codable, Equatable, Identifiable {
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.deletedAt = deletedAt
+    }
+}
+
+public struct TaskComment: Sendable, Codable, Equatable, Identifiable {
+    /// Server limit, in Unicode scalars, after trimming.
+    public static let maxBodyLength = 4000
+
+    public var id: String
+    public var taskID: String
+    public var authorUserID: String?
+    /// Empty for a comment that has not come back from the server yet.
+    public var authorName: String
+    public var body: String
+    public var createdAt: String
+    public var updatedAt: String
+    public var deletedAt: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case taskID = "task_id"
+        case authorUserID = "author_user_id"
+        case authorName = "author_name"
+        case body
+        case createdAt = "created_at"
+        case updatedAt = "updated_at"
+        case deletedAt = "deleted_at"
+    }
+
+    public init(
+        id: String,
+        taskID: String,
+        authorUserID: String? = nil,
+        authorName: String = "",
+        body: String,
+        createdAt: String,
+        updatedAt: String,
+        deletedAt: String? = nil
+    ) {
+        self.id = id
+        self.taskID = taskID
+        self.authorUserID = authorUserID
+        self.authorName = authorName
+        self.body = body
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+        self.deletedAt = deletedAt
+    }
+
+    public var isEdited: Bool {
+        updatedAt != createdAt
+    }
+
+    /// The text to send, or nil when the server would refuse it.
+    public static func normalizedBody(_ raw: String) -> String? {
+        let body = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        return body.isEmpty || body.unicodeScalars.count > maxBodyLength ? nil : body
+    }
+
+    public static func oldestFirst(_ lhs: TaskComment, _ rhs: TaskComment) -> Bool {
+        (lhs.createdAt, lhs.id) < (rhs.createdAt, rhs.id)
     }
 }
 
@@ -298,8 +363,18 @@ public struct SyncMutation: Sendable, Codable, Equatable {
     public var clearDeadline: Bool?
     public var recurrence: RecurrenceRule?
     public var clearRecurrence: Bool?
+    public var taskID: String?
+    public var body: String?
+    /// When the change was made on this device. Persisted with the outbox, never sent.
+    public var clientTimestamp: String?
+    /// The task a "task.restore" brings back, shown until the server returns it. Never sent.
+    public var restoredTask: FeitinTask?
 
     enum CodingKeys: String, CodingKey {
+        case restoredTask = "restored_task"
+        case taskID = "task_id"
+        case body
+        case clientTimestamp = "client_timestamp"
         case mutationID = "mutation_id"
         case type
         case entityID = "entity_id"
@@ -344,8 +419,16 @@ public struct SyncMutation: Sendable, Codable, Equatable {
         deadlineDate: String? = nil,
         clearDeadline: Bool? = nil,
         recurrence: RecurrenceRule? = nil,
-        clearRecurrence: Bool? = nil
+        clearRecurrence: Bool? = nil,
+        taskID: String? = nil,
+        body: String? = nil,
+        clientTimestamp: String? = nil,
+        restoredTask: FeitinTask? = nil
     ) {
+        self.restoredTask = restoredTask
+        self.taskID = taskID
+        self.body = body
+        self.clientTimestamp = clientTimestamp
         self.mutationID = mutationID
         self.type = type
         self.entityID = entityID
@@ -376,12 +459,15 @@ public struct SyncPullResponse: Sendable, Codable, Equatable {
     public var sections: [Section]
     public var tasks: [FeitinTask]
     public var revokedProjectIDs: [String]?
+    /// Nil when the server predates comments.
+    public var comments: [TaskComment]?
 
     enum CodingKeys: String, CodingKey {
         case cursor
         case projects
         case sections
         case tasks
+        case comments
         case revokedProjectIDs = "revoked_project_ids"
     }
 
@@ -390,8 +476,10 @@ public struct SyncPullResponse: Sendable, Codable, Equatable {
         projects: [Project] = [],
         sections: [Section] = [],
         tasks: [FeitinTask] = [],
-        revokedProjectIDs: [String]? = nil
+        revokedProjectIDs: [String]? = nil,
+        comments: [TaskComment]? = nil
     ) {
+        self.comments = comments
         self.cursor = cursor
         self.projects = projects
         self.sections = sections
@@ -407,6 +495,8 @@ public struct LocalState: Sendable, Codable, Equatable {
     public var sections: [Section]
     public var tasks: [FeitinTask]
     public var outbox: [SyncMutation]
+    /// Nil until a server response has delivered comments; syncs pull everything meanwhile.
+    public var comments: [TaskComment]?
 
     enum CodingKeys: String, CodingKey {
         case userID = "user_id"
@@ -414,6 +504,7 @@ public struct LocalState: Sendable, Codable, Equatable {
         case projects
         case sections
         case tasks
+        case comments
         case outbox
     }
 
@@ -423,8 +514,10 @@ public struct LocalState: Sendable, Codable, Equatable {
         projects: [Project] = [],
         sections: [Section] = [],
         tasks: [FeitinTask] = [],
-        outbox: [SyncMutation] = []
+        outbox: [SyncMutation] = [],
+        comments: [TaskComment]? = nil
     ) {
+        self.comments = comments
         self.userID = userID
         self.cursor = cursor
         self.projects = projects

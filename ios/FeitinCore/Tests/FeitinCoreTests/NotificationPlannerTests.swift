@@ -145,6 +145,8 @@ struct NotificationPlannerTests {
             SyncMutation(mutationID: "4", type: "task.reopen", entityID: "c"),
         ]
         #expect(NotificationPlanner.applyingPendingRemovals(to: tasks, outbox: outbox).map(\.id) == ["c"])
+        let restored = outbox + [SyncMutation.taskRestore(task("b"), mutationID: "5")]
+        #expect(NotificationPlanner.applyingPendingRemovals(to: tasks, outbox: restored).map(\.id) == ["b", "c"])
     }
 
     @Test("Badge counts open overdue and today tasks, and grows at each midnight")

@@ -25,6 +25,8 @@ import (
 const (
 	SessionCookieName = "feitin_session"
 	maxJSONBodyBytes  = 64 * 1024
+	// A full batch of long descriptions or comments, which clients send without splitting by size.
+	maxSyncPushBodyBytes = 4 * 1024 * 1024
 )
 
 // RateLimiter checks whether an incoming auth request is within its configured quota.
@@ -146,6 +148,7 @@ func NewServer(opts ServerOptions) *Server {
 	}
 	if opts.TaskDeps.Store != nil {
 		s.registerTaskRoutes()
+		s.registerCommentRoutes()
 	}
 	if opts.SyncDeps.SyncStore != nil {
 		s.registerSyncRoutes()
@@ -612,6 +615,7 @@ type accountBackupPayload struct {
 	Projects      []projectWire `json:"projects"`
 	Sections      []sectionWire `json:"sections"`
 	Tasks         []taskWire    `json:"tasks"`
+	Comments      []commentWire `json:"comments"`
 }
 
 func (s *Server) handleAccountExport(w http.ResponseWriter, r *http.Request) {
@@ -644,6 +648,13 @@ func (s *Server) handleAccountExport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	comments := make([]commentWire, 0, len(pull.Comments))
+	for _, c := range pull.Comments {
+		if c.MaybeDeletedAt == nil {
+			comments = append(comments, commentModelToWire(c))
+		}
+	}
+
 	filename := fmt.Sprintf("feitin-backup-%s.json", time.Now().Format("2006-01-02"))
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, filename))
 	writeJSON(w, http.StatusOK, accountBackupPayload{
@@ -652,6 +663,7 @@ func (s *Server) handleAccountExport(w http.ResponseWriter, r *http.Request) {
 		Projects:      projects,
 		Sections:      sections,
 		Tasks:         tasks,
+		Comments:      comments,
 	})
 }
 
@@ -682,9 +694,11 @@ func (s *Server) handleAccountImport(w http.ResponseWriter, r *http.Request) {
 		"imported_projects": result.ImportedProjects,
 		"imported_sections": result.ImportedSections,
 		"imported_tasks":    result.ImportedTasks,
+		"imported_comments": result.ImportedComments,
 		"skipped_projects":  result.SkippedProjects,
 		"skipped_sections":  result.SkippedSections,
 		"skipped_tasks":     result.SkippedTasks,
+		"skipped_comments":  result.SkippedComments,
 	})
 }
 
@@ -693,15 +707,17 @@ func accountBackupWireToModel(w accountBackupPayload) models.AccountBackup {
 		Projects: make([]models.Project, 0, len(w.Projects)),
 		Sections: make([]models.Section, 0, len(w.Sections)),
 		Tasks:    make([]models.Task, 0, len(w.Tasks)),
+		Comments: make([]models.Comment, 0, len(w.Comments)),
 	}
 	for _, p := range w.Projects {
 		backup.Projects = append(backup.Projects, models.Project{
-			ID:         p.ID,
-			Name:       p.Name,
-			Visibility: models.ProjectVisibility(p.Visibility),
-			IsInbox:    p.IsInbox,
-			Color:      p.Color,
-			SortOrder:  p.SortOrder,
+			ID:          p.ID,
+			OwnerUserID: p.OwnerUserID,
+			Name:        p.Name,
+			Visibility:  models.ProjectVisibility(p.Visibility),
+			IsInbox:     p.IsInbox,
+			Color:       p.Color,
+			SortOrder:   p.SortOrder,
 		})
 	}
 	for _, sec := range w.Sections {
@@ -733,6 +749,20 @@ func accountBackupWireToModel(w accountBackupPayload) models.AccountBackup {
 			MaybeRecurrence:  recurrenceWireToModel(t.Recurrence),
 			MaybeCompletedAt: maybeCompletedAt,
 			SortOrder:        t.SortOrder,
+		})
+	}
+	for _, c := range w.Comments {
+		// A missing or invalid date stays zero and the restore uses the current time.
+		createdAt, _ := time.Parse(time.RFC3339, c.CreatedAt)
+		updatedAt, _ := time.Parse(time.RFC3339, c.UpdatedAt)
+		backup.Comments = append(backup.Comments, models.Comment{
+			ID:                c.ID,
+			TaskID:            c.TaskID,
+			MaybeAuthorUserID: c.AuthorUserID,
+			AuthorName:        c.AuthorName,
+			Body:              c.Body,
+			CreatedAt:         createdAt,
+			UpdatedAt:         updatedAt,
 		})
 	}
 	return backup
@@ -1028,7 +1058,11 @@ func userModelToWire(user models.User) userWire {
 }
 
 func decodeJSONBody(r *http.Request, dst any) error {
-	limited := io.LimitReader(r.Body, maxJSONBodyBytes+1)
+	return decodeJSONBodyUpTo(r, dst, maxJSONBodyBytes)
+}
+
+func decodeJSONBodyUpTo(r *http.Request, dst any, maxBytes int64) error {
+	limited := io.LimitReader(r.Body, maxBytes+1)
 	dec := json.NewDecoder(limited)
 	dec.DisallowUnknownFields()
 

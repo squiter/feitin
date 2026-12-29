@@ -258,6 +258,59 @@ func executeMCPTool(ctx context.Context, client *Client, name string, rawArgs js
 			return nil, fmt.Errorf("task_id is required")
 		}
 		return client.CreateTaskReminder(ctx, taskID, args.CreateReminderParams)
+	case "list_task_comments":
+		var args struct {
+			TaskID string `json:"task_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		taskID := strings.TrimSpace(args.TaskID)
+		if taskID == "" {
+			return nil, fmt.Errorf("task_id is required")
+		}
+		return client.ListTaskComments(ctx, taskID)
+	case "create_task_comment":
+		var args struct {
+			TaskID string `json:"task_id"`
+			CommentParams
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		taskID := strings.TrimSpace(args.TaskID)
+		if taskID == "" {
+			return nil, fmt.Errorf("task_id is required")
+		}
+		return client.CreateTaskComment(ctx, taskID, args.CommentParams)
+	case "update_comment":
+		var args struct {
+			CommentID string `json:"comment_id"`
+			CommentParams
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		commentID := strings.TrimSpace(args.CommentID)
+		if commentID == "" {
+			return nil, fmt.Errorf("comment_id is required")
+		}
+		return client.UpdateComment(ctx, commentID, args.CommentParams)
+	case "delete_comment":
+		var args struct {
+			CommentID string `json:"comment_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		commentID := strings.TrimSpace(args.CommentID)
+		if commentID == "" {
+			return nil, fmt.Errorf("comment_id is required")
+		}
+		if err := client.DeleteComment(ctx, commentID); err != nil {
+			return nil, err
+		}
+		return map[string]any{"deleted": true, "comment_id": commentID}, nil
 	case "delete_reminder":
 		var args struct {
 			ReminderID string `json:"reminder_id"`

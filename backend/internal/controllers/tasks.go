@@ -3,6 +3,7 @@ package controllers
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -112,7 +113,7 @@ func EnsureInboxProject(ctx context.Context, actor models.User, deps TaskDeps) (
 	}
 
 	inbox := logic.NewInboxProject(deps.newID(), actor.ID, deps.now())
-	if err := deps.Store.CreateProject(ctx, adapters.ProjectModelToRow(inbox)); err != nil {
+	if err := deps.Store.CreateProject(ctx, adapters.ProjectModelToRow(inbox), logic.TaskCodePrefix(inbox.Name)); err != nil {
 		// Handle concurrent creation cleanly via unique index.
 		maybeExisting, lookupErr := deps.Store.MaybeGetInboxProject(ctx, actor.ID)
 		if lookupErr == nil && maybeExisting != nil {
@@ -159,7 +160,7 @@ func CreateProject(ctx context.Context, actor models.User, input models.CreatePr
 
 	unlock := deps.lockWrite()
 	project := logic.NewProject(deps.newID(), actor.ID, name, visibility, input.Color, input.SortOrder, deps.now())
-	err = deps.Store.CreateProject(ctx, adapters.ProjectModelToRow(project))
+	err = deps.Store.CreateProject(ctx, adapters.ProjectModelToRow(project), logic.TaskCodePrefix(project.Name))
 	unlock()
 	if err != nil {
 		return models.Project{}, err
@@ -414,7 +415,8 @@ func CreateTask(ctx context.Context, actor models.User, input models.CreateTaskI
 	)
 	task.Description = description
 	task.MaybeDeadline = deadlineDate
-	if err := deps.Store.CreateTask(ctx, adapters.TaskModelToRow(task)); err != nil {
+	task.Code, err = deps.Store.CreateTask(ctx, adapters.TaskModelToRow(task))
+	if err != nil {
 		return models.Task{}, err
 	}
 	syncAutoReminder(ctx, actor, task, deps)
@@ -671,6 +673,30 @@ func DeleteTask(ctx context.Context, actor models.User, taskID string, deps Task
 	return nil
 }
 
+// RestoreTask brings back a deleted task with its code, comments and reminders.
+// A task that is not deleted is returned unchanged.
+func RestoreTask(ctx context.Context, actor models.User, taskID string, deps TaskDeps) (models.Task, error) {
+	unlock := deps.lockWrite()
+	defer unlock()
+
+	row, err := deps.Store.GetDeletedTaskByID(ctx, taskID)
+	if errors.Is(err, domainerrors.ErrNotFound) {
+		return getAccessibleTask(ctx, actor, taskID, deps)
+	}
+	if err != nil {
+		return models.Task{}, err
+	}
+	project, err := getAccessibleProject(ctx, actor, row.ProjectID, deps)
+	if err != nil {
+		return models.Task{}, domainerrors.Wrap(domainerrors.ErrNotFound, "task not found")
+	}
+	if err := deps.Store.RestoreTask(ctx, row.ID, deps.now().Format(time.RFC3339)); err != nil {
+		return models.Task{}, err
+	}
+	deps.notifySync(ctx, project.Visibility, project.OwnerUserID)
+	return getAccessibleTask(ctx, actor, row.ID, deps)
+}
+
 // ClearAccountData soft-deletes all non-Inbox projects, sections, tasks, and reminders owned by actor,
 // preserving actor's account, Inbox project, and every other user's data.
 func ClearAccountData(ctx context.Context, actor models.User, deps TaskDeps) (models.ClearAccountResult, error) {
@@ -736,8 +762,14 @@ func getAccessibleSection(ctx context.Context, actor models.User, sectionID stri
 	return section, nil
 }
 
-func getAccessibleTask(ctx context.Context, actor models.User, taskID string, deps TaskDeps) (models.Task, error) {
-	row, err := deps.Store.GetTaskByID(ctx, taskID)
+// getAccessibleTask finds a task by ID or, when there is none, by its code (FED-01).
+func getAccessibleTask(ctx context.Context, actor models.User, taskRef string, deps TaskDeps) (models.Task, error) {
+	row, err := deps.Store.GetTaskByID(ctx, taskRef)
+	if errors.Is(err, domainerrors.ErrNotFound) {
+		if maybeCode := logic.MaybeNormalizeTaskCode(taskRef); maybeCode != nil {
+			row, err = deps.Store.GetVisibleTaskByCode(ctx, actor.ID, *maybeCode)
+		}
+	}
 	if err != nil {
 		return models.Task{}, err
 	}

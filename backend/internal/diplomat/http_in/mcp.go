@@ -326,7 +326,7 @@ func (s *Server) executeServerMCPTool(ctx context.Context, actor models.User, na
 		q := strings.ToLower(strings.TrimSpace(args.Query))
 		out := make([]taskWire, 0)
 		for _, t := range tasks {
-			if q == "" || strings.Contains(strings.ToLower(t.Title+" "+t.Description+" "+strings.Join(t.Labels, " ")), q) {
+			if q == "" || strings.Contains(strings.ToLower(t.Code+" "+t.Title+" "+t.Description+" "+strings.Join(t.Labels, " ")), q) {
 				out = append(out, taskModelToWire(t))
 			}
 		}
@@ -438,6 +438,75 @@ func (s *Server) executeServerMCPTool(ctx context.Context, actor models.User, na
 			return nil, err
 		}
 		return map[string]any{"deleted": true, "task_id": taskID}, nil
+
+	case "list_task_comments":
+		var args struct {
+			TaskID string `json:"task_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		taskID := strings.TrimSpace(args.TaskID)
+		if taskID == "" {
+			return nil, fmt.Errorf("task_id is required")
+		}
+		comments, err := controllers.ListTaskComments(ctx, actor, taskID, s.opts.TaskDeps)
+		if err != nil {
+			return nil, err
+		}
+		return commentModelsToWire(comments), nil
+
+	case "create_task_comment":
+		var args struct {
+			TaskID string `json:"task_id"`
+			commentRequestWire
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		taskID := strings.TrimSpace(args.TaskID)
+		if taskID == "" {
+			return nil, fmt.Errorf("task_id is required")
+		}
+		comment, err := controllers.CreateComment(ctx, actor, taskID, args.Body, s.opts.TaskDeps)
+		if err != nil {
+			return nil, err
+		}
+		return commentModelToWire(comment), nil
+
+	case "update_comment":
+		var args struct {
+			CommentID string `json:"comment_id"`
+			commentRequestWire
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		commentID := strings.TrimSpace(args.CommentID)
+		if commentID == "" {
+			return nil, fmt.Errorf("comment_id is required")
+		}
+		comment, err := controllers.UpdateComment(ctx, actor, commentID, args.Body, s.opts.TaskDeps)
+		if err != nil {
+			return nil, err
+		}
+		return commentModelToWire(comment), nil
+
+	case "delete_comment":
+		var args struct {
+			CommentID string `json:"comment_id"`
+		}
+		if err := json.Unmarshal(rawArgs, &args); err != nil {
+			return nil, err
+		}
+		commentID := strings.TrimSpace(args.CommentID)
+		if commentID == "" {
+			return nil, fmt.Errorf("comment_id is required")
+		}
+		if err := controllers.DeleteComment(ctx, actor, commentID, s.opts.TaskDeps); err != nil {
+			return nil, err
+		}
+		return map[string]any{"deleted": true, "comment_id": commentID}, nil
 
 	case "list_task_reminders":
 		if s.opts.ReminderDeps.Store == nil {

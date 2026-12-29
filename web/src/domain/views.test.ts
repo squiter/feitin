@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   addDaysISO,
+  applyCommentMutation,
+  commentsForTask,
+  pullSinceCursor,
   computeReorderedIds,
   formatDateDMY,
   formatDueLabel,
@@ -14,8 +17,8 @@ import {
   splitTodayView,
 } from './views';
 import { buildCalendarDays } from '../components/DatePicker';
-import { mergeOutboxes } from '../sync/idb';
-import type { LocalState, Task } from './types';
+import { EMPTY_LOCAL_STATE, mergeOutboxes } from '../sync/idb';
+import type { Comment, LocalState, SyncMutation, Task } from './types';
 
 function makeTask(overrides: Partial<Task>): Task {
   return {
@@ -138,6 +141,7 @@ describe('mergePullIntoState', () => {
       projects: [],
       sections: [],
       tasks: [makeTask({ id: 't1', title: 'Old' })],
+      comments: [],
       outbox: [],
     };
 
@@ -163,6 +167,7 @@ describe('mergePullIntoState', () => {
       projects: [],
       sections: [],
       tasks: [makeTask({ id: 't1', due_date: '2026-12-23' })],
+      comments: [],
       outbox: [{ mutation_id: 'm1', type: 'task.upsert', entity_id: 't1', due_date: '2026-12-23' }],
     };
 
@@ -203,6 +208,7 @@ describe('mergePullIntoState', () => {
         },
       ],
       tasks: [makeTask({ id: 't-revoked', project_id: 'p-revoked' }), makeTask({ id: 't-keep', project_id: 'p-other' })],
+      comments: [],
       outbox: [],
     };
 
@@ -228,5 +234,89 @@ describe('mergePullIntoState', () => {
       ],
     );
     expect(merged.map((m) => m.mutation_id)).toEqual(['m1', 'm2']);
+  });
+});
+
+describe('task comments', () => {
+  const author = { id: 'u-1', display_name: 'Ana' };
+
+  function makeComment(overrides: Partial<Comment>): Comment {
+    return {
+      id: 'c-1',
+      task_id: 't-1',
+      author_user_id: 'u-1',
+      author_name: 'Ana',
+      body: 'Server body',
+      created_at: '2026-06-15T10:00:00Z',
+      updated_at: '2026-06-15T10:00:00Z',
+      ...overrides,
+    };
+  }
+
+  const emptyPull = { cursor: 9, projects: [], sections: [], tasks: [] };
+
+  it('keeps pulling from 0 after an upgrade until the server sends a comments collection', () => {
+    const upgraded: LocalState = {
+      ...EMPTY_LOCAL_STATE,
+      user_id: 'u-1',
+      cursor: 9,
+      tasks: [makeTask({})],
+      outbox: [{ mutation_id: 'm1', type: 'task.complete', entity_id: 't-1' }],
+    };
+    expect(pullSinceCursor(upgraded, false)).toBe(0);
+
+    const fromOldServer = mergePullIntoState(upgraded, emptyPull);
+    expect(pullSinceCursor(fromOldServer, false)).toBe(0);
+    expect(fromOldServer.tasks).toHaveLength(1);
+    expect(fromOldServer.outbox).toEqual(upgraded.outbox);
+    expect(fromOldServer.user_id).toBe('u-1');
+
+    const loaded = mergePullIntoState(fromOldServer, { ...emptyPull, comments: [] });
+    expect(pullSinceCursor(loaded, false)).toBe(9);
+    expect(pullSinceCursor(loaded, true)).toBe(0);
+  });
+
+  it('shows offline create, edit and delete immediately and protects them from pulls', () => {
+    let state: LocalState = { ...EMPTY_LOCAL_STATE, comments: [makeComment({ id: 'c-old' })] };
+    const offline = (mutation: SyncMutation, now: string) => {
+      state = {
+        ...state,
+        comments: applyCommentMutation(state.comments, mutation, author, now),
+        outbox: [...state.outbox, mutation],
+      };
+    };
+
+    offline({ mutation_id: 'm1', type: 'comment.upsert', entity_id: 'c-new', task_id: 't-1', body: 'First\nline two' }, '2026-06-16T10:00:00.000Z');
+    expect(commentsForTask(state.comments, 't-1').map((c) => c.id)).toEqual(['c-old', 'c-new']);
+    expect(state.comments[1]).toMatchObject({ author_user_id: 'u-1', author_name: 'Ana', updated_at: state.comments[1].created_at });
+
+    offline({ mutation_id: 'm2', type: 'comment.upsert', entity_id: 'c-new', task_id: 't-1', body: 'Edited' }, '2026-06-16T11:00:00.000Z');
+    offline({ mutation_id: 'm3', type: 'comment.delete', entity_id: 'c-old' }, '2026-06-16T12:00:00.000Z');
+
+    state = mergePullIntoState(state, {
+      ...emptyPull,
+      comments: [makeComment({ id: 'c-old' }), makeComment({ id: 'c-new', body: 'Stale' })],
+    });
+
+    const visible = commentsForTask(state.comments, 't-1');
+    expect(visible.map((c) => c.body)).toEqual(['Edited']);
+    expect(visible[0].updated_at).not.toBe(visible[0].created_at);
+  });
+
+  it('applies remote tombstones and evicts comments of revoked projects', () => {
+    const initial: LocalState = {
+      ...EMPTY_LOCAL_STATE,
+      tasks: [makeTask({ id: 't-1', project_id: 'p-revoked' }), makeTask({ id: 't-2', project_id: 'p-keep' })],
+      comments: [makeComment({ id: 'c-revoked' }), makeComment({ id: 'c-keep', task_id: 't-2' })],
+    };
+
+    const merged = mergePullIntoState(initial, {
+      ...emptyPull,
+      comments: [makeComment({ id: 'c-keep', task_id: 't-2', deleted_at: '2026-06-16T10:00:00Z' })],
+      revoked_project_ids: ['p-revoked'],
+    });
+
+    expect(merged.comments.map((c) => c.id)).toEqual(['c-keep']);
+    expect(commentsForTask(merged.comments, 't-2')).toEqual([]);
   });
 });

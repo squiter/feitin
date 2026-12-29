@@ -83,6 +83,29 @@ extension LocalState {
             }
         case "task.delete":
             tasks.removeAll { $0.id == id }
+        case "task.restore":
+            if var task = mutation.restoredTask, !tasks.contains(where: { $0.id == id }) {
+                task.deletedAt = nil
+                tasks.append(task)
+            }
+        case "comment.upsert":
+            guard let body = mutation.body else { break }
+            let changedAt = mutation.clientTimestamp ?? timestamp
+            if let index = comments?.firstIndex(where: { $0.id == id }) {
+                comments?[index].body = body
+                comments?[index].updatedAt = changedAt
+            } else if let taskID = mutation.taskID {
+                comments = (comments ?? []) + [TaskComment(
+                    id: id,
+                    taskID: taskID,
+                    authorUserID: userID ?? "local",
+                    body: body,
+                    createdAt: changedAt,
+                    updatedAt: changedAt
+                )]
+            }
+        case "comment.delete":
+            comments?.removeAll { $0.id == id }
         default:
             break
         }

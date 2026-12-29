@@ -26,6 +26,8 @@ final class AppViewModel {
     var projects: [Project] = []
     var sections: [FeitinSection] = []
     var tasks: [FeitinTask] = []
+    /// Comments of each task, oldest first.
+    var commentsByTask: [String: [TaskComment]] = [:]
     var outboxCount: Int = 0
 
     var isSyncing: Bool = false
@@ -265,6 +267,7 @@ final class AppViewModel {
         projects = []
         sections = []
         tasks = []
+        commentsByTask = [:]
         outboxCount = 0
         passkeys = []
         apiTokens = []
@@ -448,6 +451,40 @@ final class AppViewModel {
         await syncNow()
     }
 
+    /// Only the author may edit or delete a comment.
+    func isOwnComment(_ comment: TaskComment) -> Bool {
+        comment.authorUserID != nil && comment.authorUserID == currentUser?.id
+    }
+
+    func addComment(taskID: String, body: String) async {
+        await saveComment(id: UUID().uuidString.lowercased(), taskID: taskID, body: body)
+    }
+
+    func editComment(_ comment: TaskComment, body: String) async {
+        guard TaskComment.normalizedBody(body) != comment.body else { return }
+        await saveComment(id: comment.id, taskID: comment.taskID, body: body)
+    }
+
+    func deleteComment(_ comment: TaskComment) async {
+        await enqueueComment(.commentDelete(commentID: comment.id, mutationID: UUID().uuidString.lowercased()))
+    }
+
+    private func saveComment(id: String, taskID: String, body: String) async {
+        guard let body = TaskComment.normalizedBody(body) else { return }
+        await enqueueComment(.commentUpsert(
+            commentID: id, taskID: taskID, body: body, mutationID: UUID().uuidString.lowercased()
+        ))
+    }
+
+    private func enqueueComment(_ mutation: SyncMutation) async {
+        guard let engine = syncEngine else { return }
+        try? await engine.enqueue(mutation)
+        let state = await engine.currentState()
+        guard engine === syncEngine else { return }
+        publish(state)
+        await syncNow()
+    }
+
     func createProject(name: String, visibility: ProjectVisibility, color: String) async {
         let now = ISO8601DateFormatter().string(from: Date())
         let id = UUID().uuidString.lowercased()
@@ -520,26 +557,10 @@ final class AppViewModel {
         try? await syncEngine.enqueue(mut)
         setUndo(message: "Tarefa excluída") { [weak self] in
             guard let self, let syncEngine = self.syncEngine else { return }
-            if !self.tasks.contains(where: { $0.id == task.id }) {
-                self.tasks.append(task)
-            }
-            let restoreMut = SyncMutation(
-                mutationID: UUID().uuidString.lowercased(),
-                type: "task.upsert",
-                entityID: task.id,
-                sortOrder: task.sortOrder,
-                projectID: task.projectID,
-                sectionID: task.sectionID,
-                title: task.title,
-                description: task.description,
-                priority: task.priority,
-                labels: task.labels,
-                dueDate: task.dueDate,
-                dueTime: task.dueTime,
-                deadlineDate: task.deadlineDate,
-                recurrence: task.recurrence
-            )
-            try? await syncEngine.enqueue(restoreMut)
+            try? await syncEngine.enqueue(.taskRestore(task, mutationID: UUID().uuidString.lowercased()))
+            let state = await syncEngine.currentState()
+            guard syncEngine === self.syncEngine else { return }
+            self.publish(state)
             await self.reconcileNotifications()
             await self.syncNow()
         }
@@ -1138,6 +1159,8 @@ final class AppViewModel {
         projects = visible.projects
         sections = visible.sections
         tasks = visible.tasks
+        commentsByTask = Dictionary(grouping: visible.comments ?? [], by: \.taskID)
+            .mapValues { $0.sorted(by: TaskComment.oldestFirst) }
         outboxCount = state.outbox.count
     }
 

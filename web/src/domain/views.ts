@@ -1,4 +1,4 @@
-import type { LocalState, Project, RecurrenceRule, Section, SyncPullResponse, Task } from './types';
+import type { Comment, LocalState, Project, RecurrenceRule, Section, SyncMutation, SyncPullResponse, Task, User } from './types';
 
 export function todayISO(now: Date = new Date()): string {
   const y = now.getFullYear();
@@ -215,6 +215,54 @@ export function groupUpcomingTasks(tasks: Task[], today: string = todayISO()): A
   return Array.from(map.entries()).map(([date, list]) => ({ date, tasks: list }));
 }
 
+export function commentsForTask(comments: Comment[], taskId: string): Comment[] {
+  return comments
+    .filter((c) => c.task_id === taskId && !c.deleted_at)
+    .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at) || a.id.localeCompare(b.id));
+}
+
+export function countCommentsByTask(comments: Comment[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const c of comments) {
+    if (!c.deleted_at) counts.set(c.task_id, (counts.get(c.task_id) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** Optimistic local effect of a `comment.upsert` / `comment.delete` mutation. */
+export function applyCommentMutation(
+  comments: Comment[],
+  mutation: SyncMutation,
+  author: Pick<User, 'id' | 'display_name'>,
+  nowISO: string,
+): Comment[] {
+  const id = mutation.entity_id;
+  if (mutation.type === 'comment.delete') {
+    return comments.map((c) => (c.id === id ? { ...c, deleted_at: nowISO, updated_at: nowISO } : c));
+  }
+  const body = mutation.body!;
+  if (comments.some((c) => c.id === id)) {
+    return comments.map((c) => (c.id === id ? { ...c, body, updated_at: nowISO } : c));
+  }
+  return [
+    ...comments,
+    {
+      id,
+      task_id: mutation.task_id!,
+      author_user_id: author.id,
+      author_name: author.display_name,
+      body,
+      created_at: nowISO,
+      updated_at: nowISO,
+    },
+  ];
+}
+
+/** Full pull after a rejection, or while the cache has never received comments from the server. */
+export function pullSinceCursor(state: LocalState, hadRejection: boolean): number {
+  return hadRejection || !state.comments_loaded ? 0 : state.cursor;
+}
+
 export function mergePullIntoState(state: LocalState, delta: SyncPullResponse): LocalState {
   const pendingEntityIds = new Set(state.outbox.map((m) => m.entity_id));
   const revokedSet = new Set(delta.revoked_project_ids ?? []);
@@ -232,13 +280,18 @@ export function mergePullIntoState(state: LocalState, delta: SyncPullResponse): 
 
   const projects = mergeById(state.projects, delta.projects).filter((p) => !revokedSet.has(p.id));
   const sections = mergeById(state.sections, delta.sections).filter((s) => !revokedSet.has(s.project_id));
-  const tasks = mergeById(state.tasks, delta.tasks).filter((t) => !revokedSet.has(t.project_id));
+  const allTasks = mergeById(state.tasks, delta.tasks);
+  const tasks = allTasks.filter((t) => !revokedSet.has(t.project_id));
+  const revokedTaskIds = new Set(allTasks.filter((t) => revokedSet.has(t.project_id)).map((t) => t.id));
+  const comments = mergeById(state.comments, delta.comments ?? []).filter((c) => !revokedTaskIds.has(c.task_id));
 
   return {
+    ...state,
     cursor: Math.max(state.cursor, delta.cursor),
     projects,
     sections,
     tasks,
-    outbox: state.outbox,
+    comments,
+    comments_loaded: state.comments_loaded || delta.comments !== undefined,
   };
 }

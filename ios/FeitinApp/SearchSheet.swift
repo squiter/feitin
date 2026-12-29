@@ -29,7 +29,10 @@ struct SearchSheet: View {
                 $0.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
                     .contains(normalizedQuery)
             }
-            return titleMatch || descMatch || labelMatch
+            let codeMatch = (task.code ?? "")
+                .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                .contains(normalizedQuery)
+            return titleMatch || descMatch || labelMatch || codeMatch
         }
     }
 

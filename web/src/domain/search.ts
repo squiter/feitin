@@ -8,7 +8,7 @@ export interface SearchResults {
 }
 
 /**
- * Accent-insensitive offline search across projects, sections, and open/completed tasks.
+ * Accent-insensitive offline search across projects, sections, and open/completed tasks (including task codes).
  * Supports optional `p1`..`p4` priority tokens and `@label` tokens mixed with free text.
  */
 export function searchLocalData(
@@ -78,7 +78,7 @@ export function searchLocalData(
       if (textTerms.length === 0) return true;
       const project = projectById.get(task.project_id);
       const section = task.section_id ? sectionById.get(task.section_id) : undefined;
-      const blob = `${task.title} ${task.description ?? ''} ${project?.name ?? ''} ${section?.name ?? ''} ${(task.labels ?? []).join(' ')}`;
+      const blob = `${task.code ?? ''} ${task.title} ${task.description ?? ''} ${project?.name ?? ''} ${section?.name ?? ''} ${(task.labels ?? []).join(' ')}`;
       return matchesText(blob);
     })
     .sort((a, b) => {

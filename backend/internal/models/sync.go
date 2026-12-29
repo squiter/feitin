@@ -12,6 +12,9 @@ const (
 	SyncMutationTaskComplete  SyncMutationType = "task.complete"
 	SyncMutationTaskReopen    SyncMutationType = "task.reopen"
 	SyncMutationTaskDelete    SyncMutationType = "task.delete"
+	SyncMutationTaskRestore   SyncMutationType = "task.restore"
+	SyncMutationCommentUpsert SyncMutationType = "comment.upsert"
+	SyncMutationCommentDelete SyncMutationType = "comment.delete"
 )
 
 // SyncMutationStatus reports the idempotent outcome of one pushed mutation.
@@ -56,6 +59,10 @@ type SyncMutation struct {
 	MaybeTaskRecurrence *RecurrenceRule
 	ClearTaskRecurrence bool
 	MaybeTaskSortOrder  *int
+
+	// Comment fields
+	MaybeCommentTaskID *string
+	MaybeCommentBody   *string
 }
 
 // SyncMutationResult describes the outcome of applying one SyncMutation.
@@ -78,5 +85,6 @@ type SyncPullResult struct {
 	Projects          []Project
 	Sections          []Section
 	Tasks             []Task
+	Comments          []Comment
 	RevokedProjectIDs []string
 }

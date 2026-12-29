@@ -100,10 +100,11 @@ func CreateReminder(
 
 // ListTaskReminders returns actor's active reminders for an accessible task.
 func ListTaskReminders(ctx context.Context, actor models.User, taskID string, deps ReminderDeps) ([]models.Reminder, error) {
-	if _, err := getAccessibleTask(ctx, actor, taskID, deps.TaskDeps); err != nil {
+	task, err := getAccessibleTask(ctx, actor, taskID, deps.TaskDeps)
+	if err != nil {
 		return nil, err
 	}
-	rows, err := deps.Store.ListRemindersByTask(ctx, taskID, actor.ID)
+	rows, err := deps.Store.ListRemindersByTask(ctx, task.ID, actor.ID)
 	if err != nil {
 		return nil, err
 	}

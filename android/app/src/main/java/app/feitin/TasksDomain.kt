@@ -2,7 +2,9 @@ package app.feitin
 
 import java.text.Normalizer
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
@@ -257,6 +259,7 @@ object TasksDomain {
     }
 
     private val PRIORITY_TOKEN_RE = Regex("^p([1-4])$", RegexOption.IGNORE_CASE)
+    private val COMMENT_TIME = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
 
     fun searchLocalData(
         rawQuery: String,
@@ -322,7 +325,7 @@ object TasksDomain {
                 if (textTerms.isEmpty()) return@filter true
                 val proj = projectById[task.projectId]
                 val sec = task.sectionId?.let { sectionById[it] }
-                val blob = "${task.title} ${task.description} ${proj?.name.orEmpty()} ${sec?.name.orEmpty()} ${task.labels.joinToString(" ")}"
+                val blob = "${task.title} ${task.description} ${proj?.name.orEmpty()} ${sec?.name.orEmpty()} ${task.labels.joinToString(" ")} ${task.code.orEmpty()}"
                 matchesText(blob)
             }
             .sortedWith(
@@ -346,6 +349,17 @@ object TasksDomain {
             tasks = matchedTasks,
         )
     }
+
+    /** The trimmed comment body, or null when the server would refuse it (blank or over 4000 characters). */
+    fun commentBody(raw: String): String? = raw.trim()
+        .takeIf { it.isNotEmpty() && it.codePointCount(0, it.length) <= 4000 }
+
+    /** Comments of one task, oldest first. */
+    fun commentsFor(comments: List<Comment>, taskId: String): List<Comment> =
+        comments.filter { it.taskId == taskId }.sortedBy { Instant.parse(it.createdAt) }
+
+    fun formatCommentTime(iso: String, zone: ZoneId = ZoneId.systemDefault()): String =
+        COMMENT_TIME.format(Instant.parse(iso).atZone(zone))
 
     fun normalizeLabelInput(raw: String): String {
         return raw.trim()

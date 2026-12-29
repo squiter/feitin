@@ -390,7 +390,7 @@ public final class URLSessionFeitinAPI: FeitinAPI, @unchecked Sendable {
         return try await request(
             path: "/api/v1/sync/push",
             method: "POST",
-            body: SyncPushBody(mutations: mutations)
+            body: SyncPushBody(mutations: mutations.map(\.wireValue))
         )
     }
 

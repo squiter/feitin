@@ -22,6 +22,7 @@ type PullDelta struct {
 	Projects          []tasksdb.ProjectRow
 	Sections          []tasksdb.SectionRow
 	Tasks             []tasksdb.TaskRow
+	Comments          []tasksdb.CommentRow
 	RevokedProjectIDs []string
 }
 

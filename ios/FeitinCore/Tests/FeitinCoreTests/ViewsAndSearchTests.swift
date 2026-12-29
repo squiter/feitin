@@ -64,6 +64,18 @@ struct ViewsAndSearchTests {
         #expect(desc.completedTasks.map(\.id) == ["t2"])
     }
 
+    @Test("Search matches the task code regardless of case")
+    func searchByCode() {
+        let tasks = [
+            FeitinTask(id: "t1", projectID: "work", createdByUserID: "u1", title: "One", createdAt: "", updatedAt: "", code: "FED-01"),
+            FeitinTask(id: "t2", projectID: "work", createdByUserID: "u1", title: "Two", createdAt: "", updatedAt: ""),
+        ]
+
+        let found = SearchEngine.search(query: "fed-01", projects: [], sections: [], tasks: tasks)
+
+        #expect(found.openTasks.map(\.id) == ["t1"])
+    }
+
     @Test("formatDueLabel renders relative days within +-6 days and DD-MM-YYYY beyond")
     func relativeDueLabels() {
         let today = "2026-12-23"

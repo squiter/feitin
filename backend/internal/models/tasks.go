@@ -131,6 +131,7 @@ type Section struct {
 // Task is the core actionable item in Feitin.
 type Task struct {
 	ID               string
+	Code             string // short readable code such as FED-01, assigned on creation and never changed
 	ProjectID        string
 	MaybeSectionID   *string
 	CreatedByUserID  string
@@ -147,6 +148,18 @@ type Task struct {
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	MaybeDeletedAt   *time.Time
+}
+
+// Comment is a note written on a task.
+type Comment struct {
+	ID                string
+	TaskID            string
+	MaybeAuthorUserID *string // nil when the author's account is gone
+	AuthorName        string
+	Body              string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	MaybeDeletedAt    *time.Time
 }
 
 // CreateProjectInput carries fields for creating a project.
@@ -224,6 +237,7 @@ type AccountBackup struct {
 	Projects []Project
 	Sections []Section
 	Tasks    []Task
+	Comments []Comment
 }
 
 // ImportAccountResult counts what a restore created and what it skipped because it already existed.
@@ -231,9 +245,11 @@ type ImportAccountResult struct {
 	ImportedProjects int
 	ImportedSections int
 	ImportedTasks    int
+	ImportedComments int
 	SkippedProjects  int
 	SkippedSections  int
 	SkippedTasks     int
+	SkippedComments  int
 }
 
 // ClearAccountResult reports how many user-owned items were soft-deleted during account data reset.

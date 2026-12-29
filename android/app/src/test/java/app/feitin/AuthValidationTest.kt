@@ -32,8 +32,8 @@ class AuthValidationTest {
     @Test
     fun translatesServerValidationMessages() {
         assertEquals("Informe um e-mail válido.", authErrorMessage(400, "email must be a valid address"))
-        assertEquals("A senha deve ter pelo menos 10 caracteres.",
-            authErrorMessage(400, "password must be at least 10 characters"))
+        assertEquals("A senha deve ter pelo menos 8 caracteres.",
+            authErrorMessage(400, "password must be at least 8 characters"))
         assertEquals("Link de redefinição inválido, expirado ou já usado.",
             authErrorMessage(403, "reset link is invalid, expired, or already used"))
     }

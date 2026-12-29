@@ -51,6 +51,8 @@ type syncMutationWire struct {
 	Recurrence      *recurrenceWire `json:"recurrence,omitempty"`
 	ClearRecurrence bool            `json:"clear_recurrence,omitempty"`
 	SortOrder       *int            `json:"sort_order,omitempty"`
+	TaskID          *string         `json:"task_id,omitempty"`
+	Body            *string         `json:"body,omitempty"`
 }
 
 type syncPushRequestWire struct {
@@ -84,11 +86,17 @@ type syncTaskWire struct {
 	DeletedAt *string `json:"deleted_at,omitempty"`
 }
 
+type syncCommentWire struct {
+	commentWire
+	DeletedAt *string `json:"deleted_at,omitempty"`
+}
+
 type syncPullResponseWire struct {
 	Cursor            int64             `json:"cursor"`
 	Projects          []syncProjectWire `json:"projects"`
 	Sections          []syncSectionWire `json:"sections"`
 	Tasks             []syncTaskWire    `json:"tasks"`
+	Comments          []syncCommentWire `json:"comments"`
 	RevokedProjectIDs []string          `json:"revoked_project_ids,omitempty"`
 }
 
@@ -143,11 +151,20 @@ func (s *Server) handleSyncPull(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	comments := make([]syncCommentWire, 0, len(pulled.Comments))
+	for _, c := range pulled.Comments {
+		comments = append(comments, syncCommentWire{
+			commentWire: commentModelToWire(c),
+			DeletedAt:   formatOptionalTime(c.MaybeDeletedAt),
+		})
+	}
+
 	writeJSON(w, http.StatusOK, syncPullResponseWire{
 		Cursor:            pulled.Cursor,
 		Projects:          projects,
 		Sections:          sections,
 		Tasks:             tasks,
+		Comments:          comments,
 		RevokedProjectIDs: pulled.RevokedProjectIDs,
 	})
 }
@@ -160,7 +177,7 @@ func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req syncPushRequestWire
-	if err := decodeJSONBody(r, &req); err != nil {
+	if err := decodeJSONBodyUpTo(r, &req, maxSyncPushBodyBytes); err != nil {
 		writeError(w, err, s.opts.Logger)
 		return
 	}
@@ -198,6 +215,8 @@ func (s *Server) handleSyncPush(w http.ResponseWriter, r *http.Request) {
 			MaybeTaskRecurrence:    recurrenceWireToModel(mw.Recurrence),
 			ClearTaskRecurrence:    mw.ClearRecurrence,
 			MaybeTaskSortOrder:     mw.SortOrder,
+			MaybeCommentTaskID:     mw.TaskID,
+			MaybeCommentBody:       mw.Body,
 		})
 	}
 

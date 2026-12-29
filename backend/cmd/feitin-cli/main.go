@@ -194,6 +194,38 @@ func run(ctx context.Context, args []string) error {
 		fmt.Printf("Created %s: %s\n", task.ID, task.Title)
 		return nil
 
+	case "comments":
+		fs := flag.NewFlagSet("comments", flag.ContinueOnError)
+		asJSON := fs.Bool("json", false, "output JSON")
+		if err := fs.Parse(reorderFlags(rest, map[string]bool{})); err != nil {
+			return err
+		}
+		if fs.NArg() != 1 {
+			return fmt.Errorf("usage: feitin-cli comments <task-id|code> [--json]")
+		}
+		comments, err := client.ListTaskComments(ctx, fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return printJSON(comments)
+		}
+		for _, c := range comments {
+			fmt.Printf("%s  %s\n%s\n\n", c.CreatedAt, c.AuthorName, c.Body)
+		}
+		return nil
+
+	case "comment":
+		if len(rest) < 2 {
+			return fmt.Errorf("usage: feitin-cli comment <task-id|code> <text>")
+		}
+		comment, err := client.CreateTaskComment(ctx, rest[0], CommentParams{Body: strings.Join(rest[1:], " ")})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Commented %s\n", comment.ID)
+		return nil
+
 	case "done":
 		if len(rest) == 0 {
 			return fmt.Errorf("usage: feitin-cli done <task-id>")
@@ -281,7 +313,7 @@ func printTasks(tasks []Task) {
 				meta += " @" + l
 			}
 		}
-		fmt.Printf("%s %s  %s%s\n", check, t.ID, t.Title, meta)
+		fmt.Printf("%s %s  %-7s %s%s\n", check, t.ID, t.Code, t.Title, meta)
 	}
 }
 
@@ -305,9 +337,11 @@ Commands:
   tasks [--view today|inbox|upcoming] [--project <id|name>] [--completed] [--json]
   search <query> [--completed] [--json]
   add <title> [--project <id|name>] [--due YYYY-MM-DD] [--time HH:MM] [--priority 1..4] [--label tag] [--json]
-  done <task-id>                      Mark task completed
-  reopen <task-id>                    Reopen completed task
-  delete <task-id>                    Delete task
+  done <task-id|code>                 Mark task completed
+  reopen <task-id|code>               Reopen completed task
+  delete <task-id|code>               Delete task
+  comments <task-id|code> [--json]    List task comments
+  comment <task-id|code> <text>       Add a comment to a task
   mcp                                 Run stdio JSON-RPC 2.0 MCP server
 `)
 }

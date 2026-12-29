@@ -41,6 +41,37 @@ extension RecurrenceRule {
 }
 
 extension SyncMutation {
+    /// What is sent to the server, which rejects unknown fields.
+    var wireValue: SyncMutation {
+        var value = self
+        value.clientTimestamp = nil
+        value.restoredTask = nil
+        return value
+    }
+
+    /// Undoes a deletion: the server brings the same task back, with its code and comments.
+    public static func taskRestore(_ task: FeitinTask, mutationID: String) -> SyncMutation {
+        SyncMutation(mutationID: mutationID, type: "task.restore", entityID: task.id, restoredTask: task)
+    }
+
+    /// Creates the comment, or replaces its text when it already exists.
+    public static func commentUpsert(
+        commentID: String, taskID: String, body: String, mutationID: String, now: Date = Date()
+    ) -> SyncMutation {
+        SyncMutation(
+            mutationID: mutationID,
+            type: "comment.upsert",
+            entityID: commentID,
+            taskID: taskID,
+            body: body,
+            clientTimestamp: ISO8601DateFormatter().string(from: now)
+        )
+    }
+
+    public static func commentDelete(commentID: String, mutationID: String) -> SyncMutation {
+        SyncMutation(mutationID: mutationID, type: "comment.delete", entityID: commentID)
+    }
+
     /// Upsert carrying the task's whole editable state. The server treats an omitted
     /// field as "unchanged", so emptied values are sent explicitly.
     public static func taskUpsert(_ task: FeitinTask, mutationID: String) -> SyncMutation {

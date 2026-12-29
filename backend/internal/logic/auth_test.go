@@ -105,7 +105,8 @@ func TestValidatePassword(t *testing.T) {
 		{name: "exact minimum length", input: "1234567890"},
 		{name: "spaces preserved as characters", input: "correct horse battery staple"},
 		{name: "exact maximum length", input: strings.Repeat("p", 128)},
-		{name: "too short", input: "123456789", wantErr: domainerrors.ErrInvalidInput},
+		{name: "minimum length", input: "12345678"},
+		{name: "too short", input: "1234567", wantErr: domainerrors.ErrInvalidInput},
 		{name: "too long", input: strings.Repeat("p", 129), wantErr: domainerrors.ErrInvalidInput},
 	}
 

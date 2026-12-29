@@ -85,6 +85,19 @@ To keep two devices (e.g., two phones in a grocery store) in sync without file-c
 5. **Real-time nudge (`GET /api/v1/sync/events` via SSE):**
    - When a mutation commits, the SSE broker pushes a lightweight `{cursor}` event to connected clients that have visibility into the affected project. Clients immediately trigger a `pull`.
 
+### Task codes
+
+- Each project has a `code_prefix` taken from its name when it is created (`Feitin Dev` is `FED`). Prefixes are unique per owner, so a second one becomes `FED2`. Renaming a project keeps the prefix.
+- The server assigns the code in the transaction that inserts the task, so offline devices can never produce the same one. A code never changes, not even when the task moves to another project, and is never reused.
+- Projects created before codes existed are numbered once at startup, by creation date.
+
+### Comments
+
+- Comments sync like tasks, through `comment.upsert`, `comment.delete` and the `comments` list of a pull. Only the author can change a comment. Deleting one also erases its text on the server.
+- A pull skips the comments of deleted tasks. Sharing a list, moving a task and restoring a task bump the `sync_seq` of the comments involved, so devices that never received them do.
+- A client whose cache predates comments pulls from `since=0` until a response includes them. It keeps its cache and pending changes.
+- `task.restore` undoes a deletion on the same task ID, which keeps its code, comments and reminders.
+
 ## Reminders & Web Push (VAPID)
 
 - Clients subscribe via the browser Push API using the server's public VAPID key (`GET /api/v1/push/vapid-public-key`) and register their subscription (`POST /api/v1/push/subscriptions`).

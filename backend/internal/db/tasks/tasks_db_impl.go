@@ -48,7 +48,7 @@ func nextSyncSeqTx(ctx context.Context, tx *sql.Tx) (int64, error) {
 	return seq, nil
 }
 
-func (s *SQLiteStore) CreateProject(ctx context.Context, row ProjectRow) error {
+func (s *SQLiteStore) CreateProject(ctx context.Context, row ProjectRow, codePrefixBase string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin create project tx: %w", err)
@@ -59,11 +59,15 @@ func (s *SQLiteStore) CreateProject(ctx context.Context, row ProjectRow) error {
 	if err != nil {
 		return err
 	}
+	codePrefix, err := freeCodePrefixTx(ctx, tx, row.OwnerUserID, codePrefixBase)
+	if err != nil {
+		return err
+	}
 
 	_, err = tx.ExecContext(
 		ctx,
-		`INSERT INTO projects (id, owner_user_id, name, visibility, is_inbox, color, sort_order, created_at, updated_at, deleted_at, sync_seq)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO projects (id, owner_user_id, name, visibility, is_inbox, color, sort_order, created_at, updated_at, deleted_at, sync_seq, code_prefix)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		row.ID,
 		row.OwnerUserID,
 		row.Name,
@@ -75,6 +79,7 @@ func (s *SQLiteStore) CreateProject(ctx context.Context, row ProjectRow) error {
 		row.UpdatedAt,
 		nullableString(row.MaybeDeletedAt),
 		seq,
+		codePrefix,
 	)
 	if err != nil {
 		if isUniqueConstraintError(err) {
@@ -431,10 +436,11 @@ func (s *SQLiteStore) SoftDeleteSection(ctx context.Context, sectionID string, d
 	return nil
 }
 
-func (s *SQLiteStore) CreateTask(ctx context.Context, row TaskRow) error {
+// CreateTask inserts row and returns the code it received.
+func (s *SQLiteStore) CreateTask(ctx context.Context, row TaskRow) (string, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin create task tx: %w", err)
+		return "", fmt.Errorf("begin create task tx: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 
@@ -446,10 +452,10 @@ func (s *SQLiteStore) CreateTask(ctx context.Context, row TaskRow) error {
 		`SELECT COUNT(*) FROM projects WHERE id = ? AND deleted_at IS NULL`,
 		row.ProjectID,
 	).Scan(&activeProj); err != nil {
-		return fmt.Errorf("check active project for task: %w", err)
+		return "", fmt.Errorf("check active project for task: %w", err)
 	}
 	if activeProj == 0 {
-		return domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
+		return "", domainerrors.Wrap(domainerrors.ErrNotFound, "project not found")
 	}
 
 	if row.MaybeSectionID != nil {
@@ -460,16 +466,20 @@ func (s *SQLiteStore) CreateTask(ctx context.Context, row TaskRow) error {
 			*row.MaybeSectionID,
 			row.ProjectID,
 		).Scan(&activeSec); err != nil {
-			return fmt.Errorf("check active section for task: %w", err)
+			return "", fmt.Errorf("check active section for task: %w", err)
 		}
 		if activeSec == 0 {
-			return domainerrors.Wrap(domainerrors.ErrNotFound, "section not found")
+			return "", domainerrors.Wrap(domainerrors.ErrNotFound, "section not found")
 		}
 	}
 
 	seq, err := nextSyncSeqTx(ctx, tx)
 	if err != nil {
-		return err
+		return "", err
+	}
+	code, err := nextTaskCodeTx(ctx, tx, row.ProjectID)
+	if err != nil {
+		return "", err
 	}
 
 	_, err = tx.ExecContext(
@@ -478,8 +488,8 @@ func (s *SQLiteStore) CreateTask(ctx context.Context, row TaskRow) error {
 			id, project_id, section_id, created_by_user_id, title, description, priority, labels,
 			due_date, due_time, deadline_date,
 			recurrence_mode, recurrence_unit, recurrence_interval, recurrence_day_of_month, recurrence_weekdays,
-			completed_at, sort_order, created_at, updated_at, deleted_at, sync_seq
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			completed_at, sort_order, created_at, updated_at, deleted_at, sync_seq, code
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		row.ID,
 		row.ProjectID,
 		nullableString(row.MaybeSectionID),
@@ -502,25 +512,37 @@ func (s *SQLiteStore) CreateTask(ctx context.Context, row TaskRow) error {
 		row.UpdatedAt,
 		nullableString(row.MaybeDeletedAt),
 		seq,
+		code,
 	)
 	if err != nil {
 		if isUniqueConstraintError(err) {
-			return domainerrors.Wrap(domainerrors.ErrConflict, "task already exists")
+			return "", domainerrors.Wrap(domainerrors.ErrConflict, "task already exists")
 		}
-		return fmt.Errorf("insert task: %w", err)
+		return "", fmt.Errorf("insert task: %w", err)
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("commit create task tx: %w", err)
+	}
+	return code, nil
 }
 
 func (s *SQLiteStore) GetTaskByID(ctx context.Context, taskID string) (TaskRow, error) {
+	return s.getTask(ctx, taskID, "deleted_at IS NULL")
+}
+
+func (s *SQLiteStore) GetDeletedTaskByID(ctx context.Context, taskID string) (TaskRow, error) {
+	return s.getTask(ctx, taskID, "deleted_at IS NOT NULL")
+}
+
+func (s *SQLiteStore) getTask(ctx context.Context, taskID string, condition string) (TaskRow, error) {
 	row, err := scanTask(s.db.QueryRowContext(
 		ctx,
 		`SELECT id, project_id, section_id, created_by_user_id, title, description, priority, labels,
 		        due_date, due_time, deadline_date,
 		        recurrence_mode, recurrence_unit, recurrence_interval, recurrence_day_of_month, recurrence_weekdays,
-		        completed_at, sort_order, created_at, updated_at, deleted_at
+		        completed_at, sort_order, created_at, updated_at, deleted_at, COALESCE(code, '')
 		 FROM tasks
-		 WHERE id = ? AND deleted_at IS NULL`,
+		 WHERE id = ? AND `+condition,
 		taskID,
 	))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -575,7 +597,7 @@ func (s *SQLiteStore) ListVisibleTasks(
 		SELECT t.id, t.project_id, t.section_id, t.created_by_user_id, t.title, t.description, t.priority, t.labels,
 		       t.due_date, t.due_time, t.deadline_date,
 		       t.recurrence_mode, t.recurrence_unit, t.recurrence_interval, t.recurrence_day_of_month, t.recurrence_weekdays,
-		       t.completed_at, t.sort_order, t.created_at, t.updated_at, t.deleted_at
+		       t.completed_at, t.sort_order, t.created_at, t.updated_at, t.deleted_at, COALESCE(t.code, '')
 		FROM tasks t
 		INNER JOIN projects p ON p.id = t.project_id
 		WHERE ` + strings.Join(where, " AND ") + `
@@ -611,6 +633,20 @@ func (s *SQLiteStore) UpdateTask(ctx context.Context, row TaskRow) error {
 	seq, err := nextSyncSeqTx(ctx, tx)
 	if err != nil {
 		return err
+	}
+
+	// A task moved to another project may reach people who never pulled its comments.
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE task_comments SET sync_seq = ?
+		 WHERE task_id = ? AND deleted_at IS NULL
+		   AND EXISTS (SELECT 1 FROM tasks WHERE id = ? AND project_id != ?)`,
+		seq,
+		row.ID,
+		row.ID,
+		row.ProjectID,
+	); err != nil {
+		return fmt.Errorf("bump comments sync_seq on move: %w", err)
 	}
 
 	res, err := tx.ExecContext(
@@ -683,6 +719,50 @@ func (s *SQLiteStore) SoftDeleteTask(ctx context.Context, taskID string, deleted
 	}
 	if affected == 0 {
 		return domainerrors.Wrap(domainerrors.ErrNotFound, "task not found")
+	}
+	return tx.Commit()
+}
+
+// RestoreTask undoes SoftDeleteTask. Comments get the same sync_seq, because pulls skip them
+// while their task is deleted.
+func (s *SQLiteStore) RestoreTask(ctx context.Context, taskID string, updatedAtRFC3339 string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin restore task tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	seq, err := nextSyncSeqTx(ctx, tx)
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(
+		ctx,
+		`UPDATE tasks
+		 SET deleted_at = NULL, updated_at = ?, sync_seq = ?,
+		     section_id = (SELECT id FROM sections WHERE id = tasks.section_id AND deleted_at IS NULL)
+		 WHERE id = ? AND deleted_at IS NOT NULL`,
+		updatedAtRFC3339,
+		seq,
+		taskID,
+	)
+	if err != nil {
+		return fmt.Errorf("restore task: %w", err)
+	}
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("restore task rows affected: %w", err)
+	}
+	if affected == 0 {
+		return domainerrors.Wrap(domainerrors.ErrNotFound, "task not found")
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE task_comments SET sync_seq = ? WHERE task_id = ?`,
+		seq,
+		taskID,
+	); err != nil {
+		return fmt.Errorf("bump comments sync_seq on restore: %w", err)
 	}
 	return tx.Commit()
 }
@@ -856,6 +936,7 @@ func scanTask(sc rowScanner) (TaskRow, error) {
 		&row.CreatedAt,
 		&row.UpdatedAt,
 		&deletedAt,
+		&row.Code,
 	); err != nil {
 		return TaskRow{}, err
 	}
@@ -1141,7 +1222,7 @@ func (s *SQLiteStore) AcceptProjectShareInvite(ctx context.Context, inviteID str
 		return "", fmt.Errorf("update project visibility on accept: %w", err)
 	}
 
-	// Bump sync_seq on existing sections and tasks so the new collaborator receives them in delta sync.
+	// Bump sync_seq on existing sections, tasks and comments so the new collaborator receives them in delta sync.
 	if _, err := tx.ExecContext(
 		ctx,
 		`UPDATE sections SET sync_seq = ? WHERE project_id = ? AND deleted_at IS NULL`,
@@ -1157,6 +1238,15 @@ func (s *SQLiteStore) AcceptProjectShareInvite(ctx context.Context, inviteID str
 		projectID,
 	); err != nil {
 		return "", fmt.Errorf("bump tasks sync_seq on accept: %w", err)
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE task_comments SET sync_seq = ?
+		 WHERE deleted_at IS NULL AND task_id IN (SELECT id FROM tasks WHERE project_id = ? AND deleted_at IS NULL)`,
+		seq,
+		projectID,
+	); err != nil {
+		return "", fmt.Errorf("bump comments sync_seq on accept: %w", err)
 	}
 
 	if err := tx.Commit(); err != nil {

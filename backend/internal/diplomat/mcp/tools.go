@@ -44,6 +44,10 @@ func RecurrenceInputSchema() map[string]any {
 	}
 }
 
+func taskIDSchema() map[string]any {
+	return map[string]any{"type": "string", "description": "Task ID or code (e.g. FED-01)"}
+}
+
 // Tools lists every tool served by both POST /api/v1/mcp and `feitin-cli mcp`.
 func Tools() []Tool {
 	return []Tool{
@@ -148,16 +152,16 @@ func Tools() []Tool {
 		},
 		{
 			Name:        "get_task",
-			Description: "Fetch a single task by ID.",
+			Description: "Fetch a single task by ID or code (e.g. FED-01).",
 			InputSchema: map[string]any{
 				"type":       "object",
-				"properties": map[string]any{"task_id": map[string]any{"type": "string"}},
+				"properties": map[string]any{"task_id": taskIDSchema()},
 				"required":   []string{"task_id"},
 			},
 		},
 		{
 			Name:        "search_tasks",
-			Description: "Search tasks by title, description, or @label text.",
+			Description: "Search tasks by code, title, description, or @label text.",
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -194,7 +198,7 @@ func Tools() []Tool {
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"task_id":          map[string]any{"type": "string"},
+					"task_id":          taskIDSchema(),
 					"title":            map[string]any{"type": "string"},
 					"description":      map[string]any{"type": "string"},
 					"project_id":       map[string]any{"type": "string"},
@@ -219,7 +223,7 @@ func Tools() []Tool {
 			Description: "Mark a task as completed (advances recurring tasks automatically).",
 			InputSchema: map[string]any{
 				"type":       "object",
-				"properties": map[string]any{"task_id": map[string]any{"type": "string"}},
+				"properties": map[string]any{"task_id": taskIDSchema()},
 				"required":   []string{"task_id"},
 			},
 		},
@@ -228,7 +232,7 @@ func Tools() []Tool {
 			Description: "Reopen a previously completed task.",
 			InputSchema: map[string]any{
 				"type":       "object",
-				"properties": map[string]any{"task_id": map[string]any{"type": "string"}},
+				"properties": map[string]any{"task_id": taskIDSchema()},
 				"required":   []string{"task_id"},
 			},
 		},
@@ -237,8 +241,50 @@ func Tools() []Tool {
 			Description: "Soft-delete a task by ID.",
 			InputSchema: map[string]any{
 				"type":       "object",
-				"properties": map[string]any{"task_id": map[string]any{"type": "string"}},
+				"properties": map[string]any{"task_id": taskIDSchema()},
 				"required":   []string{"task_id"},
+			},
+		},
+		{
+			Name:        "list_task_comments",
+			Description: "List the comments on a task, oldest first.",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"task_id": taskIDSchema()},
+				"required":   []string{"task_id"},
+			},
+		},
+		{
+			Name:        "create_task_comment",
+			Description: "Add a comment to a task, for example to log what was done.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"task_id": taskIDSchema(),
+					"body":    map[string]any{"type": "string", "description": "Plain text (1..4000 characters)"},
+				},
+				"required": []string{"task_id", "body"},
+			},
+		},
+		{
+			Name:        "update_comment",
+			Description: "Replace the text of a comment you wrote.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"comment_id": map[string]any{"type": "string"},
+					"body":       map[string]any{"type": "string", "description": "Plain text (1..4000 characters)"},
+				},
+				"required": []string{"comment_id", "body"},
+			},
+		},
+		{
+			Name:        "delete_comment",
+			Description: "Delete a comment you wrote.",
+			InputSchema: map[string]any{
+				"type":       "object",
+				"properties": map[string]any{"comment_id": map[string]any{"type": "string"}},
+				"required":   []string{"comment_id"},
 			},
 		},
 		{
@@ -246,7 +292,7 @@ func Tools() []Tool {
 			Description: "List scheduled reminders for a task.",
 			InputSchema: map[string]any{
 				"type":       "object",
-				"properties": map[string]any{"task_id": map[string]any{"type": "string"}},
+				"properties": map[string]any{"task_id": taskIDSchema()},
 				"required":   []string{"task_id"},
 			},
 		},
@@ -256,7 +302,7 @@ func Tools() []Tool {
 			InputSchema: map[string]any{
 				"type": "object",
 				"properties": map[string]any{
-					"task_id":   map[string]any{"type": "string"},
+					"task_id":   taskIDSchema(),
 					"remind_at": map[string]any{"type": "string", "description": "RFC3339 timestamp (e.g. 2026-06-15T12:00:00Z)"},
 				},
 				"required": []string{"task_id", "remind_at"},

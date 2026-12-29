@@ -6,7 +6,7 @@ import "context"
 type Store interface {
 	// Projects
 	MaybeGetInboxProject(ctx context.Context, ownerUserID string) (*ProjectRow, error)
-	CreateProject(ctx context.Context, row ProjectRow) error
+	CreateProject(ctx context.Context, row ProjectRow, codePrefixBase string) error
 	GetProjectByID(ctx context.Context, projectID string) (ProjectRow, error)
 	ListVisibleProjects(ctx context.Context, userID string, includeShared bool) ([]ProjectRow, error)
 	UpdateProject(ctx context.Context, row ProjectRow) error
@@ -20,7 +20,7 @@ type Store interface {
 	SoftDeleteSection(ctx context.Context, sectionID string, deletedAtRFC3339 string) error
 
 	// Tasks
-	CreateTask(ctx context.Context, row TaskRow) error
+	CreateTask(ctx context.Context, row TaskRow) (code string, err error)
 	GetTaskByID(ctx context.Context, taskID string) (TaskRow, error)
 	ListVisibleTasks(
 		ctx context.Context,
@@ -33,6 +33,20 @@ type Store interface {
 	) ([]TaskRow, error)
 	UpdateTask(ctx context.Context, row TaskRow) error
 	SoftDeleteTask(ctx context.Context, taskID string, deletedAtRFC3339 string) error
+	GetDeletedTaskByID(ctx context.Context, taskID string) (TaskRow, error)
+	RestoreTask(ctx context.Context, taskID string, updatedAtRFC3339 string) error
+
+	// Task codes
+	GetVisibleTaskByCode(ctx context.Context, userID string, code string) (TaskRow, error)
+	ListProjectsWithoutCodes(ctx context.Context) ([]ProjectRow, error)
+	AssignProjectCodes(ctx context.Context, projectID string, ownerUserID string, codePrefixBase string) error
+
+	// Comments
+	CreateComment(ctx context.Context, row CommentRow) error
+	GetCommentByID(ctx context.Context, commentID string) (CommentRow, error)
+	ListCommentsByTask(ctx context.Context, taskID string) ([]CommentRow, error)
+	UpdateCommentBody(ctx context.Context, commentID string, body string, updatedAtRFC3339 string) error
+	SoftDeleteComment(ctx context.Context, commentID string, deletedAtRFC3339 string) error
 
 	// Project sharing
 	IsProjectMember(ctx context.Context, projectID string, userID string) (bool, error)

@@ -77,6 +77,7 @@ export interface Task {
   section_id?: string;
   created_by_user_id: string;
   title: string;
+  code?: string; // Server-assigned short code (e.g. "FED-01"); immutable, never sent by clients.
   description?: string;
   priority?: TaskPriority; // 1 (P1 highest) .. 4 (P4 default)
   labels?: string[];
@@ -91,6 +92,17 @@ export interface Task {
   deleted_at?: string;
 }
 
+export interface Comment {
+  id: string;
+  task_id: string;
+  author_user_id?: string | null;
+  author_name: string;
+  body: string;
+  created_at: string;
+  updated_at: string;
+  deleted_at?: string | null;
+}
+
 export type SyncMutationType =
   | 'project.upsert'
   | 'project.delete'
@@ -99,7 +111,10 @@ export type SyncMutationType =
   | 'task.upsert'
   | 'task.complete'
   | 'task.reopen'
-  | 'task.delete';
+  | 'task.delete'
+  | 'task.restore'
+  | 'comment.upsert'
+  | 'comment.delete';
 
 export interface SyncMutation {
   mutation_id: string;
@@ -123,6 +138,8 @@ export interface SyncMutation {
   recurrence?: RecurrenceRule;
   clear_recurrence?: boolean;
   sort_order?: number;
+  task_id?: string;
+  body?: string;
 }
 
 export interface SyncPullResponse {
@@ -130,6 +147,7 @@ export interface SyncPullResponse {
   projects: Project[];
   sections: Section[];
   tasks: Task[];
+  comments?: Comment[]; // Omitted by servers that predate task comments.
   revoked_project_ids?: string[];
 }
 
@@ -149,6 +167,9 @@ export interface LocalState {
   projects: Project[];
   sections: Section[];
   tasks: Task[];
+  comments: Comment[];
+  /** Set once a server response carried comments; until then every pull starts from cursor 0. */
+  comments_loaded?: boolean;
   outbox: SyncMutation[];
 }
 

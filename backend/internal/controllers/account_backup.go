@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/squiter/feitin/backend/internal/adapters"
 	domainerrors "github.com/squiter/feitin/backend/internal/errors"
 	"github.com/squiter/feitin/backend/internal/logic"
 	"github.com/squiter/feitin/backend/internal/models"
@@ -132,8 +133,10 @@ func ImportAccountBackup(ctx context.Context, actor models.User, backup models.A
 		}
 	}
 	matchedTasks := logic.MatchBackupItems(backupTasks, existingTasks)
+	taskIDs := make(map[string]string, len(backup.Tasks))
 	for _, t := range backup.Tasks {
-		if _, ok := matchedTasks[t.ID]; ok {
+		if existingID, ok := matchedTasks[t.ID]; ok {
+			taskIDs[t.ID] = existingID
 			result.SkippedTasks++
 			continue
 		}
@@ -162,7 +165,68 @@ func ImportAccountBackup(ctx context.Context, actor models.User, backup models.A
 				return result, err
 			}
 		}
+		taskIDs[t.ID] = created.ID
 		result.ImportedTasks++
+	}
+
+	return importBackupComments(ctx, actor, backup, current.Comments, taskIDs, result, deps.TaskDeps)
+}
+
+func importBackupComments(
+	ctx context.Context,
+	actor models.User,
+	backup models.AccountBackup,
+	current []models.Comment,
+	taskIDs map[string]string,
+	result models.ImportAccountResult,
+	deps TaskDeps,
+) (models.ImportAccountResult, error) {
+	// Every account has exactly one Inbox, so its owner is who made the backup.
+	backupOwnerID := ""
+	for _, p := range backup.Projects {
+		if p.IsInbox {
+			backupOwnerID = p.OwnerUserID
+		}
+	}
+
+	backupComments := make([]logic.BackupItem, 0, len(backup.Comments))
+	for _, c := range backup.Comments {
+		if taskID, ok := taskIDs[c.TaskID]; ok {
+			backupComments = append(backupComments, logic.BackupItem{ID: c.ID, Content: logic.CommentBackupContent(c, taskID)})
+		}
+	}
+	existingComments := make([]logic.BackupItem, 0, len(current))
+	for _, c := range current {
+		if c.MaybeDeletedAt == nil {
+			existingComments = append(existingComments, logic.BackupItem{ID: c.ID, Content: logic.CommentBackupContent(c, c.TaskID)})
+		}
+	}
+	matched := logic.MatchBackupItems(backupComments, existingComments)
+
+	unlock := deps.lockWrite()
+	defer unlock()
+	for _, c := range backup.Comments {
+		taskID, ok := taskIDs[c.TaskID]
+		if !ok {
+			continue
+		}
+		if _, ok := matched[c.ID]; ok {
+			result.SkippedComments++
+			continue
+		}
+		body, err := logic.ValidateCommentBody(c.Body)
+		if err != nil {
+			continue
+		}
+		c.Body = body
+		restored := logic.RestoredComment(deps.newID(), taskID, c, backupOwnerID, actor, deps.now())
+		if err := deps.Store.CreateComment(ctx, adapters.CommentModelToRow(restored)); err != nil {
+			return result, err
+		}
+		result.ImportedComments++
+	}
+	if result.ImportedComments > 0 {
+		deps.notifySync(ctx, models.ProjectVisibilityShared, actor.ID)
 	}
 	return result, nil
 }

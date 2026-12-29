@@ -56,6 +56,9 @@ public enum SearchEngine {
         if let desc = task.description, fold(desc).contains(needle) {
             return true
         }
+        if let code = task.code, fold(code).contains(needle) {
+            return true
+        }
         if rawLower.count == 2, rawLower.first == "p", let p = Int(String(rawLower.dropFirst())), (1...4).contains(p) {
             if task.effectivePriority == p {
                 return true

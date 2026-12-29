@@ -34,12 +34,22 @@ data class Task(
     val labels: List<String> = emptyList(), val dueDate: String? = null, val dueTime: String? = null,
     val deadlineDate: String? = null, val recurrence: Recurrence? = null,
     val completedAt: String? = null, val sortOrder: Int = 0, val deletedAt: String? = null,
+    // Assigned by the server and never sent back; absent until the first pull after creation.
+    val code: String? = null,
+)
+
+@Serializable
+data class Comment(
+    val id: String = newId(), val taskId: String, val authorUserId: String? = null,
+    val authorName: String = "", val body: String, val createdAt: String, val updatedAt: String,
+    val deletedAt: String? = null,
 )
 
 data class Workspace(
     val user: User,
     val projects: List<Project> = emptyList(), val sections: List<Section> = emptyList(),
     val tasks: List<Task> = emptyList(), val pending: Int = 0, val status: String = "Sincronizando…",
+    val comments: List<Comment> = emptyList(),
 )
 
 data class Preferences(val theme: String = "dark", val sound: Boolean = true)

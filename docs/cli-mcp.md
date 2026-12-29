@@ -51,14 +51,18 @@ feitin-cli tasks --view today
 feitin-cli tasks --project "Mercado"
 feitin-cli add "Pagar conta de luz" --due 2027-01-10 --priority 1 --label financas
 feitin-cli search "luz"
-feitin-cli done <task-id>
-feitin-cli reopen <task-id>
-feitin-cli delete <task-id>
+feitin-cli done FED-01
+feitin-cli reopen FED-01
+feitin-cli delete FED-01
+feitin-cli comment FED-01 "Shipped in v1.2"
+feitin-cli comments FED-01
 ```
+
+Every task has a short code, such as `FED-01`. Commands and MCP tools accept it wherever they take a task ID, in upper or lower case. If you can see lists from different owners that use the same prefix, a code may match two tasks. The request then fails and asks for the task ID.
 
 Lists are personal unless you pass `--visibility shared`.
 
-Add `--json` to `me`, `projects`, `add-project`, `tasks`, `search`, or `add` for machine-readable output.
+Add `--json` to `me`, `projects`, `add-project`, `tasks`, `search`, `add`, or `comments` for machine-readable output.
 
 ---
 
@@ -82,10 +86,11 @@ Every Feitin server exposes a **Streamable HTTP MCP** endpoint directly at `POST
 
 ## 6. Local Stdio MCP Server (`feitin-cli mcp`)
 
-Both `POST /api/v1/mcp` and `feitin-cli mcp` (newline-delimited JSON-RPC 2.0 over stdio) expose 19 tools:
+Both `POST /api/v1/mcp` and `feitin-cli mcp` (newline-delimited JSON-RPC 2.0 over stdio) expose 23 tools:
 - Projects: `list_projects`, `create_project` (`name`, `visibility`, `color`, `sort_order`), `update_project` (`project_id`, `name`, `visibility`, `color`, `sort_order`), `delete_project` (`project_id`)
 - Sections: `list_sections` (`project_id`), `create_section` (`project_id`, `name`, `sort_order`), `update_section` (`section_id`, `name`, `sort_order`), `delete_section` (`section_id`)
 - Tasks: `list_tasks` (`view`, `project_id`, `include_completed`), `get_task` (`task_id`), `search_tasks` (`query`, `include_completed`), `create_task` (`title`, `description`, `project_id`, `section_id`, `due_date`, `due_time`, `deadline_date`, `recurrence`, `priority`, `labels`, `sort_order`), `update_task` (`task_id`, `title`, `description`, `project_id`, `section_id`, `clear_section`, `due_date`, `due_time`, `clear_due`, `deadline_date`, `clear_deadline`, `recurrence`, `clear_recurrence`, `priority`, `labels`, `sort_order`), `complete_task` (`task_id`), `reopen_task` (`task_id`), `delete_task` (`task_id`)
+- Comments: `list_task_comments` (`task_id`), `create_task_comment` (`task_id`, `body`), `update_comment` (`comment_id`, `body`), `delete_comment` (`comment_id`). Comments belong to the token's user, who can only change their own
 - Reminders: `list_task_reminders` (`task_id`), `create_task_reminder` (`task_id`, `remind_at`), `delete_reminder` (`reminder_id`)
 
 ### Protocol versions and tool updates

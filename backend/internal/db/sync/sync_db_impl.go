@@ -94,6 +94,10 @@ func (s *SQLiteStore) PullVisibleChanges(ctx context.Context, userID string, inc
 	if err != nil {
 		return PullDelta{}, err
 	}
+	comments, err := queryDeltaComments(ctx, tx, userID, sinceSeq)
+	if err != nil {
+		return PullDelta{}, err
+	}
 	var revokedIDs []string
 	if includeShared {
 		revokedIDs, err = queryRevokedProjectIDs(ctx, tx, userID, sinceSeq)
@@ -107,6 +111,7 @@ func (s *SQLiteStore) PullVisibleChanges(ctx context.Context, userID string, inc
 		Projects:          projects,
 		Sections:          sections,
 		Tasks:             tasks,
+		Comments:          comments,
 		RevokedProjectIDs: revokedIDs,
 	}, nil
 }
@@ -234,7 +239,7 @@ func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, _ bool, sin
 		`SELECT t.id, t.project_id, t.section_id, t.created_by_user_id, t.title, t.description, t.priority, t.labels,
 		        t.due_date, t.due_time, t.deadline_date,
 		        t.recurrence_mode, t.recurrence_unit, t.recurrence_interval, t.recurrence_day_of_month, t.recurrence_weekdays,
-		        t.completed_at, t.sort_order, t.created_at, t.updated_at, t.deleted_at
+		        t.completed_at, t.sort_order, t.created_at, t.updated_at, t.deleted_at, COALESCE(t.code, '')
 		 FROM tasks t
 		 INNER JOIN projects p ON p.id = t.project_id
 		 WHERE t.sync_seq > ? AND (
@@ -271,7 +276,7 @@ func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, _ bool, sin
 			&row.ID, &row.ProjectID, &sectionID, &row.CreatedByUserID, &row.Title, &row.Description, &row.Priority, &row.LabelsJSON,
 			&dueDate, &dueTime, &deadlineDate,
 			&recMode, &recUnit, &recInterval, &recDay, &recWeekdays,
-			&completedAt, &row.SortOrder, &row.CreatedAt, &row.UpdatedAt, &deletedAt,
+			&completedAt, &row.SortOrder, &row.CreatedAt, &row.UpdatedAt, &deletedAt, &row.Code,
 		); err != nil {
 			return nil, fmt.Errorf("scan delta task: %w", err)
 		}
@@ -286,6 +291,38 @@ func queryDeltaTasks(ctx context.Context, tx *sql.Tx, userID string, _ bool, sin
 		row.MaybeRecurrenceWeekdays = nullStr(recWeekdays)
 		row.MaybeCompletedAt = nullStr(completedAt)
 		row.MaybeDeletedAt = nullStr(deletedAt)
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+func queryDeltaComments(ctx context.Context, tx *sql.Tx, userID string, sinceSeq int64) ([]tasksdb.CommentRow, error) {
+	rows, err := tx.QueryContext(
+		ctx,
+		`SELECT c.id, c.task_id, c.author_user_id, c.author_name, c.body, c.created_at, c.updated_at, c.deleted_at
+		 FROM task_comments c
+		 INNER JOIN tasks t ON t.id = c.task_id
+		 INNER JOIN projects p ON p.id = t.project_id
+		 WHERE c.sync_seq > ? AND t.deleted_at IS NULL AND (
+			 p.owner_user_id = ?
+			 OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = ?)
+		 )
+		 ORDER BY c.sync_seq ASC, c.created_at ASC, c.rowid ASC`,
+		sinceSeq,
+		userID,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("pull delta comments: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []tasksdb.CommentRow
+	for rows.Next() {
+		row, err := tasksdb.ScanComment(rows)
+		if err != nil {
+			return nil, fmt.Errorf("scan delta comment: %w", err)
+		}
 		out = append(out, row)
 	}
 	return out, rows.Err()

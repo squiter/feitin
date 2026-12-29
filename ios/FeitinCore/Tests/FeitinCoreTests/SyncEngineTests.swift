@@ -223,7 +223,7 @@ struct SyncEngineTests {
         )
         await api.setPullResponse(forSince: 0, response: SyncPullResponse(cursor: 3, projects: [], sections: [], tasks: [freshTask]))
 
-        try await store.save(LocalState(userID: "u1", cursor: 10))
+        try await store.save(LocalState(userID: "u1", cursor: 10, comments: []))
         let engine = SyncEngine(api: api, store: store, userID: "u1")
         try await engine.enqueue(mutation)
         let result = try await engine.syncNow()
@@ -401,6 +401,135 @@ struct SyncEngineTests {
         #expect(visible.tasks.map(\.id) == ["t1", "task-m3"])
         #expect(visible.tasks.first?.isCompleted == true)
         #expect(visible.tasks.last?.title == "New")
+    }
+
+    private func comment(_ id: String, task: String = "t1", body: String = "Server", deletedAt: String? = nil) -> TaskComment {
+        let stamp = "2026-01-01T00:00:00Z"
+        return TaskComment(
+            id: id, taskID: task, authorUserID: "u1", authorName: "Ana", body: body,
+            createdAt: stamp, updatedAt: stamp, deletedAt: deletedAt
+        )
+    }
+
+    @Test func cacheFromAnEarlierVersionPullsFromZeroUntilCommentsArrive() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("feitin_upgrade_\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        // Written by the previous version: no comments, no code, one queued change.
+        try Data(#"""
+        {"user_id":"u1","cursor":9,"projects":[],"sections":[],
+         "tasks":[{"id":"t1","project_id":"p1","created_by_user_id":"u1","title":"Cached","sort_order":0,
+                   "created_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}],
+         "outbox":[{"mutation_id":"m1","type":"task.complete","entity_id":"t1"}]}
+        """#.utf8).write(to: url)
+        let store = OfflineStore(fileURL: url)
+        let api = MockFeitinAPI() // an older server: no comments, and the push is not acknowledged
+        await api.setPullResponse(forSince: 0, response: SyncPullResponse(cursor: 9))
+        let engine = SyncEngine(api: api, store: store, userID: "u1")
+
+        let onOldServer = try await engine.syncNow()
+        #expect(onOldServer.comments == nil)
+        #expect(onOldServer.tasks.map(\.id) == ["t1"])
+        #expect(onOldServer.outbox.map(\.mutationID) == ["m1"])
+
+        var coded = onOldServer.tasks[0]
+        coded.code = "FED-01"
+        await api.setPullResponse(forSince: 0, response: SyncPullResponse(cursor: 12, tasks: [coded], comments: [comment("c1")]))
+        _ = try await engine.syncNow()
+        _ = try await engine.syncNow()
+
+        let persisted = try await store.load(forUserID: "u1")
+        #expect(persisted.tasks.first?.code == "FED-01")
+        #expect(persisted.comments?.map(\.id) == ["c1"])
+        #expect(persisted.outbox.map(\.mutationID) == ["m1"])
+        #expect(await api.pulledCursors == [0, 0, 12])
+    }
+
+    @Test func pendingCommentChangesWinOverThePulledCopy() {
+        let cached = LocalState(userID: "u1", outbox: [
+            .commentUpsert(commentID: "c1", taskID: "t1", body: "Mine", mutationID: "m1"),
+            .commentDelete(commentID: "c2", mutationID: "m2"),
+        ], comments: [comment("c1"), comment("c2")])
+        let delta = SyncPullResponse(cursor: 5, comments: [
+            comment("c1", body: "Theirs"), comment("c2", body: "Theirs"),
+        ])
+
+        let merged = mergePullIntoState(cached, delta: delta)
+
+        #expect(merged.projectingOutbox().comments?.map(\.body) == ["Mine"])
+        let tombstoned = mergePullIntoState(merged, delta: SyncPullResponse(
+            cursor: 6, comments: [comment("c1", deletedAt: "2026-01-02T00:00:00Z")]
+        ))
+        #expect(tombstoned.comments?.map(\.id) == ["c2"])
+    }
+
+    @Test func revokingAProjectEvictsTheCommentsOfItsTasks() {
+        let stamp = "2026-01-01T00:00:00Z"
+        let tasks = ["p1", "p2"].map {
+            FeitinTask(id: "task-\($0)", projectID: $0, createdByUserID: "u1", title: "T", createdAt: stamp, updatedAt: stamp)
+        }
+        let state = LocalState(
+            userID: "u1", tasks: tasks,
+            comments: [comment("kept", task: "task-p1"), comment("gone", task: "task-p2")]
+        )
+
+        let merged = mergePullIntoState(state, delta: SyncPullResponse(cursor: 2, revokedProjectIDs: ["p2"], comments: []))
+
+        #expect(merged.comments?.map(\.id) == ["kept"])
+    }
+
+    @Test func offlineCommentChangesShowAndSurviveRelaunch() async throws {
+        let store = temporaryStore()
+        try await store.save(LocalState(userID: "u1", comments: [comment("old")]))
+        let engine = SyncEngine(api: MockFeitinAPI(), store: store, userID: "u1")
+        let created = Date(timeIntervalSince1970: 1_800_000_000)
+        try await engine.enqueue(.commentUpsert(commentID: "new", taskID: "t1", body: "Draft", mutationID: "m1", now: created))
+        try await engine.enqueue(.commentUpsert(
+            commentID: "new", taskID: "t1", body: "Final\nline", mutationID: "m2", now: created.addingTimeInterval(60)
+        ))
+        try await engine.enqueue(.commentDelete(commentID: "old", mutationID: "m3"))
+
+        let visible = try await store.load(forUserID: "u1").projectingOutbox()
+
+        let added = try #require(visible.comments?.first)
+        #expect(visible.comments?.count == 1)
+        #expect(added.body == "Final\nline")
+        #expect(added.authorUserID == "u1")
+        #expect(added.createdAt == ISO8601DateFormatter().string(from: created))
+        #expect(added.isEdited)
+        try await store.clear()
+    }
+
+    @Test func commentMutationsSendOnlyContractFields() throws {
+        let mutation = SyncMutation.commentUpsert(commentID: "c1", taskID: "t1", body: "Oi", mutationID: "m1")
+        let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(mutation.wireValue))
+        let keys = try #require(object as? [String: Any]).keys
+        #expect(Set(keys) == ["mutation_id", "type", "entity_id", "task_id", "body"])
+    }
+
+    @Test func restoringADeletedTaskKeepsItsIdentityCodeAndComments() throws {
+        let stamp = "2026-01-01T00:00:00Z"
+        let task = FeitinTask(
+            id: "t1", projectID: "p1", createdByUserID: "u1", title: "Back",
+            createdAt: stamp, updatedAt: stamp, code: "FED-01"
+        )
+        let delete = SyncMutation(mutationID: "m1", type: "task.delete", entityID: "t1")
+        let restore = SyncMutation.taskRestore(task, mutationID: "m2")
+
+        // Delete still queued, then delete already pushed and pulled.
+        for state in [
+            LocalState(userID: "u1", tasks: [task], outbox: [delete, restore], comments: [comment("c1")]),
+            LocalState(userID: "u1", outbox: [restore], comments: [comment("c1")]),
+        ] {
+            let relaunched = try JSONDecoder().decode(LocalState.self, from: JSONEncoder().encode(state))
+            let visible = relaunched.projectingOutbox()
+            #expect(visible.tasks == [task])
+            #expect(visible.comments?.map(\.id) == ["c1"])
+        }
+
+        let object = try JSONSerialization.jsonObject(with: JSONEncoder().encode(restore.wireValue))
+        let keys = try #require(object as? [String: Any]).keys
+        #expect(Set(keys) == ["mutation_id", "type", "entity_id"])
     }
 
     @Test func eventStreamParserReportsReconnectsAndChanges() {
