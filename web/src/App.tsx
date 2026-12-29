@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type FormEvent } from 'react';
 import type {
   AccountScope,
   ActiveView,
@@ -47,6 +47,7 @@ import {
 } from './domain/views';
 import { playCompletionDing } from './domain/sound';
 import { api, ApiError } from './sync/api';
+import { updateAppBadge } from './sync/badge';
 import { isPasskeySupported, registerPasskey } from './sync/passkeys';
 import {
   clearLocalState,
@@ -681,6 +682,24 @@ export function App() {
   const projectMap = useMemo(() => new Map<string, Project>(projects.map((p) => [p.id, p])), [projects]);
 
   const today = todayISO();
+  const [, refreshDay] = useReducer((n: number) => n + 1, 0);
+  // Re-render when the day changes. Timers pause while the device sleeps, so also check on return.
+  useEffect(() => {
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    // One second late, so an early timer cannot land on the previous day.
+    const timer = window.setTimeout(refreshDay, midnight.getTime() - now.getTime() + 1000);
+    const onReturn = () => {
+      if (todayISO() !== today) refreshDay();
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [today]);
   const parsedQuickAdd = useMemo(
     () => parseQuickAdd(quickTitle, projects, new Date(), localState.sections, quickIgnore),
     [quickTitle, projects, localState.sections, quickIgnore],
@@ -718,6 +737,10 @@ export function App() {
     });
   }
   const todaySplit = useMemo(() => splitTodayView(localState.tasks, today), [localState.tasks, today]);
+  const dueCount = todaySplit.overdue.length + todaySplit.todayTasks.length;
+  useEffect(() => {
+    if (!booting) updateAppBadge(user ? dueCount : 0);
+  }, [booting, user, dueCount]);
   const upcomingGroups = useMemo(() => groupUpcomingTasks(localState.tasks, today), [localState.tasks, today]);
   const inboxTasks = useMemo(() => {
     if (!inboxProject) return [];
@@ -2113,7 +2136,7 @@ export function App() {
               <span className="icon-dot" style={{ background: 'var(--gold)' }} />
               Hoje
             </span>
-            <span className="nav-count">{todaySplit.overdue.length + todaySplit.todayTasks.length}</span>
+            <span className="nav-count">{dueCount}</span>
           </button>
 
           <button

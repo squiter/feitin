@@ -6,8 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **Web:** the installed app's icon shows how many open tasks are overdue or due today. It needs notification permission and updates while the app is open.
+
 ### Fixed
 
+- **Web:** Hoje moves to the new day at midnight when the app stays open.
 - Restoring a JSON backup keeps the task codes, also on another server. Before, restored tasks got new codes. A task gets a new code only if a different one already uses it.
 - **iOS:** the task code no longer takes a whole block at the top of the details.
 - **Web & iOS:** the task code no longer makes task cards taller.

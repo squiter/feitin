@@ -62,7 +62,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | | Foreground in-app notification delivery | ✅ | ✅ | Web: SW `postMessage` toast; iOS: `willPresent` native banner |
 | | Manual extra reminders per task | ✅ | ✅ | iOS alerts locally. Reminders added on another device are fetched when the task opens |
 | | Opt-in Daily Digest (`"X tarefas para hoje"`) with time picker | ✅ | ✅ | |
-| | App icon badge (overdue + due today) | ❌ | ✅ | iOS: needs notification permission, works with local notifications turned off in Feitin. Updates at midnight for up to three days without opening the app |
+| | App icon badge (overdue + due today) | ✅ | ✅ | Web: installed app only, needs notification permission, updates while the app is open. iOS: needs notification permission, works with local notifications turned off in Feitin. Updates at midnight for up to three days without opening the app |
 | | First-session notification opt-in prompt | ✅ | ✅ | Web shows recovery instructions on denial or timeout. The `/android` installation page does not request Web Push. |
 | **Data & Backup** | Portable account JSON export & restore | ✅ | ✅ | Restore skips lists, sections, tasks and comments that already exist and never changes them. Restored tasks keep their codes |
 | | Todoist backup importer (`.csv` / `.zip`) | ✅ | ⚠️ | Web: `.zip` + `.csv`; iOS: multi-file `.csv` only, by decision |
