@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Web:** the Em breve icon in the bottom bar is a clear calendar instead of a blurry grid.
 - **Web:** the Comentar button no longer touches the footer of the task details.
 - **Web:** the buttons at the top of a list no longer cover its name when space is short. Long names stop at two lines.
+- **Web:** less empty space between the add-task field and the first section of a list.
 - Restoring a JSON backup keeps the task codes, also on another server. Before, restored tasks got new codes. A task gets a new code only if a different one already uses it.
 - **iOS:** the task code no longer takes a whole block at the top of the details.
 - **Web & iOS:** the task code no longer makes task cards taller.

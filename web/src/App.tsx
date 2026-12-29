@@ -2575,7 +2575,7 @@ export function App() {
                       );
             if (!hasManualSort(visibleOpenTasks)) return null;
             return (
-              <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 6 }}>
+              <div style={{ display: 'flex', justifyContent: 'flex-end', margin: '-6px 0 -10px' }}>
                 <button
                   type="button"
                   onClick={() => handleResetSortOrder(visibleOpenTasks)}
