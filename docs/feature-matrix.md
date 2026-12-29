@@ -49,7 +49,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | | Fixed & completion-relative recurrence (`todo dia`, `todo! 2 sem`, `every last day`, etc.) | ✅ | ✅ | |
 | | Drag-and-drop task reordering (`sort_order` synced) | ✅ | ✅ | Web: pointer + touch handle/long-press; iOS: native `.onMove` |
 | | Undo toast (`Desfazer`) on complete / delete | ✅ | ✅ | Undoing a deletion keeps the task's code, comments and reminders |
-| | Task comments (add offline, edit and delete your own) | ✅ | ✅ | Plain text, on personal and shared lists. No notification to other members |
+| | Task comments (add offline, edit and delete your own) | ✅ | ✅ | Plain text, on personal and shared lists. No notification to other members. Web: Enter sends, Shift+Enter breaks the line |
 | | Short task codes (`FED-01`) on cards and details; tap in the details to copy | ✅ | ✅ | Assigned by the server, so a task created offline gets its code on the next sync |
 | **Search & Shortcuts** | Offline instant search (accent-insensitive, `p1`–`p4`, `@tag`, descriptions, task codes) | ✅ | ✅ | |
 | | Desktop keyboard shortcuts (`⌘K`, `/`, `q`/`n` floating Quick Add modal, `j`/`k`, `Enter`, `x`, `g t`/`i`/`u`, `?`) | ✅ | — | Desktop-focused |

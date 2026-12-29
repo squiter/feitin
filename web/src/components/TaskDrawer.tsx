@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from 'react';
 import type { Comment, Project, RecurrenceMode, RecurrenceRule, RecurrenceUnit, Reminder, Section, Task, TaskPriority } from '../domain/types';
 import { addDaysISO, nextSaturdayISO, todayISO } from '../domain/views';
 import { api } from '../sync/api';
@@ -36,6 +36,14 @@ interface TaskDrawerProps {
 }
 
 type TaskCommentsProps = Pick<TaskDrawerProps, 'comments' | 'currentUserId' | 'onSaveComment' | 'onDeleteComment'>;
+
+/** Enter submits the comment; Shift+Enter breaks the line. */
+function submitOnEnter(e: KeyboardEvent<HTMLTextAreaElement>) {
+  // Enter also confirms accents and IME text. Safari reports that one only as keyCode 229.
+  if (e.key !== 'Enter' || e.shiftKey || e.nativeEvent.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  e.currentTarget.form?.requestSubmit();
+}
 
 function TaskComments({ comments, currentUserId, onSaveComment, onDeleteComment }: TaskCommentsProps) {
   const [draft, setDraft] = useState('');
@@ -81,6 +89,7 @@ function TaskComments({ comments, currentUserId, onSaveComment, onDeleteComment 
                     aria-label="Editar comentário"
                     value={editing.body}
                     onChange={(e) => setEditing({ id: c.id, body: e.target.value })}
+                    onKeyDown={submitOnEnter}
                   />
                   <div className="comment-actions">
                     <button type="submit" disabled={!editing.body.trim()}>
@@ -119,6 +128,7 @@ function TaskComments({ comments, currentUserId, onSaveComment, onDeleteComment 
           placeholder="Escreva um comentário..."
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={submitOnEnter}
         />
         <button type="submit" className="btn-secondary" disabled={!draft.trim()}>
           Comentar

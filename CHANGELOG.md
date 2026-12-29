@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - **Web:** the installed app's icon shows how many open tasks are overdue or due today. It needs notification permission and updates while the app is open.
 
+### Changed
+
+- **Web:** Enter sends a comment, or saves the one you are editing. Shift+Enter breaks the line.
+
 ### Fixed
 
 - **Web:** Hoje moves to the new day at midnight when the app stays open.
