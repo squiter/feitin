@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-29
+
 ### Added
 
 - **Web:** the installed app's icon shows how many open tasks are overdue or due today. It needs notification permission and updates while the app is open.

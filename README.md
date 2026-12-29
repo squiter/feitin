@@ -72,7 +72,7 @@ See [docs/architecture.md](docs/architecture.md) and [docs/implementation-plan.m
 - Time-based reminders via self-hosted Web Push (VAPID) for desktop & iOS Home Screen PWA
 - Todoist full-backup `.zip` & `.csv` importer (Inbox routing + per-project visibility) and user-scoped account reset
 
-### v0.2 – v0.17 — Power-user, native clients & integrations (shipped)
+### v0.2 – v0.18 — Power-user, native clients & integrations (shipped)
 - Priorities (`P1`–`P4`), task descriptions, `@tags`, hard deadlines, and relative date labels (`±6` days)
 - Instant offline-first search (`⌘K` / `/`) and desktop keyboard shortcuts (including `q`/`n` floating **Nova tarefa** modal), plus a right-click task menu
 - Task comments and short task codes (`FED-01`) to cite tasks from agents, commits and chats
@@ -92,7 +92,7 @@ See [docs/implementation-plan.md](docs/implementation-plan.md) for the authorita
 
 ## Self-Hosting (Docker)
 
-**Latest release: [`v0.17.0`](https://github.com/squiter/feitin/releases/tag/v0.17.0)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.17.0`.
+**Latest release: [`v0.18.0`](https://github.com/squiter/feitin/releases/tag/v0.18.0)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.18.0`.
 
 - **Docker Compose & Portainer (Home Server / NAS):** [docs/self-hosting.md](docs/self-hosting.md)
 - **Hetzner Cloud VPS + Caddy (Public HTTPS + Automated Backups):** [docs/hetzner-deploy.md](docs/hetzner-deploy.md)
