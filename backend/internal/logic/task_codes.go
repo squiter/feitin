@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/squiter/feitin/backend/internal/models"
 )
 
 const (
@@ -14,7 +16,8 @@ const (
 )
 
 var (
-	taskCodePattern = regexp.MustCompile(`^([A-Za-z0-9]+)-([0-9]{1,9})$`)
+	taskCodePattern   = regexp.MustCompile(`^([A-Za-z0-9]{1,16})-([0-9]{1,9})$`)
+	codePrefixPattern = regexp.MustCompile(`^[A-Z0-9]{1,16}$`)
 
 	latinFolder = strings.NewReplacer(
 		"Á", "A", "À", "A", "Â", "A", "Ã", "A", "Ä", "A", "Å", "A",
@@ -47,14 +50,45 @@ func TaskCodePrefix(projectName string) string {
 // MaybeNormalizeTaskCode returns the stored form of a typed code ("fed-1" is FED-01),
 // or nil when raw does not look like one.
 func MaybeNormalizeTaskCode(raw string) *string {
-	match := taskCodePattern.FindStringSubmatch(strings.TrimSpace(raw))
-	if match == nil {
+	prefix, number, ok := parseTaskCode(raw)
+	if !ok {
 		return nil
 	}
-	// The pattern allows at most nine digits, which always fit.
-	number, _ := strconv.Atoi(match[2])
-	code := fmt.Sprintf("%s-%02d", strings.ToUpper(match[1]), number)
+	code := fmt.Sprintf("%s-%02d", prefix, number)
 	return &code
+}
+
+func parseTaskCode(raw string) (prefix string, number int, ok bool) {
+	match := taskCodePattern.FindStringSubmatch(strings.TrimSpace(raw))
+	if match == nil {
+		return "", 0, false
+	}
+	// The pattern allows at most nine digits, which always fit.
+	number, _ = strconv.Atoi(match[2])
+	return strings.ToUpper(match[1]), number, true
+}
+
+// RestoredCodePrefix returns the backed-up prefix of a project, or the one its name gives when the
+// backup has none.
+func RestoredCodePrefix(backedUp string, projectName string) string {
+	if codePrefixPattern.MatchString(backedUp) {
+		return backedUp
+	}
+	return TaskCodePrefix(projectName)
+}
+
+// LastTaskNumbers returns the highest number used by each prefix in sequences and task codes.
+func LastTaskNumbers(sequences []models.CodeSequence, tasks []models.Task) map[string]int {
+	last := make(map[string]int, len(sequences))
+	for _, sequence := range sequences {
+		last[sequence.Prefix] = max(last[sequence.Prefix], sequence.LastNumber)
+	}
+	for _, task := range tasks {
+		if prefix, number, ok := parseTaskCode(task.Code); ok {
+			last[prefix] = max(last[prefix], number)
+		}
+	}
+	return last
 }
 
 // firstBytes requires ASCII input.

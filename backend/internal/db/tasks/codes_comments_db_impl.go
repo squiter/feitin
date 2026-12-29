@@ -31,17 +31,120 @@ func freeCodePrefixTx(ctx context.Context, tx *sql.Tx, ownerUserID string, base 
 	}
 }
 
+// nextTaskCodeTx skips codes that a restored task brought into another project of the same owner.
 func nextTaskCodeTx(ctx context.Context, tx *sql.Tx, projectID string) (string, error) {
-	var code string
+	for {
+		var code string
+		if err := tx.QueryRowContext(
+			ctx,
+			`UPDATE projects SET last_task_number = last_task_number + 1 WHERE id = ?
+			 RETURNING printf('%s-%02d', code_prefix, last_task_number)`,
+			projectID,
+		).Scan(&code); err != nil {
+			return "", fmt.Errorf("next task code: %w", err)
+		}
+		taken, err := taskCodeTakenTx(ctx, tx, projectID, code)
+		if err != nil {
+			return "", err
+		}
+		if !taken {
+			return code, nil
+		}
+	}
+}
+
+// taskCodeTakenTx reports whether a task in any project of projectID's owner uses code.
+func taskCodeTakenTx(ctx context.Context, tx *sql.Tx, projectID string, code string) (bool, error) {
+	var taken bool
 	if err := tx.QueryRowContext(
 		ctx,
-		`UPDATE projects SET last_task_number = last_task_number + 1 WHERE id = ?
-		 RETURNING printf('%s-%02d', code_prefix, last_task_number)`,
+		`SELECT EXISTS (
+			 SELECT 1 FROM tasks t
+			 INNER JOIN projects p ON p.id = t.project_id
+			 WHERE t.code = ? AND t.deleted_at IS NULL
+			   AND p.owner_user_id = (SELECT owner_user_id FROM projects WHERE id = ?)
+		 )`,
+		code,
 		projectID,
-	).Scan(&code); err != nil {
-		return "", fmt.Errorf("next task code: %w", err)
+	).Scan(&taken); err != nil {
+		return false, fmt.Errorf("check task code: %w", err)
 	}
-	return code, nil
+	return taken, nil
+}
+
+func (s *SQLiteStore) ListCodeSequences(ctx context.Context, ownerUserID string) ([]CodeSequenceRow, error) {
+	rows, err := s.db.QueryContext(
+		ctx,
+		`SELECT id, code_prefix, last_task_number FROM projects
+		 WHERE owner_user_id = ? AND deleted_at IS NULL AND code_prefix IS NOT NULL`,
+		ownerUserID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list code sequences: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []CodeSequenceRow
+	for rows.Next() {
+		var row CodeSequenceRow
+		if err := rows.Scan(&row.ProjectID, &row.CodePrefix, &row.LastTaskNumber); err != nil {
+			return nil, fmt.Errorf("scan code sequence: %w", err)
+		}
+		out = append(out, row)
+	}
+	return out, rows.Err()
+}
+
+// ClaimCodePrefix gives codePrefix to a restored project, continuing the numbering of the deleted
+// project that had it. The project keeps its current prefix when an active one uses codePrefix.
+func (s *SQLiteStore) ClaimCodePrefix(ctx context.Context, projectID string, ownerUserID string, codePrefix string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin claim code prefix tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var lastTaskNumber int
+	err = tx.QueryRowContext(
+		ctx,
+		`UPDATE projects SET code_prefix = NULL
+		 WHERE owner_user_id = ? AND code_prefix = ? AND deleted_at IS NOT NULL
+		 RETURNING last_task_number`,
+		ownerUserID,
+		codePrefix,
+	).Scan(&lastTaskNumber)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("release code prefix: %w", err)
+	}
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE projects SET code_prefix = ?, last_task_number = max(last_task_number, ?)
+		 WHERE id = ? AND NOT EXISTS (SELECT 1 FROM projects WHERE owner_user_id = ? AND code_prefix = ?)`,
+		codePrefix,
+		lastTaskNumber,
+		projectID,
+		ownerUserID,
+		codePrefix,
+	); err != nil {
+		return fmt.Errorf("claim code prefix: %w", err)
+	}
+	return tx.Commit()
+}
+
+// RaiseLastTaskNumber makes new codes with codePrefix start after lastTaskNumber.
+func (s *SQLiteStore) RaiseLastTaskNumber(ctx context.Context, ownerUserID string, codePrefix string, lastTaskNumber int) error {
+	if _, err := s.db.ExecContext(
+		ctx,
+		`UPDATE projects SET last_task_number = ?
+		 WHERE owner_user_id = ? AND code_prefix = ? AND last_task_number < ?`,
+		lastTaskNumber,
+		ownerUserID,
+		codePrefix,
+		lastTaskNumber,
+	); err != nil {
+		return fmt.Errorf("raise last task number: %w", err)
+	}
+	return nil
 }
 
 func (s *SQLiteStore) ListProjectsWithoutCodes(ctx context.Context) ([]ProjectRow, error) {

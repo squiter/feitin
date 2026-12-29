@@ -40,6 +40,9 @@ type Store interface {
 	GetVisibleTaskByCode(ctx context.Context, userID string, code string) (TaskRow, error)
 	ListProjectsWithoutCodes(ctx context.Context) ([]ProjectRow, error)
 	AssignProjectCodes(ctx context.Context, projectID string, ownerUserID string, codePrefixBase string) error
+	ListCodeSequences(ctx context.Context, ownerUserID string) ([]CodeSequenceRow, error)
+	ClaimCodePrefix(ctx context.Context, projectID string, ownerUserID string, codePrefix string) error
+	RaiseLastTaskNumber(ctx context.Context, ownerUserID string, codePrefix string, lastTaskNumber int) error
 
 	// Comments
 	CreateComment(ctx context.Context, row CommentRow) error

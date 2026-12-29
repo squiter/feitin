@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Restoring a JSON backup keeps the task codes, also on another server. Before, restored tasks got new codes. A task gets a new code only if a different one already uses it.
+- **iOS:** the task code no longer takes a whole block at the top of the details.
+- **Web & iOS:** the task code no longer makes task cards taller.
+
 ## [0.17.0] - 2026-12-29
 
 ### Added

@@ -89,6 +89,7 @@ To keep two devices (e.g., two phones in a grocery store) in sync without file-c
 
 - Each project has a `code_prefix` taken from its name when it is created (`Feitin Dev` is `FED`). Prefixes are unique per owner, so a second one becomes `FED2`. Renaming a project keeps the prefix.
 - The server assigns the code in the transaction that inserts the task, so offline devices can never produce the same one. A code never changes, not even when the task moves to another project, and is never reused.
+- A JSON backup carries each task's code and each list's prefix and last number. Restoring keeps them, also on another server. A task gets a new code only when a different task already uses its code there.
 - Projects created before codes existed are numbered once at startup, by creation date.
 
 ### Comments

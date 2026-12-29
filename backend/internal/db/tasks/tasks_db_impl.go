@@ -477,9 +477,20 @@ func (s *SQLiteStore) CreateTask(ctx context.Context, row TaskRow) (string, erro
 	if err != nil {
 		return "", err
 	}
-	code, err := nextTaskCodeTx(ctx, tx, row.ProjectID)
-	if err != nil {
-		return "", err
+	code := row.Code
+	if code != "" {
+		taken, err := taskCodeTakenTx(ctx, tx, row.ProjectID, code)
+		if err != nil {
+			return "", err
+		}
+		if taken {
+			code = ""
+		}
+	}
+	if code == "" {
+		if code, err = nextTaskCodeTx(ctx, tx, row.ProjectID); err != nil {
+			return "", err
+		}
 	}
 
 	_, err = tx.ExecContext(

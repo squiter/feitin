@@ -610,12 +610,18 @@ func (s *Server) handleAdminDownloadBackup(w http.ResponseWriter, r *http.Reques
 }
 
 type accountBackupPayload struct {
-	SchemaVersion int           `json:"schema_version"`
-	ExportedAt    string        `json:"exported_at"`
-	Projects      []projectWire `json:"projects"`
-	Sections      []sectionWire `json:"sections"`
-	Tasks         []taskWire    `json:"tasks"`
-	Comments      []commentWire `json:"comments"`
+	SchemaVersion int                 `json:"schema_version"`
+	ExportedAt    string              `json:"exported_at"`
+	Projects      []backupProjectWire `json:"projects"`
+	Sections      []sectionWire       `json:"sections"`
+	Tasks         []taskWire          `json:"tasks"`
+	Comments      []commentWire       `json:"comments"`
+}
+
+type backupProjectWire struct {
+	projectWire
+	CodePrefix     string `json:"code_prefix,omitempty"`
+	LastTaskNumber int    `json:"last_task_number,omitempty"`
 }
 
 func (s *Server) handleAccountExport(w http.ResponseWriter, r *http.Request) {
@@ -629,10 +635,20 @@ func (s *Server) handleAccountExport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err, s.opts.Logger)
 		return
 	}
-	projects := make([]projectWire, 0, len(pull.Projects))
+	sequences, err := controllers.ListCodeSequences(r.Context(), actor, s.opts.TaskDeps)
+	if err != nil {
+		writeError(w, err, s.opts.Logger)
+		return
+	}
+	projects := make([]backupProjectWire, 0, len(pull.Projects))
 	for _, p := range pull.Projects {
 		if p.MaybeDeletedAt == nil {
-			projects = append(projects, projectModelToWire(p))
+			sequence := sequences[p.ID]
+			projects = append(projects, backupProjectWire{
+				projectWire:    projectModelToWire(p),
+				CodePrefix:     sequence.Prefix,
+				LastTaskNumber: sequence.LastNumber,
+			})
 		}
 	}
 	sections := make([]sectionWire, 0, len(pull.Sections))
@@ -704,12 +720,14 @@ func (s *Server) handleAccountImport(w http.ResponseWriter, r *http.Request) {
 
 func accountBackupWireToModel(w accountBackupPayload) models.AccountBackup {
 	backup := models.AccountBackup{
-		Projects: make([]models.Project, 0, len(w.Projects)),
-		Sections: make([]models.Section, 0, len(w.Sections)),
-		Tasks:    make([]models.Task, 0, len(w.Tasks)),
-		Comments: make([]models.Comment, 0, len(w.Comments)),
+		Projects:      make([]models.Project, 0, len(w.Projects)),
+		CodeSequences: make(map[string]models.CodeSequence, len(w.Projects)),
+		Sections:      make([]models.Section, 0, len(w.Sections)),
+		Tasks:         make([]models.Task, 0, len(w.Tasks)),
+		Comments:      make([]models.Comment, 0, len(w.Comments)),
 	}
 	for _, p := range w.Projects {
+		backup.CodeSequences[p.ID] = models.CodeSequence{Prefix: p.CodePrefix, LastNumber: p.LastTaskNumber}
 		backup.Projects = append(backup.Projects, models.Project{
 			ID:          p.ID,
 			OwnerUserID: p.OwnerUserID,
@@ -737,6 +755,7 @@ func accountBackupWireToModel(w accountBackupPayload) models.AccountBackup {
 		}
 		backup.Tasks = append(backup.Tasks, models.Task{
 			ID:               t.ID,
+			Code:             t.Code,
 			ProjectID:        t.ProjectID,
 			MaybeSectionID:   t.SectionID,
 			Title:            t.Title,

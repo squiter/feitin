@@ -560,6 +560,10 @@ private struct TaskRowView: View {
     let commentCount: Int
     let onToggle: () -> Void
 
+    private var hasDetails: Bool {
+        task.dueDate != nil || task.deadlineDate != nil || !(task.labels ?? []).isEmpty || commentCount > 0
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Button(action: onToggle) {
@@ -570,56 +574,78 @@ private struct TaskRowView: View {
             .buttonStyle(.plain)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(task.title)
-                    .font(.body)
-                    .strikethrough(task.completedAt != nil)
-
-                HStack(spacing: 8) {
-                    if let due = task.dueDate {
-                        Label(
-                            ViewsFilter.formatDueLabel(dueDate: due, dueTime: task.dueTime),
-                            systemImage: "calendar"
-                        )
-                        .font(.caption)
-                        .foregroundStyle(FeitinTheme.cyanText(colorScheme))
-                    }
-
-                    if let deadline = task.deadlineDate {
-                        Text("🎯 \(ViewsFilter.formatDueLabel(dueDate: deadline))")
-                            .font(.caption)
-                            .foregroundStyle(FeitinTheme.coralText(colorScheme))
-                    }
-
-                    if let labels = task.labels, !labels.isEmpty {
-                        ForEach(labels, id: \.self) { label in
-                            Text("@\(label)")
-                                .font(.caption)
-                                .foregroundStyle(FeitinTheme.lavenderText(colorScheme))
-                        }
-                    }
-
-                    if commentCount > 0 {
-                        Label("\(commentCount)", systemImage: "bubble.left")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel(commentCount == 1 ? "1 comentário" : "\(commentCount) comentários")
-                    }
-
-                    Spacer(minLength: 0)
-
-                    if let code = task.code {
-                        Text(code)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .frame(maxHeight: .infinity, alignment: .bottom)
+                // Without a details line, the code shares the title's last line instead of adding one.
+                HStack(alignment: .lastTextBaseline, spacing: 8) {
+                    Text(task.title)
+                        .font(.body)
+                        .strikethrough(task.completedAt != nil)
+                    if !hasDetails {
+                        Spacer(minLength: 0)
+                        codeLabel
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
+
+                if hasDetails {
+                    HStack(alignment: .lastTextBaseline, spacing: 8) {
+                        if let due = task.dueDate {
+                            HStack(spacing: 4) {
+                                Image(systemName: "calendar")
+                                    .accessibilityHidden(true)
+                                Text(ViewsFilter.formatDueLabel(dueDate: due, dueTime: task.dueTime))
+                            }
+                            .font(.caption)
+                            .foregroundStyle(FeitinTheme.cyanText(colorScheme))
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                        }
+
+                        if let deadline = task.deadlineDate {
+                            Text("🎯 \(ViewsFilter.formatDueLabel(dueDate: deadline))")
+                                .font(.caption)
+                                .foregroundStyle(FeitinTheme.coralText(colorScheme))
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                        }
+
+                        if let labels = task.labels, !labels.isEmpty {
+                            // The only part of the line that may be cut short.
+                            Text(labels.map { "@\($0)" }.joined(separator: "  "))
+                                .font(.caption)
+                                .foregroundStyle(FeitinTheme.lavenderText(colorScheme))
+                                .lineLimit(1)
+                        }
+
+                        if commentCount > 0 {
+                            HStack(spacing: 4) {
+                                Image(systemName: "bubble.left")
+                                Text("\(commentCount)")
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel(commentCount == 1 ? "1 comentário" : "\(commentCount) comentários")
+                        }
+
+                        Spacer(minLength: 0)
+                        codeLabel
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 4)
+    }
+
+    @ViewBuilder
+    private var codeLabel: some View {
+        if let code = task.code {
+            Text(code)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+        }
     }
 }

@@ -390,6 +390,104 @@ func TestComments_BackupRestoreKeepsAuthorsAndDoesNotDuplicate(t *testing.T) {
 	}
 }
 
+func TestTaskCodes_SurviveBackupRestore(t *testing.T) {
+	t.Parallel()
+	source := newTestApp(t, appOptions{})
+	user, _ := setupTwoUsers(t, source)
+	dev := createCodedProject(t, source, user, "Feitin Dev")
+	home := createCodedProject(t, source, user, "Casa")
+	gap := createCodedTask(t, source, user, dev, "Deleted in the middle")
+	createCodedTask(t, source, user, dev, "Kept")
+	moved := createCodedTask(t, source, user, dev, "Moved")
+	last := createCodedTask(t, source, user, dev, "Deleted last")
+	call[struct{}](t, source, user, http.MethodPatch, "/api/v1/tasks/"+moved.ID, map[string]any{"project_id": home}, http.StatusOK)
+	call[struct{}](t, source, user, http.MethodPatch, "/api/v1/projects/"+dev, map[string]any{"name": "Renamed"}, http.StatusOK)
+	for _, id := range []string{gap.ID, last.ID} {
+		call[struct{}](t, source, user, http.MethodDelete, "/api/v1/tasks/"+id, nil, http.StatusNoContent)
+	}
+	call[struct{}](t, source, user, http.MethodPost, "/api/v1/tasks", map[string]any{"title": "Inbox task"}, http.StatusCreated)
+	backup := call[map[string]any](t, source, user, http.MethodGet, "/api/v1/account/export", nil, http.StatusOK)
+
+	restore := func(app *testApp, client *http.Client, backup map[string]any) {
+		t.Helper()
+		call[json.RawMessage](t, app, client, http.MethodPost, "/api/v1/account/import", backup, http.StatusOK)
+	}
+	liveCodes := func(app *testApp, client *http.Client) map[string]string {
+		t.Helper()
+		codes := map[string]string{}
+		for _, task := range pullSince(t, app, client, 0).Tasks {
+			if task.DeletedAt == nil {
+				codes[task.Title] = task.Code
+			}
+		}
+		return codes
+	}
+	projectNamed := func(app *testApp, client *http.Client, name string) string {
+		t.Helper()
+		for _, p := range call[struct{ Projects []projectJSON }](t, app, client, http.MethodGet, "/api/v1/projects", nil, http.StatusOK).Projects {
+			if p.Name == name {
+				return p.ID
+			}
+		}
+		t.Fatalf("project %q not found", name)
+		return ""
+	}
+	check := func(step string, got map[string]string, want map[string]string) {
+		t.Helper()
+		if fmt.Sprint(got) != fmt.Sprint(want) {
+			t.Fatalf("%s: codes = %v, want %v", step, got, want)
+		}
+	}
+	want := map[string]string{"Kept": "FED-02", "Moved": "FED-03", "Inbox task": "INB-01"}
+
+	// Same server, after losing everything. The list takes back its prefix and numbering.
+	call[json.RawMessage](t, source, user, http.MethodPost, "/api/v1/account/clear-data", nil, http.StatusOK)
+	restore(source, user, backup)
+	check("same server", liveCodes(source, user), want)
+	restore(source, user, backup)
+	check("restored twice", liveCodes(source, user), want)
+	if next := createCodedTask(t, source, user, projectNamed(source, user, "Renamed"), "Next"); next.Code != "FED-05" {
+		t.Fatalf("next code on the same server = %q, want FED-05", next.Code)
+	}
+
+	// New server where INB-01 is already a different task: only that one gets a new code.
+	fresh := newTestApp(t, appOptions{})
+	freshUser, _ := setupTwoUsers(t, fresh)
+	call[struct{}](t, fresh, freshUser, http.MethodPost, "/api/v1/tasks", map[string]any{"title": "Already here"}, http.StatusCreated)
+	restore(fresh, freshUser, backup)
+	check("new server", liveCodes(fresh, freshUser), map[string]string{
+		"Already here": "INB-01", "Kept": "FED-02", "Moved": "FED-03", "Inbox task": "INB-02",
+	})
+	if next := createCodedTask(t, fresh, freshUser, projectNamed(fresh, freshUser, "Renamed"), "Next"); next.Code != "FED-05" {
+		t.Fatalf("next code on a new server = %q, want FED-05", next.Code)
+	}
+
+	// Backups from v0.17.0 have task codes but no prefixes; a damaged code gets a new one.
+	for _, p := range backup["projects"].([]any) {
+		delete(p.(map[string]any), "code_prefix")
+		delete(p.(map[string]any), "last_task_number")
+	}
+	for _, task := range backup["tasks"].([]any) {
+		if task := task.(map[string]any); task["title"] == "Inbox task" {
+			task["code"] = "not a code"
+		}
+	}
+	older := newTestApp(t, appOptions{})
+	olderUser, _ := setupTwoUsers(t, older)
+	restore(older, olderUser, backup)
+	check("v0.17.0 backup", liveCodes(older, olderUser), want)
+
+	// No list has the prefix FED there, so a new one that gets it must skip the restored codes.
+	again := createCodedProject(t, older, olderUser, "Feitin Dev")
+	var codes []string
+	for _, title := range []string{"a", "b"} {
+		codes = append(codes, createCodedTask(t, older, olderUser, again, title).Code)
+	}
+	if fmt.Sprint(codes) != "[FED-01 FED-04]" {
+		t.Fatalf("codes in a list with restored codes elsewhere = %v, want FED-01 and FED-04", codes)
+	}
+}
+
 func TestMCP_TaskCodesAndComments(t *testing.T) {
 	t.Parallel()
 	app := newTestApp(t, appOptions{})

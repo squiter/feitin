@@ -53,14 +53,18 @@ struct TaskDetailSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                if let code {
-                    codeRow(code)
-                }
-
-                Section("Tarefa") {
+                Section {
                     TextField("Título", text: $title)
                     TextField("Descrição", text: $descriptionText, axis: .vertical)
                         .lineLimit(3...6)
+                } header: {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Tarefa")
+                        Spacer()
+                        if let code {
+                            codeButton(code)
+                        }
+                    }
                 }
                 .listRowBackground(FeitinTheme.cardSurface(colorScheme))
 
@@ -212,7 +216,7 @@ struct TaskDetailSheet: View {
         }
     }
 
-    private func codeRow(_ code: String) -> some View {
+    private func codeButton(_ code: String) -> some View {
         Button {
             UIPasteboard.general.string = code
             didCopyCode = true
@@ -221,6 +225,7 @@ struct TaskDetailSheet: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .contentShape(Rectangle().inset(by: -12))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(didCopyCode ? "Copiado!" : "Copiar código \(code)")
@@ -229,7 +234,6 @@ struct TaskDetailSheet: View {
             try? await Task.sleep(for: .seconds(2))
             didCopyCode = false
         }
-        .listRowBackground(Color.clear)
     }
 
     private var commentsSection: some View {

@@ -10,8 +10,22 @@ import (
 	"github.com/squiter/feitin/backend/internal/models"
 )
 
+// ListCodeSequences returns the code sequence of each project owned by actor, by project ID.
+func ListCodeSequences(ctx context.Context, actor models.User, deps TaskDeps) (map[string]models.CodeSequence, error) {
+	rows, err := deps.Store.ListCodeSequences(ctx, actor.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]models.CodeSequence, len(rows))
+	for _, row := range rows {
+		out[row.ProjectID] = models.CodeSequence{Prefix: row.CodePrefix, LastNumber: row.LastTaskNumber}
+	}
+	return out, nil
+}
+
 // ImportAccountBackup restores what is missing from actor's account and leaves existing items
 // untouched, so restoring the same backup again creates nothing. Invalid items are ignored.
+// Restored tasks keep their codes, unless another task already uses them.
 func ImportAccountBackup(ctx context.Context, actor models.User, backup models.AccountBackup, deps SyncDeps) (models.ImportAccountResult, error) {
 	var result models.ImportAccountResult
 
@@ -27,9 +41,11 @@ func ImportAccountBackup(ctx context.Context, actor models.User, backup models.A
 
 	projectIDs := make(map[string]string, len(backup.Projects))
 	backupProjects := make([]logic.BackupItem, 0, len(backup.Projects))
+	var restoredSequences []models.CodeSequence
 	for _, p := range backup.Projects {
 		if p.IsInbox {
 			projectIDs[p.ID] = inbox.ID
+			restoredSequences = append(restoredSequences, backup.CodeSequences[p.ID])
 			continue
 		}
 		backupProjects = append(backupProjects, logic.BackupItem{ID: p.ID, Content: p.Name})
@@ -68,6 +84,13 @@ func ImportAccountBackup(ctx context.Context, actor models.User, backup models.A
 		}
 		projectIDs[p.ID] = created.ID
 		result.ImportedProjects++
+
+		sequence := backup.CodeSequences[p.ID]
+		sequence.Prefix = logic.RestoredCodePrefix(sequence.Prefix, p.Name)
+		if err := deps.TaskDeps.Store.ClaimCodePrefix(ctx, created.ID, actor.ID, sequence.Prefix); err != nil {
+			return result, err
+		}
+		restoredSequences = append(restoredSequences, sequence)
 	}
 
 	sectionIDs := make(map[string]string, len(backup.Sections))
@@ -133,6 +156,20 @@ func ImportAccountBackup(ctx context.Context, actor models.User, backup models.A
 		}
 	}
 	matchedTasks := logic.MatchBackupItems(backupTasks, existingTasks)
+
+	// Reserve every restored number first, so a task that needs a new code does not take one.
+	missingTasks := make([]models.Task, 0, len(backup.Tasks))
+	for _, t := range backup.Tasks {
+		if _, ok := matchedTasks[t.ID]; !ok {
+			missingTasks = append(missingTasks, t)
+		}
+	}
+	for prefix, number := range logic.LastTaskNumbers(restoredSequences, missingTasks) {
+		if err := deps.TaskDeps.Store.RaiseLastTaskNumber(ctx, actor.ID, prefix, number); err != nil {
+			return result, err
+		}
+	}
+
 	taskIDs := make(map[string]string, len(backup.Tasks))
 	for _, t := range backup.Tasks {
 		if existingID, ok := matchedTasks[t.ID]; ok {
@@ -153,6 +190,7 @@ func ImportAccountBackup(ctx context.Context, actor models.User, backup models.A
 			MaybeDeadline:   t.MaybeDeadline,
 			MaybeRecurrence: t.MaybeRecurrence,
 			SortOrder:       t.SortOrder,
+			MaybeCode:       &t.Code,
 		}, deps.TaskDeps)
 		if errors.Is(err, domainerrors.ErrInvalidInput) {
 			continue

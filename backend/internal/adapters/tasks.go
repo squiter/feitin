@@ -175,6 +175,7 @@ func TaskModelToRow(t models.Task) tasksdb.TaskRow {
 	}
 	row := tasksdb.TaskRow{
 		ID:               t.ID,
+		Code:             t.Code,
 		ProjectID:        t.ProjectID,
 		MaybeSectionID:   cloneStringPtr(t.MaybeSectionID),
 		CreatedByUserID:  t.CreatedByUserID,

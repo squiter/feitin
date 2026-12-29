@@ -1980,6 +1980,7 @@ export function App() {
     const recLabel = formatRecurrenceLabel(task.recurrence);
     const isDraggingThis = activeDrag?.task.id === task.id;
     const commentCount = commentCounts.get(task.id) ?? 0;
+    const listTag = activeView.kind !== 'project' && proj && !proj.is_inbox ? proj : undefined;
     const dropPos =
       dropTarget?.kind === 'task' && dropTarget.taskId === task.id ? dropTarget.position : undefined;
 
@@ -2000,7 +2001,7 @@ export function App() {
           e.preventDefault();
           setTaskMenu({ taskId: task.id, position: { x: e.clientX, y: e.clientY } });
         }}
-        className={`task-card ${task.code ? 'has-code' : ''} ${selectedTaskId === task.id || focusedTaskId === task.id || taskMenu?.taskId === task.id ? 'selected' : ''} ${task.completed_at ? 'completed' : ''} ${isDraggingThis ? 'dragging' : ''} ${dropPos === 'before' ? 'drag-over-before' : ''} ${dropPos === 'after' ? 'drag-over-after' : ''}`}
+        className={`task-card ${task.code && !listTag ? 'reserves-code' : ''} ${selectedTaskId === task.id || focusedTaskId === task.id || taskMenu?.taskId === task.id ? 'selected' : ''} ${task.completed_at ? 'completed' : ''} ${isDraggingThis ? 'dragging' : ''} ${dropPos === 'before' ? 'drag-over-before' : ''} ${dropPos === 'after' ? 'drag-over-after' : ''}`}
         onClick={() => {
           if (consumeJustDragged()) return;
           setSelectedTaskId(task.id);
@@ -2059,10 +2060,10 @@ export function App() {
           )}
         </div>
 
-        {activeView.kind !== 'project' && proj && !proj.is_inbox && (
+        {listTag && (
           <span className="task-list-tag">
-            <span className="icon-dot" style={{ width: 7, height: 7, borderRadius: '50%', background: proj.color || 'var(--purple)' }} />
-            {proj.name}
+            <span className="icon-dot" style={{ width: 7, height: 7, borderRadius: '50%', background: listTag.color || 'var(--purple)' }} />
+            {listTag.name}
           </span>
         )}
         {task.code && <span className="task-code">{task.code}</span>}

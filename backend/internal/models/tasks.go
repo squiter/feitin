@@ -204,6 +204,7 @@ type CreateTaskInput struct {
 	MaybeDeadline   *string
 	MaybeRecurrence *RecurrenceRule
 	SortOrder       int
+	MaybeCode       *string // only when restoring a backup; kept unless another task uses it
 }
 
 // UpdateTaskInput carries partial updates for a task.
@@ -232,12 +233,20 @@ type ListTasksFilter struct {
 	IncludeCompleted bool
 }
 
+// CodeSequence is where a project is in handing out task codes: prefix FED and last number 12
+// make the next code FED-13.
+type CodeSequence struct {
+	Prefix     string
+	LastNumber int
+}
+
 // AccountBackup is the portable content of an account export.
 type AccountBackup struct {
-	Projects []Project
-	Sections []Section
-	Tasks    []Task
-	Comments []Comment
+	Projects      []Project
+	CodeSequences map[string]CodeSequence // by project ID
+	Sections      []Section
+	Tasks         []Task
+	Comments      []Comment
 }
 
 // ImportAccountResult counts what a restore created and what it skipped because it already existed.

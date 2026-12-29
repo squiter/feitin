@@ -28,7 +28,7 @@ type SectionRow struct {
 // TaskRow represents a persisted record in the tasks table.
 type TaskRow struct {
 	ID                      string
-	Code                    string // assigned by the store; ignored on writes
+	Code                    string // CreateTask keeps it when free and assigns the next one otherwise; updates ignore it
 	ProjectID               string
 	MaybeSectionID          *string
 	CreatedByUserID         string
@@ -49,6 +49,13 @@ type TaskRow struct {
 	CreatedAt               string
 	UpdatedAt               string
 	MaybeDeletedAt          *string
+}
+
+// CodeSequenceRow is the code prefix and last task number of a project.
+type CodeSequenceRow struct {
+	ProjectID      string
+	CodePrefix     string
+	LastTaskNumber int
 }
 
 // CommentRow represents a persisted record in the task_comments table.

@@ -415,6 +415,11 @@ func CreateTask(ctx context.Context, actor models.User, input models.CreateTaskI
 	)
 	task.Description = description
 	task.MaybeDeadline = deadlineDate
+	if input.MaybeCode != nil {
+		if maybeCode := logic.MaybeNormalizeTaskCode(*input.MaybeCode); maybeCode != nil {
+			task.Code = *maybeCode
+		}
+	}
 	task.Code, err = deps.Store.CreateTask(ctx, adapters.TaskModelToRow(task))
 	if err != nil {
 		return models.Task{}, err

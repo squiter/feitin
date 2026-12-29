@@ -1688,14 +1688,22 @@ body.is-dragging-task * {
   white-space: nowrap;
 }
 
-.task-card.has-code {
-  padding-bottom: 18px;
+/* The code sits inside the card's own padding and never makes it taller. Without a list tag
+   above it, the last line of text leaves room on its right. */
+.task-card.reserves-code .task-title:last-child::after {
+  content: '';
+  display: inline-block;
+  width: 52px;
+}
+
+.task-card.reserves-code .task-meta {
+  padding-right: 52px;
 }
 
 .task-code {
   position: absolute;
   right: 10px;
-  bottom: 4px;
+  bottom: 5px;
   font-size: 10.5px;
   line-height: 12px;
   white-space: nowrap;
