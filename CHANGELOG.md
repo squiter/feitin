@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - **Web:** Hoje moves to the new day at midnight when the app stays open.
+- **Web:** the Em breve icon in the bottom bar is a clear calendar instead of a blurry grid.
 - Restoring a JSON backup keeps the task codes, also on another server. Before, restored tasks got new codes. A task gets a new code only if a different one already uses it.
 - **iOS:** the task code no longer takes a whole block at the top of the details.
 - **Web & iOS:** the task code no longer makes task cards taller.
