@@ -135,12 +135,15 @@ struct TaskListView: View {
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(FeitinTheme.coralText(colorScheme))
                         Spacer()
-                        Button("Reagendar para hoje") {
+                        Button {
                             Task { await viewModel.rescheduleOverdueToToday() }
+                        } label: {
+                            Text("Reagendar para hoje")
+                                .foregroundStyle(.black)
                         }
                         .font(.caption.weight(.semibold))
                         .buttonStyle(.borderedProminent)
-                        .tint(FeitinTheme.goldText(colorScheme))
+                        .tint(FeitinTheme.gold)
                     }
                     .padding(.horizontal, 16)
                     .padding(.bottom, 8)

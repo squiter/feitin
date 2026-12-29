@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **iOS:** the text on the gold "Reagendar para hoje" and "Copiar token" buttons is now black and easy to read.
+
 ## [0.18.0] - 2026-12-29
 
 ### Added

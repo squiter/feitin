@@ -240,8 +240,12 @@ struct SettingsView: View {
                     Text(generatedRawToken)
                         .font(.caption.monospaced())
                         .textSelection(.enabled)
-                    Button("Copiar token") {
+                    Button {
                         UIPasteboard.general.string = generatedRawToken
+                    } label: {
+                        // The app tint is gold in dark mode and purple in light mode.
+                        Text("Copiar token")
+                            .foregroundStyle(colorScheme == .dark ? .black : .white)
                     }
                     .buttonStyle(.borderedProminent)
                 }
