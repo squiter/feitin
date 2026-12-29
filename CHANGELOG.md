@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-29
+
 ### Added
 
 - **iOS:** the app icon shows how many tasks are overdue or due today. The number also updates at midnight, for up to three days without opening the app.
