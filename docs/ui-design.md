@@ -6,6 +6,7 @@ Approved visual direction for Feitin's Web and iOS PWA interface (Slice 4+).
 
 **Classic Wunderlist ergonomics × Shades of Purple palette:**
 - **Floating task cards** with subtle breathing room (`7px` gap, `10px` radius) over an atmospheric purple backdrop with gentle wave silhouettes — never flat borderless rows on plain white.
+- **Header actions are icons at every width**, each with a tooltip and an accessible name. Header and section buttons are 26px high with 15px icons; on touch screens the header tap area is larger than the button. The header, sections and mobile bottom bar share one outline set, `web/src/components/Icon.tsx`; do not use emoji or text symbols there.
 - **Translucent top header** and **fixed Quick Add bar** at the top of every list, showing live inline parsed tokens (`due date`, `recurrence`, `#Project`).
 - **Three-column desktop layout:**
   1. Left **Sidebar** (`260px`): brand + live sync pill, smart views (`Hoje`, `Caixa de Entrada`, `Em breve`), `Compartilhados` lists, `Pessoais` lists, `+ Nova lista`, theme switcher, and admin invite button.

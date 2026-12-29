@@ -504,7 +504,7 @@ button {
 }
 
 .account-gear {
-  font-size: 15px;
+  display: flex;
   color: var(--t3);
 }
 
@@ -703,6 +703,8 @@ button {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
+  container: canvas-header / inline-size;
   background: var(--bg-header);
   backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border);
@@ -713,12 +715,18 @@ button {
   display: flex;
   align-items: baseline;
   gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .header-title {
   font-size: 21px;
   font-weight: 700;
   letter-spacing: -0.02em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .header-date {
@@ -728,16 +736,37 @@ button {
 
 .header-actions {
   display: flex;
+  flex-shrink: 0;
   gap: 8px;
 }
 
 .pill-btn {
-  font-size: 12px;
+  position: relative;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   color: var(--header-fg);
   background: rgba(255, 255, 255, 0.1);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  padding: 6px 11px;
-  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 6px;
+}
+
+/* Fingers need more than 26px: extend the tap area up to the middle of the gap. */
+@media (pointer: coarse) {
+  .header-actions {
+    gap: 12px;
+  }
+
+  .pill-btn::after {
+    content: '';
+    position: absolute;
+    inset: -9px -6px;
+  }
+}
+
+.pill-btn svg {
+  display: block;
+  margin: auto;
 }
 
 .canvas-quick-add {
@@ -908,16 +937,23 @@ button {
 }
 
 .section-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
   font-size: 11.5px;
   font-weight: 600;
   color: var(--header-fg);
   background: rgba(255, 255, 255, 0.1);
   border: 1px solid rgba(255, 255, 255, 0.16);
-  padding: 3px 8px;
+  padding: 0 8px 0 5px;
   border-radius: 6px;
 }
 
 .section-mini-btn.danger {
+  justify-content: center;
+  width: 26px;
+  padding: 0;
   color: var(--coral);
 }
 
@@ -1958,10 +1994,13 @@ body.is-dragging-task * {
   margin-bottom: 14px;
 }
 
-.pill-btn-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+/* The open task drawer also narrows the header, so this follows the header and not the window. */
+@container canvas-header (max-width: 640px) {
+  .header-title-wrap {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
 }
 
 .kbd-hint {
@@ -2216,7 +2255,6 @@ body.is-dragging-task * {
     flex-direction: column;
     align-items: flex-start;
     gap: 2px;
-    min-width: 0;
   }
 
   .header-title {
@@ -2227,11 +2265,6 @@ body.is-dragging-task * {
     font-size: 11.5px;
   }
 
-  .desktop-only-btn,
-  .desktop-only-label {
-    display: none;
-  }
-
   .qam-grid {
     grid-template-columns: 1fr;
   }
@@ -2240,17 +2273,6 @@ body.is-dragging-task * {
     display: inline-flex;
     align-items: center;
     justify-content: center;
-  }
-
-  .header-actions {
-    flex-shrink: 0;
-    gap: 6px;
-  }
-
-  .pill-btn {
-    white-space: nowrap;
-    padding: 5px 9px;
-    font-size: 11.5px;
   }
 
   /* Prevent iOS Safari auto-zoom on focus for every input/select/textarea (wins over any class-scoped selector). */
@@ -2297,11 +2319,6 @@ body.is-dragging-task * {
     font-size: 11px;
     line-height: 1.1;
     color: var(--t3);
-  }
-
-  .mobile-tab span {
-    font-size: 17px;
-    line-height: 1;
   }
 
   .mobile-tab.active {

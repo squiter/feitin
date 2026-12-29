@@ -59,6 +59,7 @@ import {
   saveLocalState,
 } from './sync/idb';
 import { AuthScreen } from './components/AuthScreen';
+import { Icon } from './components/Icon';
 import { QuickAddModal, type QuickAddModalPayload } from './components/QuickAddModal';
 import { TaskContextMenu } from './components/TaskContextMenu';
 import { TaskDrawer } from './components/TaskDrawer';
@@ -2238,8 +2239,8 @@ export function App() {
               <span className="account-name">{user.display_name}</span>
               <span className="account-sub">Configurações</span>
             </span>
-            <span className="account-gear" aria-hidden="true">
-              ⚙
+            <span className="account-gear">
+              <Icon name="settings" />
             </span>
           </button>
         </div>
@@ -2259,14 +2260,12 @@ export function App() {
           <div className="header-actions">
             <button
               type="button"
-              className="pill-btn pill-btn-add"
+              className="pill-btn"
               onClick={() => setQuickAddModalOpen(true)}
               title="Nova tarefa (q ou n)"
               aria-label="Nova tarefa"
             >
-              <span>+</span>
-              <span className="desktop-only-label">Nova tarefa</span>
-              <kbd className="kbd-hint desktop-only-label">q</kbd>
+              <Icon name="plus" />
             </button>
             <button
               type="button"
@@ -2278,7 +2277,7 @@ export function App() {
               title="Buscar (⌘K)"
               aria-label="Buscar"
             >
-              🔍
+              <Icon name="search" />
             </button>
             {currentProject && !currentProject.is_inbox && (
               <>
@@ -2286,16 +2285,20 @@ export function App() {
                   type="button"
                   className="pill-btn"
                   onClick={() => void openShareProjectModal(currentProject)}
+                  title="Compartilhar lista"
+                  aria-label="Compartilhar"
                 >
-                  Compartilhar
+                  <Icon name="share" />
                 </button>
                 {user && currentProject.owner_user_id === user.id && (
                   <button
                     type="button"
                     className="pill-btn"
                     onClick={() => setEditingProject({ ...currentProject })}
+                    title="Editar lista"
+                    aria-label="Editar lista"
                   >
-                    Editar lista
+                    <Icon name="edit" />
                   </button>
                 )}
               </>
@@ -2307,7 +2310,7 @@ export function App() {
               title="Configurações"
               aria-label="Configurações"
             >
-              ⚙
+              <Icon name="settings" />
             </button>
           </div>
         </header>
@@ -2747,15 +2750,17 @@ export function App() {
                               setInlineSecTitle('');
                             }}
                           >
-                            + Tarefa
+                            <Icon name="plus" />
+                            Tarefa
                           </button>
                           <button
                             type="button"
                             className="section-mini-btn danger"
                             onClick={() => handleDeleteSection(sec.id, sec.name)}
                             title="Excluir seção"
+                            aria-label="Excluir seção"
                           >
-                            ✕
+                            <Icon name="close" />
                           </button>
                         </div>
                       </div>
@@ -2892,7 +2897,7 @@ export function App() {
             setActiveView({ kind: 'today' });
           }}
         >
-          <span>☀</span>
+          <Icon name="today" size={17} />
           Hoje
         </button>
         <button
@@ -2903,10 +2908,7 @@ export function App() {
             setActiveView({ kind: 'upcoming' });
           }}
         >
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="3" y="5" width="18" height="16" rx="3" />
-            <path d="M3 10h18M8 2.5v4M16 2.5v4" />
-          </svg>
+          <Icon name="calendar" size={17} />
           Em breve
         </button>
         <button
@@ -2914,7 +2916,7 @@ export function App() {
           className={`mobile-tab ${mobileListsOpen || activeView.kind === 'project' || activeView.kind === 'inbox' ? 'active' : ''}`}
           onClick={() => setMobileListsOpen((v) => !v)}
         >
-          <span>☰</span>
+          <Icon name="lists" size={17} />
           Listas
         </button>
       </nav>

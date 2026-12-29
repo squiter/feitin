@@ -13,12 +13,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - **Web:** Enter sends a comment, or saves the one you are editing. Shift+Enter breaks the line.
+- **Web:** the buttons at the top are small icons on every window size, in the same style as the section buttons and the bottom bar. Hover to see the name and shortcut.
 
 ### Fixed
 
 - **Web:** Hoje moves to the new day at midnight when the app stays open.
 - **Web:** the Em breve icon in the bottom bar is a clear calendar instead of a blurry grid.
 - **Web:** the Comentar button no longer touches the footer of the task details.
+- **Web:** the buttons at the top of a list no longer cover its name when space is short. Long names stop at two lines.
 - Restoring a JSON backup keeps the task codes, also on another server. Before, restored tasks got new codes. A task gets a new code only if a different one already uses it.
 - **iOS:** the task code no longer takes a whole block at the top of the details.
 - **Web & iOS:** the task code no longer makes task cards taller.
