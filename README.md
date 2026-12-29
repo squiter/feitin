@@ -62,10 +62,12 @@ See [docs/architecture.md](docs/architecture.md) and [docs/implementation-plan.m
 - Personal Access Tokens (`ftn_...`), `feitin-cli`, full-parity **19-tool MCP** (`POST /api/v1/mcp` & `feitin-cli mcp` + copyable setup prompt), and a local **Raycast extension** for macOS
 
 ### Next (planned / deferred)
+- Show/hide button and 8-character minimum for new passwords
+- Location-based reminders on iOS and Android
 - Manual calendar export button (`.ics` / EventKit)
-- Optional transactional email (SMTP adapter encrypted in SQLite)
 - Alexa voice capture skill
-- Subtasks, task assignees/comments, saved filters, and recurrence end/ordinal rules
+- Optional transactional email (SMTP adapter encrypted in SQLite)
+- Subtasks, task assignees, comments, short task codes, saved filters, and recurrence end/ordinal rules
 
 See [docs/implementation-plan.md](docs/implementation-plan.md) for the authoritative status ledger and [CHANGELOG.md](CHANGELOG.md) for release notes.
 

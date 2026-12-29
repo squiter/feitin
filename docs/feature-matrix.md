@@ -63,7 +63,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | | App icon badge (overdue + due today) | ❌ | ✅ | iOS: needs notification permission, works with local notifications turned off in Feitin. Updates at midnight for up to three days without opening the app |
 | | First-session notification opt-in prompt | ✅ | ✅ | Web shows recovery instructions on denial or timeout. The `/android` installation page does not request Web Push. |
 | **Data & Backup** | Portable account JSON export & restore | ✅ | ✅ | Restore skips lists, sections and tasks that already exist and never changes them |
-| | Todoist backup importer (`.csv` / `.zip`) | ✅ | ⚠️ | Web: `.zip` + `.csv`; iOS: multi-file `.csv` |
+| | Todoist backup importer (`.csv` / `.zip`) | ✅ | ⚠️ | Web: `.zip` + `.csv`; iOS: multi-file `.csv` only, by decision |
 | | Force resync (clear local cache) & Clear Account Data | ✅ | ✅ | |
 | **Sharing & MCP** | Granular per-list sharing (`project_members`, email invites, in-app accept/decline) | ✅ | ✅ | Shipped in `v0.10.0` (`0014_project_shares.sql`) |
 | | Remote Streamable HTTP MCP (`POST /api/v1/mcp`) + local `feitin-cli` / stdio MCP | ✅ | — | Full 19-tool API parity (projects, sections, tasks + recurrence, reminders) with one shared tool list, MCP `2026-07-28` and earlier revisions. The CLI also creates lists with `add-project` |

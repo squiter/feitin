@@ -6,6 +6,22 @@ Status values: `planned` | `in-progress` | `shipped` | `deferred` | `declined`.
 
 ---
 
+## Next Up
+
+Open work in priority order, matching the Feitin Dev list. Details are in the sections below.
+
+| Priority | Item | Status |
+|---|---|---|
+| P1 | New password: show/hide button and 8-character minimum | `planned` |
+| P2 | Location-based reminders (iOS and Android) | `planned` |
+| P3 | Manual Calendar export button | `planned` |
+| P3 | Alexa voice capture | `planned` |
+| P3 | Transactional email (optional SMTP) | `planned` |
+| P4 | Task comments | `deferred` |
+| P4 | Short task codes (e.g. `FED-01`) | `deferred` |
+
+---
+
 ## v0 — Daily-Driver Release (Docker on Home Server/NAS + PWA)
 
 Goal: smallest reliable vertical product that replaces a paid Todoist subscription for two people across browser, desktop, and iOS PWA.
@@ -42,7 +58,8 @@ Explicitly deferred until v0 is in daily use.
 | Task descriptions | `shipped` | Shipped in `v0.6.0` (`0011_description_deadline.sql`, TaskDrawer textarea, Search, Todoist `DESCRIPTION` import, CLI/MCP) |
 | Subtasks | `deferred` | Deferred for a future release |
 | Labels (`@tags`) | `shipped` | Shipped in `v0.2.0` (`0006_priorities_labels.sql`, Quick Add `@tag`, TaskDrawer editor, clickable tag chips, Todoist inline `@tag` import) |
-| Task assignees and comments on shared projects | `deferred` | Moved from v0 |
+| Task assignees on shared projects | `deferred` | Moved from v0 |
+| Task comments | `deferred` | Idea, not designed yet. Moved from v0. Open questions: personal lists as well as shared ones, notifications to other members, and MCP/CLI access |
 | Saved filters (custom query language) & sidebar favorites | `deferred` | — |
 | Global instant search (`⌘K` / Search bar) & completed task history | `shipped` | Shipped in `v0.2.0` (`web/src/domain/search.ts`, `⌘K` / 🔍 modal, accent-insensitive search across open/completed tasks, lists, sections, `p1`–`p4`, and `@tags`) |
 | Full keyboard shortcuts (`q`/`n`, `j/k`, `e`, etc.) | `shipped` | Shipped in `v0.6.0`, enhanced in `v0.12.3` (`q`/`n` floating **Nova tarefa** Quick Add modal + `+ Nova tarefa` header trigger, `Esc` blur on inline Quick Add, `/`, `⌘K`, `j`/`k`, `Enter`/`e`, `x`, `g t`/`g i`/`g u`, `?`) |
@@ -80,8 +97,8 @@ Findings from simulator QA on iOS and Android, approved on 2026-12-28 except QA-
 | QA-12 | iOS input accepted only one key | `investigate` | `declined` | Not an app defect: it happened only in the simulator and does not occur on a physical iPhone |
 | QA-13 | iOS move task between lists/sections and add inside a section | `decision` | `shipped` | `v0.13.0`. List and section pickers plus `+ Tarefa`; editing keeps the full recurrence rule |
 | QA-14 | iOS invite signup and password reset from login | `decision` | `shipped` | `v0.13.0`. Accepts a link or a code |
-| QA-15 | iOS Todoist `.zip` import | `decision` | `deferred` | Already `⚠️` in the feature matrix; iOS accepts CSV only |
-| QA-16 | Complete native QA coverage | `investigate` | `in-progress` | Passed on both: valid invites, password reset, API tokens, daily recurrence, Todoist CSV import. JSON restore passed on both after QA-17. Passkeys pending: they need a real domain and a physical device. No Android device is available for now |
+| QA-15 | iOS Todoist `.zip` import | `decision` | `declined` | Decided on 2026-12-29: `.zip` import on the webapp is enough. iOS keeps CSV import |
+| QA-16 | Complete native QA coverage | `investigate` | `shipped` | Passed on both: valid invites, password reset, API tokens, daily recurrence, Todoist CSV import. JSON restore passed on both after QA-17. Passkeys confirmed on a physical iPhone. Not tested on Android: no physical device available |
 | QA-17 | iOS JSON restore fails | `confirmed` | `shipped` | `v0.13.0`. Uses `POST /api/v1/account/import`, sends pending changes first and reloads the local cache |
 | QA-18 | iOS clear account data fails | `confirmed` | `shipped` | `v0.13.0`. Uses `POST /api/v1/account/clear-data`, requires typing `LIMPAR` and keeps the session |
 | QA-19 | Restoring a JSON backup duplicates existing data | `decision` | `shipped` | `v0.13.0`. Existing items are skipped and never changed. Matches by ID, then by content, so repeated restores create nothing |
@@ -95,6 +112,7 @@ Findings from simulator QA on iOS and Android, approved on 2026-12-28 except QA-
 | Bulk editing (multi-select tasks to set due dates, move lists/sections, complete, or delete) | `deferred` | Batch actions across multiple selected tasks |
 | Recurrence end dates (`até 31/12` / `until dec 31`) | `deferred` | Requires adding `recurrence_until` column and stopping rule in backend recurrence engine |
 | Monthly ordinal recurrence (`toda primeira segunda do mês` / `última sexta` / `every last friday`) | `deferred` | Requires extending backend `RecurrenceRule` with ordinal weekday-of-month semantics |
+| Short task codes (e.g. `FED-01`, as in Jira or Linear) | `deferred` | Idea, not designed yet. A unique, readable code per task, mainly to cite tasks in MCP and code work. It must stay discreet in the UI, such as small muted text in a corner of the card. Open questions: how each list gets its prefix, whether codes are opt-in per list, what happens when a task moves to another list, and how tasks created offline get a number without collisions |
 | File attachments (images/PDFs in comments stored on Docker volume) | `deferred` | Revisit after comments land in v1 |
 | Native iOS companion app (SwiftUI) | `shipped` | Shipped in `v0.9.0`–`v0.9.1` (`FeitinCore` + `FeitinApp`, TestFlight, native bearer sessions, 1Password AutoFill, cross-device Passkeys, local notifications) |
 | Native Android companion app (Kotlin + Jetpack Compose) | `shipped` | `v0.12.0`: source build and private signed APK delivery on release tags. Testers sign in at `/android` and tap **Baixar APK** to download the current version on demand. See [Android setup](../README.md#native-android-app) and [parity](feature-matrix.md). |
@@ -103,9 +121,10 @@ Findings from simulator QA on iOS and Android, approved on 2026-12-28 except QA-
 | MCP `2026-07-28` with a short-lived tool list | `shipped` | Shipped in `v0.15.0` on `POST /api/v1/mcp` and `feitin-cli mcp`. Clients may cache the tool list for two hours, so new tools can take that long to appear after an upgrade. Earlier revisions still work. Both servers share one tool list |
 | Local Raycast extension (macOS) | `shipped` | Local extension under `raycast/` (`Quick Add Task` inline no-view, `Create Task` form with live NL preview, `Today's Tasks` view) using PAT (`ftn_...`) auth |
 | App icon badge with overdue + today tasks (iOS and Android) | `shipped` | Shipped in `v0.16.0`. iOS: exact count, refreshed on every change and at the next three midnights without opening the app. Android: count on the daily digest notification only, since Android has no public API for a badge without a notification. Not on the installed PWA or the Hoje tab |
+| New password: show/hide button and 8-character minimum | `planned` | Backend, Web, iOS and Android. Lowers the minimum from 10 to 8 characters |
 | Manual Calendar export button ("Adicionar ao calendário") | `planned` | Webapp: client-side `.ics` (RFC 5545) download + Google Calendar deep link. iOS: native `EKEventEditViewController` (`EventKitUI`) pre-filled sheet with write-only permission (`NSCalendarsWriteOnlyAccessUsageDescription`) |
 | Alexa voice capture (Custom Alexa Skill → Feitin backend) | `planned` | Free Development-mode Custom Alexa Skill pointing directly to `POST /api/v1/integrations/alexa` (HTTPS via Caddy, zero AWS Lambda), verifying Skill `applicationId`/signature and reusing the PT-BR Quick Add parser |
-| Location-based reminders (geofencing on native iOS / Android) | `deferred` | Trigger local notifications on arriving at / leaving a saved place (e.g. Home, Market, Work) using native `CLCircularRegion` / `UNLocationNotificationTrigger` (iOS) and `GeofencingClient` (Android), keeping live GPS coordinates on-device without tracking user location on the server |
+| Location-based reminders (geofencing on native iOS / Android) | `planned` | Trigger local notifications on arriving at / leaving a saved place (e.g. Home, Market, Work) using native `CLCircularRegion` / `UNLocationNotificationTrigger` (iOS) and `GeofencingClient` (Android), keeping live GPS coordinates on-device without tracking user location on the server |
 | Transactional email (optional SMTP) | `planned` | Optional `EmailSender` via standard `net/smtp` (STARTTLS/TLS, compatible with Resend, Brevo, Amazon SES, Postmark, SMTP2GO, Fastmail, etc. — zero vendor lock-in). Admin configures `enabled`, `host`, `port`, `user`, `password` (encrypted at rest in SQLite using `FEITIN_AUTH_SECRET` via AES-GCM), and `from` directly in **Settings → Admin** (with **Send test email** button; `FEITIN_SMTP_*` env vars remain supported as fallback). Enables self-service Forgot Password (`POST /api/v1/auth/forgot-password`), email delivery of account & list-share invites, and optional email daily digest; falls back to manual links when disabled |
 | Granular per-project sharing (`project_members` + email invites) | `shipped` | Replace all-or-nothing household sharing with per-list `project_members`: share any non-Inbox list by email (in-app accept/decline for existing users; auto account-invite link bound to the project for new emails, default `users.invite_quota = 3` configurable via SQL, unlimited for `admin`); collaborators are task/section editors and can leave |
 | Desktop wrapper (Tauri) with global Quick Add shortcut | `deferred` | Evaluate only if installed PWA feels insufficient on desktop |
