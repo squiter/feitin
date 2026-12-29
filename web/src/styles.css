@@ -1786,7 +1786,7 @@ body.is-dragging-task * {
 }
 
 .comments {
-  margin-top: 8px;
+  margin: 8px 0 16px;
   border-top: 1px solid var(--border);
   padding-top: 14px;
 }
