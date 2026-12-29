@@ -53,27 +53,27 @@ See [docs/architecture.md](docs/architecture.md) and [docs/implementation-plan.m
 - Time-based reminders via self-hosted Web Push (VAPID) for desktop & iOS Home Screen PWA
 - Todoist full-backup `.zip` & `.csv` importer (Inbox routing + per-project visibility) and user-scoped account reset
 
-### v0.2 – v0.16 — Power-user, native clients & integrations (shipped)
+### v0.2 – v0.17 — Power-user, native clients & integrations (shipped)
 - Priorities (`P1`–`P4`), task descriptions, `@tags`, hard deadlines, and relative date labels (`±6` days)
 - Instant offline-first search (`⌘K` / `/`) and desktop keyboard shortcuts (including `q`/`n` floating **Nova tarefa** modal), plus a right-click task menu
+- Task comments and short task codes (`FED-01`) to cite tasks from agents, commits and chats
 - Granular per-list sharing by email (`project_members`), isolated & collaborator invites, and Admin panel (users, 24h password reset, version check)
 - Portable Passkeys (WebAuthn — 1Password, iCloud, Bitwarden, YubiKey) and automatic daily SQLite backups + JSON export/restore
 - Native iOS (SwiftUI) and Android (Kotlin + Jetpack Compose) apps with local reminders and offline sync
-- Personal Access Tokens (`ftn_...`), `feitin-cli`, full-parity **19-tool MCP** (`POST /api/v1/mcp` & `feitin-cli mcp` + copyable setup prompt), and a local **Raycast extension** for macOS
+- Personal Access Tokens (`ftn_...`), `feitin-cli`, full-parity **23-tool MCP** (`POST /api/v1/mcp` & `feitin-cli mcp` + copyable setup prompt), and a local **Raycast extension** for macOS
 
 ### Next (planned / deferred)
-- Show/hide button and 8-character minimum for new passwords
 - Location-based reminders on iOS and Android
 - Manual calendar export button (`.ics` / EventKit)
 - Alexa voice capture skill
 - Optional transactional email (SMTP adapter encrypted in SQLite)
-- Subtasks, task assignees, comments, short task codes, saved filters, and recurrence end/ordinal rules
+- Subtasks, task assignees, saved filters, and recurrence end/ordinal rules
 
 See [docs/implementation-plan.md](docs/implementation-plan.md) for the authoritative status ledger and [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 ## Self-Hosting (Docker)
 
-**Latest release: [`v0.16.0`](https://github.com/squiter/feitin/releases/tag/v0.16.0)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.16.0`.
+**Latest release: [`v0.17.0`](https://github.com/squiter/feitin/releases/tag/v0.17.0)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.17.0`.
 
 - **Docker Compose & Portainer (Home Server / NAS):** [docs/self-hosting.md](docs/self-hosting.md)
 - **Hetzner Cloud VPS + Caddy (Public HTTPS + Automated Backups):** [docs/hetzner-deploy.md](docs/hetzner-deploy.md)
@@ -132,7 +132,7 @@ Feitin ships a zero-dependency Go binary (`feitin-cli`) for terminal usage and A
    feitin-cli tasks --view today
    feitin-cli add "Pay electricity bill" --due 2027-01-10 --priority 1 --label bills
    ```
-4. Or connect via **remote HTTP MCP** (`POST /api/v1/mcp`) or **stdio MCP** (`feitin-cli mcp`) — both expose the same **19 tools** covering projects, sections, tasks (including recurrence, deadlines, priorities, labels, descriptions), and reminders. See [docs/cli-mcp.md](docs/cli-mcp.md) for setup snippets.
+4. Or connect via **remote HTTP MCP** (`POST /api/v1/mcp`) or **stdio MCP** (`feitin-cli mcp`) — both expose the same **23 tools** covering projects, sections, tasks (including recurrence, deadlines, priorities, labels, descriptions), comments, and reminders. See [docs/cli-mcp.md](docs/cli-mcp.md) for setup snippets.
 
 ## Raycast Extension (macOS)
 

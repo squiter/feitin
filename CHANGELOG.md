@@ -6,6 +6,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-29
+
+### Added
+
+- **Comments:** write comments on any task, on Web, iOS and Android, even offline. You can edit and delete your own. Handy as a log of what was done.
+- **Task codes:** every task has a short code such as `FED-01`, shown discreetly on the card and in the details, where a tap copies it. Existing tasks are numbered by creation date. A task keeps its code when it moves to another list.
+- **MCP & CLI:** use the code wherever a task ID is accepted. New tools `list_task_comments`, `create_task_comment`, `update_comment` and `delete_comment`; new commands `feitin-cli comments` and `feitin-cli comment`.
+- **Search:** find a task by its code.
+- **Web:** show or hide the password while typing it.
+
+### Changed
+
+- Passwords need at least 8 characters instead of 10.
+- JSON backups include comments.
+
+### Fixed
+
+- Undoing a deletion brings back the same task, with its reminders, instead of a copy.
+- **Web:** reopening the app no longer discards the offline copy and changes that were not synced yet.
+- Syncing no longer fails when many long descriptions are sent at once.
+
 ## [0.16.0] - 2026-12-29
 
 ### Added
