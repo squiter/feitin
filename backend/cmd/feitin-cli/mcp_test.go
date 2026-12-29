@@ -4,18 +4,21 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/squiter/feitin/backend/internal/diplomat/mcp"
 )
 
 func TestMCPToolsSchemaCoversClientWireStructs(t *testing.T) {
 	t.Parallel()
 
-	tools := make(map[string]mcpTool, len(mcpTools()))
-	for _, tool := range mcpTools() {
+	tools := make(map[string]mcp.Tool)
+	for _, tool := range mcp.Tools() {
 		tools[tool.Name] = tool
 	}
 
@@ -50,13 +53,128 @@ func TestMCPToolsSchemaCoversClientWireStructs(t *testing.T) {
 		}
 	}
 
-	recProps := recurrenceInputSchema()["properties"].(map[string]any)
+	recProps := mcp.RecurrenceInputSchema()["properties"].(map[string]any)
 	recType := reflect.TypeOf(RecurrenceRule{})
 	for i := range recType.NumField() {
 		name, _, _ := strings.Cut(recType.Field(i).Tag.Get("json"), ",")
 		if _, exists := recProps[name]; !exists {
 			t.Errorf("recurrenceInputSchema missing wire field %q from RecurrenceRule", name)
 		}
+	}
+}
+
+func TestCLIImplementsEveryMCPTool(t *testing.T) {
+	t.Parallel()
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	client, err := NewClient(srv.URL, "ftn_testtoken")
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	for _, tool := range mcp.Tools() {
+		if _, err := executeMCPTool(context.Background(), client, tool.Name, json.RawMessage("{}")); errors.Is(err, mcp.ErrUnknownTool) {
+			t.Errorf("feitin-cli mcp lists %q but does not implement it", tool.Name)
+		}
+	}
+}
+
+func TestServeMCPStateless(t *testing.T) {
+	t.Parallel()
+	client, err := NewClient("http://127.0.0.1:0", "ftn_testtoken")
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	const meta = `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}`
+	// The handshake first, as clients probing for the server's era do.
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`,
+		`{"jsonrpc":"2.0","id":2,"method":"server/discover","params":{` + meta + `}}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{` + meta + `}}`,
+		`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"nope",` + meta + `}}`,
+		`{"jsonrpc":"2.0","id":5,"method":"tools/list"}`,
+	}, "\n")
+	var out bytes.Buffer
+	if err := ServeMCP(context.Background(), client, strings.NewReader(input), &out); err != nil {
+		t.Fatalf("ServeMCP: %v", err)
+	}
+
+	type reply struct {
+		Result struct {
+			ProtocolVersion   string     `json:"protocolVersion"`
+			SupportedVersions []string   `json:"supportedVersions"`
+			ResultType        string     `json:"resultType"`
+			TTLMs             *int       `json:"ttlMs"`
+			CacheScope        string     `json:"cacheScope"`
+			Tools             []mcp.Tool `json:"tools"`
+		} `json:"result"`
+		Error *mcp.Error `json:"error"`
+	}
+	var replies []reply
+	dec := json.NewDecoder(&out)
+	for dec.More() {
+		var r reply
+		if err := dec.Decode(&r); err != nil {
+			t.Fatalf("decode reply: %v", err)
+		}
+		replies = append(replies, r)
+	}
+	if len(replies) != 5 {
+		t.Fatalf("got %d replies, want 5", len(replies))
+	}
+	if got := replies[0].Result.ProtocolVersion; got != "2025-06-18" {
+		t.Errorf("initialize negotiated %q, want 2025-06-18", got)
+	}
+	if got := replies[1].Result.SupportedVersions; len(got) == 0 || got[0] != "2026-07-28" {
+		t.Errorf("server/discover supportedVersions = %v", got)
+	}
+	list := replies[2].Result
+	if list.ResultType != "complete" || list.TTLMs == nil || *list.TTLMs != 7_200_000 || list.CacheScope != "public" || len(list.Tools) != 19 {
+		t.Errorf("stateless tools/list = %+v", list)
+	}
+	if replies[3].Error == nil || replies[3].Error.Code != -32602 {
+		t.Errorf("unknown tool error = %+v, want -32602", replies[3].Error)
+	}
+	if legacy := replies[4].Result; legacy.TTLMs != nil || len(legacy.Tools) != 19 {
+		t.Errorf("handshake-era tools/list = %+v", legacy)
+	}
+}
+
+func TestServeMCPPingKeepsEmptyResult(t *testing.T) {
+	t.Parallel()
+	var out bytes.Buffer
+	if err := ServeMCP(context.Background(), &Client{}, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"ping"}`), &out); err != nil {
+		t.Fatalf("ServeMCP: %v", err)
+	}
+	if got, want := strings.TrimSpace(out.String()), `{"jsonrpc":"2.0","id":1,"result":{}}`; got != want {
+		t.Fatalf("ping reply = %s, want %s", got, want)
+	}
+}
+
+func TestAddProjectCommand(t *testing.T) {
+	var got CreateProjectParams
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/projects" || json.NewDecoder(r.Body).Decode(&got) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"project":{"id":"p1","name":"Casa nova"}}`))
+	}))
+	defer srv.Close()
+	t.Setenv("FEITIN_URL", srv.URL)
+	t.Setenv("FEITIN_TOKEN", "ftn_testtoken")
+
+	if err := run(context.Background(), []string{"add-project", "Casa", "nova", "--color", "#4caf50", "--visibility", "shared"}); err != nil {
+		t.Fatalf("add-project: %v", err)
+	}
+	want := CreateProjectParams{Name: "Casa nova", Color: "#4caf50", Visibility: "shared"}
+	if got != want {
+		t.Fatalf("sent %+v, want %+v", got, want)
+	}
+	if err := run(context.Background(), []string{"add-project", "  ", "--color", "#4caf50"}); err == nil || calls != 1 {
+		t.Fatalf("blank name: err=%v calls=%d, want an error and no request", err, calls)
 	}
 }
 
@@ -151,7 +269,7 @@ func TestServeMCPInitializeListAndCallTools(t *testing.T) {
 
 	var listResp struct {
 		Result struct {
-			Tools []mcpTool `json:"tools"`
+			Tools []mcp.Tool `json:"tools"`
 		} `json:"result"`
 	}
 	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil {

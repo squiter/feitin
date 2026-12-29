@@ -2,308 +2,20 @@ package httpin
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/squiter/feitin/backend/internal/controllers"
+	"github.com/squiter/feitin/backend/internal/diplomat/mcp"
 	domainerrors "github.com/squiter/feitin/backend/internal/errors"
 	"github.com/squiter/feitin/backend/internal/models"
 )
 
-type mcpRPCRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params,omitempty"`
-}
-
-type mcpRPCResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Result  any             `json:"result,omitempty"`
-	Error   *mcpRPCError    `json:"error,omitempty"`
-}
-
-type mcpRPCError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-type mcpToolDef struct {
-	Name        string         `json:"name"`
-	Description string         `json:"description"`
-	InputSchema map[string]any `json:"inputSchema"`
-}
-
 func (s *Server) registerMCPRoutes() {
 	s.mux.HandleFunc("POST /api/v1/mcp", s.requireAuth(s.handleMCP))
-}
-
-func recurrenceInputSchema() map[string]any {
-	return map[string]any{
-		"type":        "object",
-		"description": "Optional recurrence rule that advances due_date automatically when the task is completed.",
-		"properties": map[string]any{
-			"mode": map[string]any{
-				"type":        "string",
-				"enum":        []string{"fixed", "after_completion"},
-				"description": "'fixed' anchors the next due_date to the scheduled date; 'after_completion' computes from the completion date.",
-			},
-			"unit": map[string]any{
-				"type": "string",
-				"enum": []string{"day", "week", "month", "year"},
-			},
-			"interval": map[string]any{
-				"type":        "integer",
-				"minimum":     1,
-				"maximum":     365,
-				"description": "Repeat every N units (1..365).",
-			},
-			"day_of_month": map[string]any{
-				"type":        "integer",
-				"minimum":     1,
-				"maximum":     31,
-				"description": "Optional day of month (1..31); only valid when unit is 'month'.",
-			},
-			"weekdays": map[string]any{
-				"type":        "array",
-				"items":       map[string]any{"type": "integer", "minimum": 0, "maximum": 6},
-				"description": "Optional weekdays (0=Sunday .. 6=Saturday); only valid when unit is 'week'.",
-			},
-		},
-		"required": []string{"mode", "unit", "interval"},
-	}
-}
-
-func serverMCPTools() []mcpToolDef {
-	return []mcpToolDef{
-		{
-			Name:        "list_projects",
-			Description: "List all accessible Feitin projects/lists (personal and shared).",
-			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-		},
-		{
-			Name:        "create_project",
-			Description: "Create a new Feitin project/list.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"name":       map[string]any{"type": "string", "description": "Project name (1..100 characters)"},
-					"visibility": map[string]any{"type": "string", "enum": []string{"personal", "shared"}, "description": "Defaults to 'personal'"},
-					"color":      map[string]any{"type": "string", "description": "Optional hex color (e.g. #b362ff)"},
-					"sort_order": map[string]any{"type": "integer", "description": "Optional manual sort order"},
-				},
-				"required": []string{"name"},
-			},
-		},
-		{
-			Name:        "update_project",
-			Description: "Update an existing project's name, visibility, color, or sort order (owner only).",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"project_id": map[string]any{"type": "string"},
-					"name":       map[string]any{"type": "string", "description": "Project name (1..100 characters)"},
-					"visibility": map[string]any{"type": "string", "enum": []string{"personal", "shared"}},
-					"color":      map[string]any{"type": "string", "description": "Optional hex color (e.g. #b362ff)"},
-					"sort_order": map[string]any{"type": "integer"},
-				},
-				"required": []string{"project_id"},
-			},
-		},
-		{
-			Name:        "delete_project",
-			Description: "Soft-delete a non-inbox project and its sections/tasks (owner only).",
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"project_id": map[string]any{"type": "string"}},
-				"required":   []string{"project_id"},
-			},
-		},
-		{
-			Name:        "list_sections",
-			Description: "List active sections inside an accessible project.",
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"project_id": map[string]any{"type": "string"}},
-				"required":   []string{"project_id"},
-			},
-		},
-		{
-			Name:        "create_section",
-			Description: "Create a section inside an accessible project.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"project_id": map[string]any{"type": "string"},
-					"name":       map[string]any{"type": "string", "description": "Section name (1..100 characters)"},
-					"sort_order": map[string]any{"type": "integer", "description": "Optional manual sort order"},
-				},
-				"required": []string{"project_id", "name"},
-			},
-		},
-		{
-			Name:        "update_section",
-			Description: "Rename or reorder an existing section.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"section_id": map[string]any{"type": "string"},
-					"name":       map[string]any{"type": "string", "description": "Section name (1..100 characters)"},
-					"sort_order": map[string]any{"type": "integer"},
-				},
-				"required": []string{"section_id"},
-			},
-		},
-		{
-			Name:        "delete_section",
-			Description: "Soft-delete a section (its tasks remain in the project without a section).",
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"section_id": map[string]any{"type": "string"}},
-				"required":   []string{"section_id"},
-			},
-		},
-		{
-			Name:        "list_tasks",
-			Description: "List tasks filtered by view ('today', 'inbox', 'upcoming') or project_id.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"view":              map[string]any{"type": "string", "enum": []string{"today", "inbox", "upcoming"}},
-					"project_id":        map[string]any{"type": "string"},
-					"include_completed": map[string]any{"type": "boolean"},
-				},
-			},
-		},
-		{
-			Name:        "get_task",
-			Description: "Fetch a single task by ID.",
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"task_id": map[string]any{"type": "string"}},
-				"required":   []string{"task_id"},
-			},
-		},
-		{
-			Name:        "search_tasks",
-			Description: "Search tasks by title, description, or @label text.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"query":             map[string]any{"type": "string"},
-					"include_completed": map[string]any{"type": "boolean"},
-				},
-				"required": []string{"query"},
-			},
-		},
-		{
-			Name:        "create_task",
-			Description: "Create a new task in Feitin (defaults to Inbox when project_id is omitted).",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"title":         map[string]any{"type": "string"},
-					"description":   map[string]any{"type": "string"},
-					"project_id":    map[string]any{"type": "string"},
-					"section_id":    map[string]any{"type": "string", "description": "Optional section ID belonging to the target project"},
-					"due_date":      map[string]any{"type": "string", "description": "YYYY-MM-DD"},
-					"due_time":      map[string]any{"type": "string", "description": "HH:MM (24h); requires due_date"},
-					"deadline_date": map[string]any{"type": "string", "description": "YYYY-MM-DD hard deadline"},
-					"recurrence":    recurrenceInputSchema(),
-					"priority":      map[string]any{"type": "integer", "minimum": 1, "maximum": 4, "description": "1 (P1 highest) to 4 (P4 default)"},
-					"labels":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"sort_order":    map[string]any{"type": "integer", "description": "Optional manual sort order"},
-				},
-				"required": []string{"title"},
-			},
-		},
-		{
-			Name:        "update_task",
-			Description: "Update an existing task's title, description, project, section, due date/time, deadline, recurrence, priority, labels, or sort order.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"task_id":          map[string]any{"type": "string"},
-					"title":            map[string]any{"type": "string"},
-					"description":      map[string]any{"type": "string"},
-					"project_id":       map[string]any{"type": "string"},
-					"section_id":       map[string]any{"type": "string", "description": "Section ID belonging to the task's project"},
-					"clear_section":    map[string]any{"type": "boolean", "description": "Remove the task from its current section"},
-					"due_date":         map[string]any{"type": "string", "description": "YYYY-MM-DD"},
-					"due_time":         map[string]any{"type": "string", "description": "HH:MM (24h), or empty string to clear time while keeping due_date"},
-					"clear_due":        map[string]any{"type": "boolean", "description": "Clear both due_date and due_time"},
-					"deadline_date":    map[string]any{"type": "string", "description": "YYYY-MM-DD hard deadline"},
-					"clear_deadline":   map[string]any{"type": "boolean", "description": "Remove the task's hard deadline"},
-					"recurrence":       recurrenceInputSchema(),
-					"clear_recurrence": map[string]any{"type": "boolean", "description": "Remove the task's recurrence rule"},
-					"priority":         map[string]any{"type": "integer", "minimum": 1, "maximum": 4, "description": "1 (P1 highest) to 4 (P4 default)"},
-					"labels":           map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-					"sort_order":       map[string]any{"type": "integer"},
-				},
-				"required": []string{"task_id"},
-			},
-		},
-		{
-			Name:        "complete_task",
-			Description: "Mark a task as completed (advances recurring tasks automatically).",
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"task_id": map[string]any{"type": "string"}},
-				"required":   []string{"task_id"},
-			},
-		},
-		{
-			Name:        "reopen_task",
-			Description: "Reopen a previously completed task.",
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"task_id": map[string]any{"type": "string"}},
-				"required":   []string{"task_id"},
-			},
-		},
-		{
-			Name:        "delete_task",
-			Description: "Soft-delete a task by ID.",
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"task_id": map[string]any{"type": "string"}},
-				"required":   []string{"task_id"},
-			},
-		},
-		{
-			Name:        "list_task_reminders",
-			Description: "List scheduled reminders for a task.",
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"task_id": map[string]any{"type": "string"}},
-				"required":   []string{"task_id"},
-			},
-		},
-		{
-			Name:        "create_task_reminder",
-			Description: "Schedule a reminder for a task at a specific UTC timestamp.",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"task_id":   map[string]any{"type": "string"},
-					"remind_at": map[string]any{"type": "string", "description": "RFC3339 timestamp (e.g. 2026-06-15T12:00:00Z)"},
-				},
-				"required": []string{"task_id", "remind_at"},
-			},
-		},
-		{
-			Name:        "delete_reminder",
-			Description: "Delete a scheduled reminder by ID.",
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{"reminder_id": map[string]any{"type": "string"}},
-				"required":   []string{"reminder_id"},
-			},
-		},
-	}
 }
 
 func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
@@ -313,104 +25,98 @@ func (s *Server) handleMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req mcpRPCRequest
+	var req mcp.Request
 	if err := decodeJSONBody(r, &req); err != nil {
-		writeJSON(w, http.StatusOK, mcpRPCResponse{
-			JSONRPC: "2.0",
-			Error:   &mcpRPCError{Code: -32700, Message: "parse error"},
-		})
+		writeJSON(w, http.StatusOK, mcp.ErrorResponse(nil, &mcp.Error{Code: mcp.CodeParseError, Message: "parse error"}))
 		return
 	}
 
-	// Streamable HTTP MCP: JSON-RPC notifications (no id) return 202 Accepted with empty body.
-	if len(req.ID) == 0 || string(req.ID) == "null" {
+	// JSON-RPC notifications return 202 Accepted with an empty body.
+	if req.IsNotification() {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
 
-	switch req.Method {
-	case "initialize":
-		ver := strings.TrimSpace(s.opts.Version)
-		if ver == "" {
-			ver = "0.12.2"
+	if rpcErr := validateMCPHeaders(r.Header, req); rpcErr != nil {
+		writeJSON(w, http.StatusBadRequest, mcp.ErrorResponse(req.ID, rpcErr))
+		return
+	}
+
+	server := mcp.Server{
+		Version: s.opts.Version,
+		Execute: func(ctx context.Context, name string, args json.RawMessage) (any, error) {
+			return s.executeServerMCPTool(ctx, actor, name, args)
+		},
+	}
+	resp := server.Handle(r.Context(), req)
+	writeJSON(w, mcpHTTPStatus(req, resp), resp)
+}
+
+// mcpHTTPStatus maps protocol errors to the statuses required since 2026-07-28.
+// Earlier revisions always answer 200.
+func mcpHTTPStatus(req mcp.Request, resp mcp.Response) int {
+	if resp.Error == nil || !req.IsStateless() {
+		return http.StatusOK
+	}
+	if resp.Error.Code == mcp.CodeMethodNotFound {
+		return http.StatusNotFound
+	}
+	return http.StatusBadRequest
+}
+
+// validateMCPHeaders rejects stateless requests whose mirrored headers are missing
+// or disagree with the body. Handshake-era requests do not carry them.
+func validateMCPHeaders(h http.Header, req mcp.Request) *mcp.Error {
+	headerVersion := h.Get("MCP-Protocol-Version")
+	bodyVersion := req.ProtocolVersion()
+	// Versions are ISO dates, so they order lexically.
+	if !req.IsStateless() && headerVersion < mcp.ProtocolVersion {
+		return nil
+	}
+	if bodyVersion == "" {
+		return &mcp.Error{Code: mcp.CodeInvalidParams, Message: "missing _meta field io.modelcontextprotocol/protocolVersion"}
+	}
+	if headerVersion != bodyVersion {
+		return mcpHeaderMismatch("MCP-Protocol-Version")
+	}
+	if h.Get("Mcp-Method") != req.Method {
+		return mcpHeaderMismatch("Mcp-Method")
+	}
+	if req.Method == "tools/call" {
+		var params struct {
+			Name string `json:"name"`
 		}
-		var initParams struct {
-			ProtocolVersion string `json:"protocolVersion"`
+		_ = json.Unmarshal(req.Params, &params)
+		name, err := decodeMCPHeaderValue(h.Get("Mcp-Name"))
+		if err != nil || name == "" || name != params.Name {
+			return mcpHeaderMismatch("Mcp-Name")
 		}
-		_ = json.Unmarshal(req.Params, &initParams)
-		negotiated := negotiateMCPProtocolVersion(initParams.ProtocolVersion)
-		writeJSON(w, http.StatusOK, mcpRPCResponse{
-			JSONRPC: "2.0",
-			ID:      req.ID,
-			Result: map[string]any{
-				"protocolVersion": negotiated,
-				"capabilities":    map[string]any{"tools": map[string]any{}},
-				"serverInfo":      map[string]any{"name": "feitin", "version": ver},
-			},
-		})
-	case "ping":
-		writeJSON(w, http.StatusOK, mcpRPCResponse{JSONRPC: "2.0", ID: req.ID, Result: map[string]any{}})
-	case "tools/list":
-		writeJSON(w, http.StatusOK, mcpRPCResponse{
-			JSONRPC: "2.0",
-			ID:      req.ID,
-			Result:  map[string]any{"tools": serverMCPTools()},
-		})
-	case "tools/call":
-		var call struct {
-			Name      string          `json:"name"`
-			Arguments json.RawMessage `json:"arguments"`
-		}
-		if err := json.Unmarshal(req.Params, &call); err != nil {
-			writeJSON(w, http.StatusOK, mcpRPCResponse{
-				JSONRPC: "2.0",
-				ID:      req.ID,
-				Error:   &mcpRPCError{Code: -32602, Message: "invalid tools/call params"},
-			})
-			return
-		}
-		payload, err := s.executeServerMCPTool(r.Context(), actor, call.Name, call.Arguments)
-		if err != nil {
-			writeJSON(w, http.StatusOK, mcpRPCResponse{
-				JSONRPC: "2.0",
-				ID:      req.ID,
-				Result: map[string]any{
-					"isError": true,
-					"content": []map[string]any{{"type": "text", "text": err.Error()}},
-				},
-			})
-			return
-		}
-		encoded, _ := json.MarshalIndent(payload, "", "  ")
-		writeJSON(w, http.StatusOK, mcpRPCResponse{
-			JSONRPC: "2.0",
-			ID:      req.ID,
-			Result: map[string]any{
-				"content": []map[string]any{{"type": "text", "text": string(encoded)}},
-			},
-		})
-	default:
-		writeJSON(w, http.StatusOK, mcpRPCResponse{
-			JSONRPC: "2.0",
-			ID:      req.ID,
-			Error:   &mcpRPCError{Code: -32601, Message: fmt.Sprintf("method not found: %s", req.Method)},
-		})
+	}
+	return nil
+}
+
+func mcpHeaderMismatch(header string) *mcp.Error {
+	return &mcp.Error{
+		Code:    mcp.CodeHeaderMismatch,
+		Message: fmt.Sprintf("Header mismatch: %s is missing or does not match the request body", header),
 	}
 }
 
-func negotiateMCPProtocolVersion(requested string) string {
-	switch strings.TrimSpace(requested) {
-	case "2025-06-18", "2025-03-26", "2024-11-05":
-		return strings.TrimSpace(requested)
-	default:
-		return "2025-06-18"
+// decodeMCPHeaderValue unwraps the =?base64?...?= form used for non-ASCII values.
+func decodeMCPHeaderValue(value string) (string, error) {
+	encoded, ok := strings.CutPrefix(value, "=?base64?")
+	if !ok {
+		return value, nil
 	}
+	encoded, ok = strings.CutSuffix(encoded, "?=")
+	if !ok {
+		return "", fmt.Errorf("unterminated base64 header value")
+	}
+	decoded, err := base64.StdEncoding.DecodeString(encoded)
+	return string(decoded), err
 }
 
 func (s *Server) executeServerMCPTool(ctx context.Context, actor models.User, name string, rawArgs json.RawMessage) (any, error) {
-	if len(rawArgs) == 0 {
-		rawArgs = json.RawMessage("{}")
-	}
 	switch name {
 	case "list_projects":
 		projects, err := controllers.ListProjects(ctx, actor, s.opts.TaskDeps)
@@ -798,6 +504,6 @@ func (s *Server) executeServerMCPTool(ctx context.Context, actor models.User, na
 		return map[string]any{"deleted": true, "reminder_id": reminderID}, nil
 
 	default:
-		return nil, fmt.Errorf("unknown tool: %s", name)
+		return nil, mcp.ErrUnknownTool
 	}
 }

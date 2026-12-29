@@ -46,6 +46,7 @@ export FEITIN_TOKEN="ftn_..."
 ```sh
 feitin-cli me
 feitin-cli projects
+feitin-cli add-project "Mercado" --color "#4caf50" --visibility shared
 feitin-cli tasks --view today
 feitin-cli tasks --project "Mercado"
 feitin-cli add "Pagar conta de luz" --due 2027-01-10 --priority 1 --label financas
@@ -55,7 +56,9 @@ feitin-cli reopen <task-id>
 feitin-cli delete <task-id>
 ```
 
-Add `--json` to `me`, `projects`, `tasks`, `search`, or `add` for machine-readable output.
+Lists are personal unless you pass `--visibility shared`.
+
+Add `--json` to `me`, `projects`, `add-project`, `tasks`, `search`, or `add` for machine-readable output.
 
 ---
 
@@ -84,6 +87,12 @@ Both `POST /api/v1/mcp` and `feitin-cli mcp` (newline-delimited JSON-RPC 2.0 ove
 - Sections: `list_sections` (`project_id`), `create_section` (`project_id`, `name`, `sort_order`), `update_section` (`section_id`, `name`, `sort_order`), `delete_section` (`section_id`)
 - Tasks: `list_tasks` (`view`, `project_id`, `include_completed`), `get_task` (`task_id`), `search_tasks` (`query`, `include_completed`), `create_task` (`title`, `description`, `project_id`, `section_id`, `due_date`, `due_time`, `deadline_date`, `recurrence`, `priority`, `labels`, `sort_order`), `update_task` (`task_id`, `title`, `description`, `project_id`, `section_id`, `clear_section`, `due_date`, `due_time`, `clear_due`, `deadline_date`, `clear_deadline`, `recurrence`, `clear_recurrence`, `priority`, `labels`, `sort_order`), `complete_task` (`task_id`), `reopen_task` (`task_id`), `delete_task` (`task_id`)
 - Reminders: `list_task_reminders` (`task_id`), `create_task_reminder` (`task_id`, `remind_at`), `delete_reminder` (`reminder_id`)
+
+### Protocol versions and tool updates
+
+Both servers support MCP `2026-07-28` and the earlier `2025-06-18`, `2025-03-26` and `2024-11-05` revisions. With `2026-07-28`, clients may reuse the tool list for two hours (`ttlMs`), so new tools can take that long to appear after an upgrade.
+
+A client may still show its saved list once while it refreshes in the background. Clients on earlier revisions choose their own cache time. If a tool from the list above is missing, call any tool, such as `list_projects`, or reconnect the server.
 
 ### Mounting in OMP (ephemeral session)
 

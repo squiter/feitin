@@ -1536,6 +1536,117 @@ func TestRemoteHTTPMCPEndpoint(t *testing.T) {
 	}
 }
 
+func TestRemoteHTTPMCPStateless(t *testing.T) {
+	t.Parallel()
+	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})
+	admin, _ := setupTwoUsers(t, app)
+	tokRes := app.doJSON(t, admin, http.MethodPost, "/api/v1/auth/tokens", map[string]any{"name": "Remote MCP"}, app.publicURL)
+	rawToken := decodeBody[struct {
+		RawToken string `json:"raw_token"`
+	}](t, tokRes).RawToken
+
+	type reply struct {
+		Result struct {
+			SupportedVersions []string `json:"supportedVersions"`
+			ResultType        string   `json:"resultType"`
+			TTLMs             *int     `json:"ttlMs"`
+			CacheScope        string   `json:"cacheScope"`
+			IsError           bool     `json:"isError"`
+			Tools             []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+		Error *struct {
+			Code int `json:"code"`
+			Data struct {
+				Supported []string `json:"supported"`
+			} `json:"data"`
+		} `json:"error"`
+	}
+	call := func(headers map[string]string, body string) (int, reply) {
+		t.Helper()
+		req, err := http.NewRequest(http.MethodPost, app.server.URL+"/api/v1/mcp", strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("new mcp req: %v", err)
+		}
+		req.Header.Set("Authorization", "Bearer "+rawToken)
+		for name, value := range headers {
+			req.Header.Set(name, value)
+		}
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("do mcp req: %v", err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		var out reply
+		if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+			t.Fatalf("decode mcp reply: %v", err)
+		}
+		return res.StatusCode, out
+	}
+	headers := func(version, method, name string) map[string]string {
+		h := map[string]string{"MCP-Protocol-Version": version, "Mcp-Method": method}
+		if name != "" {
+			h["Mcp-Name"] = name
+		}
+		return h
+	}
+	body := func(version, method, params string) string {
+		return `{"jsonrpc":"2.0","id":1,"method":"` + method + `","params":{` + params +
+			`"_meta":{"io.modelcontextprotocol/protocolVersion":"` + version + `","io.modelcontextprotocol/clientCapabilities":{}}}}`
+	}
+	const v = "2026-07-28"
+
+	status, discover := call(headers(v, "server/discover", ""), body(v, "server/discover", ""))
+	if status != http.StatusOK || len(discover.Result.SupportedVersions) == 0 || discover.Result.SupportedVersions[0] != v || discover.Result.TTLMs == nil {
+		t.Fatalf("server/discover: status=%d result=%+v", status, discover.Result)
+	}
+
+	status, list := call(headers(v, "tools/list", ""), body(v, "tools/list", ""))
+	if status != http.StatusOK || list.Result.ResultType != "complete" || list.Result.TTLMs == nil || *list.Result.TTLMs != 7_200_000 || list.Result.CacheScope != "public" || len(list.Result.Tools) != 19 {
+		t.Fatalf("tools/list: status=%d result=%+v", status, list.Result)
+	}
+
+	// Every listed tool is implemented: empty arguments may fail, but never as an unknown tool.
+	for _, tool := range list.Result.Tools {
+		if status, res := call(headers(v, "tools/call", tool.Name), body(v, "tools/call", `"name":"`+tool.Name+`",`)); status != http.StatusOK || res.Error != nil {
+			t.Errorf("tools/call %s: status=%d error=%+v", tool.Name, status, res.Error)
+		}
+	}
+	if status, res := call(headers(v, "tools/call", "=?base64?bGlzdF9wcm9qZWN0cw==?="), body(v, "tools/call", `"name":"list_projects",`)); status != http.StatusOK || res.Result.IsError {
+		t.Errorf("base64 Mcp-Name: status=%d reply=%+v", status, res)
+	}
+
+	rejected := []struct {
+		name       string
+		headers    map[string]string
+		body       string
+		wantStatus int
+		wantCode   int
+	}{
+		{"missing headers", nil, body(v, "tools/list", ""), 400, -32020},
+		{"version mismatch", headers("2025-06-18", "tools/list", ""), body(v, "tools/list", ""), 400, -32020},
+		{"method mismatch", headers(v, "tools/call", ""), body(v, "tools/list", ""), 400, -32020},
+		{"tool name mismatch", headers(v, "tools/call", "list_projects"), body(v, "tools/call", `"name":"delete_task",`), 400, -32020},
+		{"unsupported version", headers("2099-01-01", "tools/list", ""), body("2099-01-01", "tools/list", ""), 400, -32022},
+		{"missing _meta", headers(v, "tools/list", ""), `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`, 400, -32602},
+		{"missing capabilities", headers(v, "tools/list", ""), `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28"}}}`, 400, -32602},
+		{"unknown tool", headers(v, "tools/call", "nope"), body(v, "tools/call", `"name":"nope",`), 400, -32602},
+		{"unknown method", headers(v, "ping", ""), body(v, "ping", ""), 404, -32601},
+	}
+	for _, tc := range rejected {
+		status, res := call(tc.headers, tc.body)
+		if status != tc.wantStatus || res.Error == nil || res.Error.Code != tc.wantCode {
+			t.Errorf("%s: status=%d error=%+v, want %d and %d", tc.name, status, res.Error, tc.wantStatus, tc.wantCode)
+		}
+	}
+
+	// Handshake-era clients send only the version header after initialize.
+	if status, res := call(map[string]string{"MCP-Protocol-Version": "2025-06-18"}, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); status != http.StatusOK || len(res.Result.Tools) != 19 || res.Result.TTLMs != nil {
+		t.Errorf("handshake-era tools/list: status=%d reply=%+v", status, res)
+	}
+}
+
 func TestPublicInviteRequestAndAdminManagement(t *testing.T) {
 	t.Parallel()
 	app := newTestApp(t, appOptions{publicURL: "http://localhost:8080"})

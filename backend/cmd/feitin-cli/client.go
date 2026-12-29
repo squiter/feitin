@@ -418,7 +418,7 @@ func (c *Client) SearchTasks(ctx context.Context, query string, includeCompleted
 	if q == "" {
 		return all, nil
 	}
-	var out []Task
+	out := []Task{}
 	for _, t := range all {
 		haystack := strings.ToLower(t.Title + " " + t.Description + " " + strings.Join(t.Labels, " "))
 		if strings.Contains(haystack, q) {

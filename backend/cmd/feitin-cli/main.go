@@ -76,6 +76,28 @@ func run(ctx context.Context, args []string) error {
 		}
 		return nil
 
+	case "add-project":
+		fs := flag.NewFlagSet("add-project", flag.ContinueOnError)
+		color := fs.String("color", "", "hex color, e.g. #b362ff")
+		visibility := fs.String("visibility", "", "personal | shared (default personal)")
+		asJSON := fs.Bool("json", false, "output JSON")
+		if err := fs.Parse(reorderFlags(rest, map[string]bool{"color": true, "visibility": true})); err != nil {
+			return err
+		}
+		name := strings.TrimSpace(strings.Join(fs.Args(), " "))
+		if name == "" {
+			return fmt.Errorf("usage: feitin-cli add-project <name> [--color #rrggbb] [--visibility personal|shared] [--json]")
+		}
+		project, err := client.CreateProject(ctx, CreateProjectParams{Name: name, Color: *color, Visibility: *visibility})
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return printJSON(project)
+		}
+		fmt.Printf("Created %s: %s\n", project.ID, project.Name)
+		return nil
+
 	case "tasks":
 		fs := flag.NewFlagSet("tasks", flag.ContinueOnError)
 		view := fs.String("view", "", "today | inbox | upcoming")
@@ -279,6 +301,7 @@ Environment:
 Commands:
   me                                  Show authenticated user
   projects [--json]                   List projects/lists
+  add-project <name> [--color #rrggbb] [--visibility personal|shared] [--json]
   tasks [--view today|inbox|upcoming] [--project <id|name>] [--completed] [--json]
   search <query> [--completed] [--json]
   add <title> [--project <id|name>] [--due YYYY-MM-DD] [--time HH:MM] [--priority 1..4] [--label tag] [--json]

@@ -48,6 +48,7 @@ internal/controllers          # Stateless use-case orchestration (authz checks, 
 ```
 
 Additional packages:
+- `internal/diplomat/mcp/` — MCP tool definitions and protocol handling shared by `POST /api/v1/mcp` and `feitin-cli mcp`. Each transport supplies its own tool executor.
 - `internal/models/` — plain domain structs and typed enums (no DB tags, no JSON wire tags).
 - `internal/errors/` — typed domain error sentinels (`NotFound`, `Forbidden`, `Conflict`, `InvalidInput`, `RateLimited`, `Unauthorized`).
 - `internal/components/` — stateful lifecycle-managed components (SQLite pool, SSE broker, reminder scheduler, login rate limiter) started and stopped cleanly via `context.Context`.

@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/squiter/feitin/backend/internal/diplomat/mcp"
 )
 
 func jsonFieldNames(t reflect.Type) []string {
@@ -27,8 +29,8 @@ func jsonFieldNames(t reflect.Type) []string {
 func TestServerMCPToolsSchemaCoversWireStructs(t *testing.T) {
 	t.Parallel()
 
-	tools := make(map[string]mcpToolDef)
-	for _, tool := range serverMCPTools() {
+	tools := make(map[string]mcp.Tool)
+	for _, tool := range mcp.Tools() {
 		tools[tool.Name] = tool
 	}
 
@@ -61,11 +63,11 @@ func TestServerMCPToolsSchemaCoversWireStructs(t *testing.T) {
 		}
 	}
 
-	// Verify nested recurrenceWire fields are all present in recurrenceInputSchema.
-	recProps := recurrenceInputSchema()["properties"].(map[string]any)
+	// Verify nested recurrenceWire fields are all present in RecurrenceInputSchema.
+	recProps := mcp.RecurrenceInputSchema()["properties"].(map[string]any)
 	for _, field := range jsonFieldNames(reflect.TypeOf(recurrenceWire{})) {
 		if _, exists := recProps[field]; !exists {
-			t.Errorf("recurrenceInputSchema missing wire field %q from recurrenceWire", field)
+			t.Errorf("RecurrenceInputSchema missing wire field %q from recurrenceWire", field)
 		}
 	}
 }
