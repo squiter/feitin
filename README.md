@@ -31,6 +31,25 @@ This project is **built with AI coding agents** under human architectural direct
 - **Free reminders via Web Push (VAPID):** notifications go straight from your Feitin container to Apple/Google/Mozilla push endpoints — no Firebase or third-party push accounts required.
 - **Simple, private auth:** Argon2id password hashing, database-backed `HttpOnly` sessions, and invite-only registration after the first admin account is created.
 
+### Why not a native macOS app?
+
+Because the web app already does the job. In Safari, choose **File › Add to Dock** and Feitin gets its own window, Dock icon, offline storage and notifications. The [Raycast extension](#raycast-extension-macos) adds tasks from anywhere on the Mac.
+
+We measured it before deciding (December 2026, Apple M5 Pro, macOS 27.3):
+
+| Feitin on the Mac | Memory |
+|---|---:|
+| Web app, 2 minutes after opening, no extensions | 145 MB |
+| Web app, open for 5 days, with a password manager extension | 984 MB |
+| Native SwiftUI app (estimate from public benchmarks, not built) | 85–150 MB |
+
+- **Little to gain:** a freshly opened web app is already in the range we expect from a native one. In the 5-day measurement, it averaged about 0.1% of one CPU core.
+- **A real cost:** a Mac app would be one more client to build, sign, distribute and keep in step with the others.
+
+If the web app uses too much memory, turn off Safari extensions in its settings and reopen it. The extension alone took 360 MB in our test.
+
+We would reconsider for things the web app cannot do, such as a menu bar item or desktop widgets.
+
 ## Architecture at a Glance
 
 - **Backend:** single Go monolith (`backend/`) organized in strict layers (`diplomat -> adapters -> controllers -> logic / db`), serving both the REST/SSE sync API and the built PWA static assets.
