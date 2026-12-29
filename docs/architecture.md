@@ -106,6 +106,11 @@ To keep two devices (e.g., two phones in a grocery store) in sync without file-c
 - A private, non-backed-up file per server and user atomically stores the last acknowledged mirror and its mutation queue. The UI projects pending edits over that mirror. A lost pull after a push replays the same IDs. Logout clears the session and alarms; unsent changes stay isolated until the same user signs in again.
 - Foreground SSE nudges trigger delta pulls. Android schedules notifications on-device from the last synced data. Exact times depend on system permissions; Web Push registration is not required.
 
+## iOS local notifications (`ios/`)
+
+- iOS keeps at most 64 pending local notifications per app. `NotificationPlanner` reserves 60 for task and extra reminders (nearest first), 1 for the daily digest and 3 for silent icon badge updates at the next midnights.
+- The badge counts open tasks that are overdue or due today, from the local mirror plus pending edits. Changes made on another device reach it on the next sync.
+
 ## High-Risk Seams
 
 1. **Auth & cookie boundary** (`diplomat/http_in/auth*`, `controllers/auth*`) — must fail closed on missing/invalid cookies or mismatched `Origin`.

@@ -14,7 +14,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | Quick Add and search | PT-BR/EN parser, shorthands, live chips and list/section suggestions, accent-insensitive offline search | Native keyboard input. |
 | Lists | Personal and shared list editing, collapsible sections, sharing by email, member management, accept/decline invites | Online access required to change members. |
 | Sync | Offline startup, persistent outbox, idempotent replay, delta pull, revocations, cursor rollback and foreground SSE | App updates via APK, not the service worker. |
-| Notifications | Local timed reminders, extra reminders, daily digest, system permission and reminder channel recovery, tap to open | App permissions are separate from the browser. Exact timing depends on Android permissions. Extra reminders from another device are fetched when the task opens. |
+| Notifications | Local timed reminders, extra reminders, daily digest, system permission and reminder channel recovery, tap to open, overdue + today count on the app icon while the daily digest is showing | The icon count depends on the launcher; some show only a dot. App permissions are separate from the browser. Exact timing depends on Android permissions. Extra reminders from another device are fetched when the task opens. |
 | Data | JSON export/restore, Todoist CSV and ZIP import, manual resync, clear account data | Android document picker. |
 | Admin | Account invite link, user management and password reset links, snapshots, SQLite download and version check | Automatic backups and MCP run on the server. |
 | Appearance | Lavanda, Ametista, system theme, completion sound, four settings tabs for admins | Android system type and controls. |
@@ -60,6 +60,7 @@ Canonical parity ledger for the PWA (`web/`), SwiftUI (`ios/`) and Jetpack Compo
 | | Foreground in-app notification delivery | ✅ | ✅ | Web: SW `postMessage` toast; iOS: `willPresent` native banner |
 | | Manual extra reminders per task | ✅ | ✅ | iOS alerts locally. Reminders added on another device are fetched when the task opens |
 | | Opt-in Daily Digest (`"X tarefas para hoje"`) with time picker | ✅ | ✅ | |
+| | App icon badge (overdue + due today) | ❌ | ✅ | iOS: needs notification permission, works with local notifications turned off in Feitin. Updates at midnight for up to three days without opening the app |
 | | First-session notification opt-in prompt | ✅ | ✅ | Web shows recovery instructions on denial or timeout. The `/android` installation page does not request Web Push. |
 | **Data & Backup** | Portable account JSON export & restore | ✅ | ✅ | Restore skips lists, sections and tasks that already exist and never changes them |
 | | Todoist backup importer (`.csv` / `.zip`) | ✅ | ⚠️ | Web: `.zip` + `.csv`; iOS: multi-file `.csv` |

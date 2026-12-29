@@ -25,11 +25,12 @@ final class LocalNotificationManager: NSObject, UNUserNotificationCenterDelegate
     }
 
     /// Always show banners, sound, and notification center entries even when the app is in the foreground.
+    /// Midnight badge updates have no text and only change the icon.
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter,
         willPresent notification: UNNotification
     ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+        notification.request.content.body.isEmpty ? [.badge] : [.banner, .sound, .list]
     }
 
     /// Extra task reminders kept on this device, isolated per `scope` (server and account).
@@ -65,8 +66,11 @@ final class LocalNotificationManager: NSObject, UNUserNotificationCenterDelegate
     /// Reconciles local UNCalendarNotificationTrigger requests from FeitinCore.NotificationPlanner.
     /// Works 100% offline and in Low Power Mode. Calls run one at a time, in order, so an older
     /// snapshot can never re-add an alert that a newer one cancelled.
+    ///
+    /// The icon badge follows `tasks` even when `alertsEnabled` is false.
     func reconcile(
         tasks: [FeitinTask],
+        alertsEnabled: Bool,
         reminders: [TaskReminderInfo],
         dailyDigestEnabled: Bool,
         dailyDigestTime: String
@@ -76,6 +80,7 @@ final class LocalNotificationManager: NSObject, UNUserNotificationCenterDelegate
             await previous?.value
             await apply(
                 tasks: tasks,
+                alertsEnabled: alertsEnabled,
                 reminders: reminders,
                 dailyDigestEnabled: dailyDigestEnabled,
                 dailyDigestTime: dailyDigestTime
@@ -87,6 +92,7 @@ final class LocalNotificationManager: NSObject, UNUserNotificationCenterDelegate
 
     private func apply(
         tasks: [FeitinTask],
+        alertsEnabled: Bool,
         reminders: [TaskReminderInfo],
         dailyDigestEnabled: Bool,
         dailyDigestTime: String
@@ -104,10 +110,23 @@ final class LocalNotificationManager: NSObject, UNUserNotificationCenterDelegate
             return (parts[0], parts[1])
         }()
         let calendar = NotificationPlanner.deviceCalendar
+        let now = Date()
+
+        // Fails only without notification permission, and then there is no badge to show.
+        try? await center.setBadgeCount(NotificationPlanner.badgeCount(tasks: tasks, on: now, calendar: calendar))
+        if !tasks.isEmpty {
+            for badge in NotificationPlanner.upcomingBadges(tasks: tasks, now: now, calendar: calendar) {
+                let content = UNMutableNotificationContent()
+                content.badge = NSNumber(value: badge.count)
+                let day = ViewsFilter.todayISO(now: badge.fireDate, calendar: calendar)
+                await schedule(content, id: "badge-\(day)", at: badge.fireDate, calendar: calendar)
+            }
+        }
+
         let planned = NotificationPlanner.plan(
-            tasks: tasks,
+            tasks: alertsEnabled ? tasks : [],
             reminders: reminders,
-            now: Date(),
+            now: now,
             dailyDigestTime: digestTuple,
             calendar: calendar
         )
@@ -117,20 +136,27 @@ final class LocalNotificationManager: NSObject, UNUserNotificationCenterDelegate
             content.title = item.title
             content.body = item.body
             content.sound = .default
-
-            // Seconds matter: truncating them can put the trigger in the past, where it never fires.
-            var components = calendar.dateComponents(
-                [.year, .month, .day, .hour, .minute, .second],
-                from: item.fireDate
-            )
-            components.calendar = calendar
-            let trigger = UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
-            let request = UNNotificationRequest(
-                identifier: "\(managedPrefix)\(item.id)",
-                content: content,
-                trigger: trigger
-            )
-            try? await center.add(request)
+            await schedule(content, id: item.id, at: item.fireDate, calendar: calendar)
         }
+    }
+
+    private func schedule(
+        _ content: UNMutableNotificationContent,
+        id: String,
+        at fireDate: Date,
+        calendar: Calendar
+    ) async {
+        // Seconds matter: truncating them can put the trigger in the past, where it never fires.
+        var components = calendar.dateComponents(
+            [.year, .month, .day, .hour, .minute, .second],
+            from: fireDate
+        )
+        components.calendar = calendar
+        let request = UNNotificationRequest(
+            identifier: "\(managedPrefix)\(id)",
+            content: content,
+            trigger: UNCalendarNotificationTrigger(dateMatching: components, repeats: false)
+        )
+        try? await center.add(request)
     }
 }

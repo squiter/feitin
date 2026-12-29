@@ -247,6 +247,7 @@ object Reminders {
         title: String,
         body: String,
         isDailyDigest: Boolean,
+        badgeCount: Int = 0,
     ) {
         val appContext = context.applicationContext
         if (!isLocalNotificationsEnabled(appContext) || !hasNotificationPermission(appContext)) return
@@ -282,6 +283,7 @@ object Reminders {
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
             .setContentIntent(contentIntent)
+            .setNumber(badgeCount)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_REMINDER)
             .setVisibility(Notification.VISIBILITY_PRIVATE)
@@ -547,6 +549,7 @@ class ReminderReceiver : BroadcastReceiver() {
                         title = "Resumo do dia · Feitin",
                         body = body,
                         isDailyDigest = true,
+                        badgeCount = counts.total,
                     )
                 }
             }

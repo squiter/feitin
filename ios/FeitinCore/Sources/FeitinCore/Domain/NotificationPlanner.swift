@@ -25,9 +25,23 @@ public struct PlannedNotification: Sendable, Equatable, Identifiable {
     }
 }
 
+/// The icon badge from `fireDate` on.
+public struct PlannedBadge: Sendable, Equatable {
+    public var fireDate: Date
+    public var count: Int
+
+    public init(fireDate: Date, count: Int) {
+        self.fireDate = fireDate
+        self.count = count
+    }
+}
+
 public enum NotificationPlanner {
-    /// Cap on task plus extra reminder alerts; with the digest it stays below iOS's 64 pending requests.
+    /// Cap on task plus extra reminder alerts. With the digest and `badgeNights` it fills iOS's 64 pending requests.
     public static let maxScheduledTasks = 60
+
+    /// Midnights scheduled ahead, so the badge stays right while the app is closed.
+    public static let badgeNights = 3
 
     /// Reminders closer than this to the task's own due time are the same alert (server auto-reminder).
     private static let dedupeWindow: TimeInterval = 60
@@ -119,6 +133,36 @@ public enum NotificationPlanner {
         return result
     }
 
+    /// Open tasks overdue or due on the day of `date`: the number on the app icon.
+    public static func badgeCount(
+        tasks: [FeitinTask],
+        on date: Date = Date(),
+        calendar: Calendar = deviceCalendar
+    ) -> Int {
+        dueCounts(
+            tasks: tasks.lazy.filter { !$0.isDeleted && !$0.isCompleted },
+            on: date,
+            calendar: calendar
+        ).total
+    }
+
+    /// The badge at the start of each of the next `badgeNights` days. Zero is kept: it clears the icon.
+    public static func upcomingBadges(
+        tasks: [FeitinTask],
+        now: Date = Date(),
+        calendar: Calendar = deviceCalendar
+    ) -> [PlannedBadge] {
+        let today = calendar.startOfDay(for: now)
+        return (1...badgeNights).compactMap { offset in
+            guard let day = calendar.date(byAdding: .day, value: offset, to: today) else { return nil }
+            let midnight = calendar.startOfDay(for: day)
+            return PlannedBadge(
+                fireDate: midnight,
+                count: badgeCount(tasks: tasks, on: midnight, calendar: calendar)
+            )
+        }
+    }
+
     /// Parses server timestamps, with or without fractional seconds.
     public static func parseRFC3339(_ raw: String) -> Date? {
         let formatter = ISO8601DateFormatter()
@@ -175,14 +219,13 @@ public enum NotificationPlanner {
         return String(format: "%02d:%02d", comps.hour ?? 0, comps.minute ?? 0)
     }
 
-    /// Nil when nothing is due on or before the digest day: there is then no digest to show.
-    private static func digestBody(
+    /// `total` includes `overdue`.
+    private static func dueCounts(
         tasks: some Sequence<FeitinTask>,
         on date: Date,
         calendar: Calendar
-    ) -> String? {
-        let comps = calendar.dateComponents([.year, .month, .day], from: date)
-        let day = String(format: "%04d-%02d-%02d", comps.year ?? 0, comps.month ?? 0, comps.day ?? 0)
+    ) -> (total: Int, overdue: Int) {
+        let day = ViewsFilter.todayISO(now: date, calendar: calendar)
         var total = 0
         var overdue = 0
         for task in tasks {
@@ -190,6 +233,16 @@ public enum NotificationPlanner {
             total += 1
             if due < day { overdue += 1 }
         }
+        return (total, overdue)
+    }
+
+    /// Nil when nothing is due on or before the digest day: there is then no digest to show.
+    private static func digestBody(
+        tasks: some Sequence<FeitinTask>,
+        on date: Date,
+        calendar: Calendar
+    ) -> String? {
+        let (total, overdue) = dueCounts(tasks: tasks, on: date, calendar: calendar)
         switch (total, overdue) {
         case (0, _): return nil
         case (1, 1): return "Você tem 1 tarefa atrasada para resolver hoje."

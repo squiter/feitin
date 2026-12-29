@@ -4,6 +4,13 @@ All notable changes to Feitin will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **iOS:** the app icon shows how many tasks are overdue or due today. The number also updates at midnight, for up to three days without opening the app.
+- **Android:** the daily digest notification carries the same number, on launchers that show counts on the app icon.
+
 ## [0.15.0] - 2026-12-29
 
 ### Added

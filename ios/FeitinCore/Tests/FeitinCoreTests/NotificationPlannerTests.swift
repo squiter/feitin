@@ -147,6 +147,37 @@ struct NotificationPlannerTests {
         #expect(NotificationPlanner.applyingPendingRemovals(to: tasks, outbox: outbox).map(\.id) == ["c"])
     }
 
+    @Test("Badge counts open overdue and today tasks, and grows at each midnight")
+    func badgeFollowsTheDay() {
+        func due(_ id: String, _ date: String?, completedAt: String? = nil, deletedAt: String? = nil) -> FeitinTask {
+            FeitinTask(id: id, projectID: "p1", createdByUserID: "u1", title: id, dueDate: date, completedAt: completedAt, createdAt: "", updatedAt: "", deletedAt: deletedAt)
+        }
+        let tasks = [
+            due("overdue", "2026-06-08"),
+            due("today", "2026-06-10"),
+            due("tomorrow", "2026-06-11"),
+            due("third", "2026-06-13"),
+            due("later", "2026-06-14"),
+            due("undated", nil),
+            due("done", "2026-06-10", completedAt: "2026-06-10T11:00:00Z"),
+            due("deleted", "2026-06-10", deletedAt: "2026-06-10T11:00:00Z"),
+        ]
+        #expect(NotificationPlanner.badgeCount(tasks: tasks, on: noon, calendar: calendar) == 2)
+
+        let midnight = noon.addingTimeInterval(12 * 3600)
+        #expect(NotificationPlanner.upcomingBadges(tasks: tasks, now: noon, calendar: calendar) == [
+            PlannedBadge(fireDate: midnight, count: 3),
+            PlannedBadge(fireDate: midnight.addingTimeInterval(86_400), count: 3),
+            PlannedBadge(fireDate: midnight.addingTimeInterval(2 * 86_400), count: 4),
+        ])
+        #expect(NotificationPlanner.upcomingBadges(tasks: [], now: noon, calendar: calendar).map(\.count) == [0, 0, 0])
+    }
+
+    @Test("Alerts, digest and badge updates fit iOS's 64 pending requests")
+    func fitsPendingLimit() {
+        #expect(NotificationPlanner.maxScheduledTasks + 1 + NotificationPlanner.badgeNights <= 64)
+    }
+
     @Test("Skips past, completed, deleted, and undated tasks")
     func skipsIneligibleTasks() {
         let now = calendar.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 12, minute: 0))!

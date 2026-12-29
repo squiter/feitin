@@ -302,11 +302,14 @@ final class AppViewModel {
                 publish(state)
             }
             await reportRejections(from: engine)
+            await reconcileNotifications()
         }
     }
 
     /// iOS suspends the event stream in the background; reconnecting also syncs.
+    /// The badge is refreshed first, since the day may have changed and there may be no connection.
     func appDidBecomeActive() async {
+        await reconcileNotifications()
         await startEventStream()
     }
 
@@ -851,15 +854,23 @@ final class AppViewModel {
     }
 
     func reconcileNotifications() async {
-        // Await the outbox before reading anything else, so the snapshot below is current.
-        let outbox = await syncEngine?.currentState().outbox ?? []
+        // Await the state before reading anything else, so the snapshot below is current.
+        let state = try? await syncEngine?.load()
         let signedIn = authState == .signedIn
         if !signedIn {
             notifications.removeAllStoredReminders()
         }
         let enabled = signedIn && localNotificationsEnabled
+        var openTasks: [FeitinTask] = []
+        if signedIn, let state {
+            openTasks = NotificationPlanner.applyingPendingRemovals(
+                to: state.projectingOutbox().tasks,
+                outbox: state.outbox
+            )
+        }
         await notifications.reconcile(
-            tasks: enabled ? NotificationPlanner.applyingPendingRemovals(to: activeTasks, outbox: outbox) : [],
+            tasks: openTasks,
+            alertsEnabled: enabled,
             reminders: enabled ? notifications.storedReminders(scope: reminderScope) : [],
             dailyDigestEnabled: enabled && dailyDigestEnabled,
             dailyDigestTime: dailyDigestTime
