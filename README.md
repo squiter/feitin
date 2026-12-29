@@ -53,7 +53,7 @@ See [docs/architecture.md](docs/architecture.md) and [docs/implementation-plan.m
 - Time-based reminders via self-hosted Web Push (VAPID) for desktop & iOS Home Screen PWA
 - Todoist full-backup `.zip` & `.csv` importer (Inbox routing + per-project visibility) and user-scoped account reset
 
-### v0.2 – v0.14 — Power-user, native clients & integrations (shipped)
+### v0.2 – v0.15 — Power-user, native clients & integrations (shipped)
 - Priorities (`P1`–`P4`), task descriptions, `@tags`, hard deadlines, and relative date labels (`±6` days)
 - Instant offline-first search (`⌘K` / `/`) and desktop keyboard shortcuts (including `q`/`n` floating **Nova tarefa** modal), plus a right-click task menu
 - Granular per-list sharing by email (`project_members`), isolated & collaborator invites, and Admin panel (users, 24h password reset, version check)
@@ -71,7 +71,7 @@ See [docs/implementation-plan.md](docs/implementation-plan.md) for the authorita
 
 ## Self-Hosting (Docker)
 
-**Latest release: [`v0.14.0`](https://github.com/squiter/feitin/releases/tag/v0.14.0)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.14.0`.
+**Latest release: [`v0.15.0`](https://github.com/squiter/feitin/releases/tag/v0.15.0)** — pre-built multi-arch images (`linux/amd64`, `linux/arm64`) are published to GHCR at `ghcr.io/squiter/feitin:latest` and `ghcr.io/squiter/feitin:0.15.0`.
 
 - **Docker Compose & Portainer (Home Server / NAS):** [docs/self-hosting.md](docs/self-hosting.md)
 - **Hetzner Cloud VPS + Caddy (Public HTTPS + Automated Backups):** [docs/hetzner-deploy.md](docs/hetzner-deploy.md)
@@ -126,6 +126,7 @@ Feitin ships a zero-dependency Go binary (`feitin-cli`) for terminal usage and A
    export FEITIN_URL="https://feitin.example.com"
    export FEITIN_TOKEN="ftn_..."
 
+   feitin-cli add-project "Groceries" --color "#4caf50"
    feitin-cli tasks --view today
    feitin-cli add "Pay electricity bill" --due 2027-01-10 --priority 1 --label bills
    ```

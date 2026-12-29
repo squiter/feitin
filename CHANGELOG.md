@@ -4,6 +4,18 @@ All notable changes to Feitin will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.15.0] - 2026-12-29
+
+### Added
+
+- **CLI:** create a list with `feitin-cli add-project <name>`, with optional `--color`, `--visibility` and `--json`.
+- **MCP (`POST /api/v1/mcp` & `feitin-cli mcp`):** support for MCP `2026-07-28`. Earlier revisions still work.
+
+### Fixed
+
+- **MCP:** clients on `2026-07-28` refresh their tool list after two hours instead of keeping an old one for up to 30 days.
+- **MCP (`feitin-cli mcp`):** `search_tasks` returns an empty list instead of `null` when nothing matches.
+
 ## [0.14.0] - 2026-12-28
 
 ### Added
