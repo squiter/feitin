@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-30
+
 ### Added
 
 - **MCP:** admins can use `list_user_activity` to see when each user last opened an app, used a token or made an edit, and how many days they were active in the last 30. `GET /api/v1/admin/users` returns the same data.
