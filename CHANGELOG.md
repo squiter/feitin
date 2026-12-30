@@ -6,8 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- **MCP:** admins can use `list_user_activity` to see when each user last opened an app, used a token or made an edit, and how many days they were active in the last 30. `GET /api/v1/admin/users` returns the same data.
+
 ### Fixed
 
+- **Server:** deleting a user no longer deletes tasks they created in other people's lists. Their own lists are deleted, and each collaborator gets a personal list with the tasks they created there. Comments the user left on remaining tasks stay, signed "Usuário excluído".
+- **Server:** lists of a deleted user no longer stay on collaborators' devices.
+- **Web and iOS:** when an open list is removed by someone else, the app leaves it instead of showing an empty list that loses new tasks.
+- **iOS and Android:** edits to an open task are no longer lost when a sync moves it to another list.
 - **iOS:** the text on the gold "Reagendar para hoje" and "Copiar token" buttons is now black and easy to read.
 
 ## [0.18.0] - 2026-12-29

@@ -317,5 +317,12 @@ func Tools() []Tool {
 				"required":   []string{"reminder_id"},
 			},
 		},
+		{
+			Name: "list_user_activity",
+			Description: "Admin only. List every user with last_seen_at (opened an app), last_token_use_at (CLI or MCP), " +
+				"last_edit_at (synced edit from an app) and active_days_30d (days with synced edits in the last 30). " +
+				"Logging out clears last_seen_at, so null means no data, not inactivity.",
+			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
+		},
 	}
 }

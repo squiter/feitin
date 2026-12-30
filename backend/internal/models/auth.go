@@ -40,6 +40,15 @@ type User struct {
 	UpdatedAt    time.Time
 }
 
+// UserActivity tells an admin when a user last used the instance.
+type UserActivity struct {
+	User                User
+	MaybeLastSeenAt     *string
+	MaybeLastTokenUseAt *string
+	MaybeLastEditAt     *string
+	ActiveDays30        int
+}
+
 // Session represents a server-side authenticated session backed by an opaque cookie token.
 type Session struct {
 	ID         string

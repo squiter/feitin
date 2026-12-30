@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/squiter/feitin/backend/internal/diplomat/mcp"
 )
 
 type projectJSON struct {
@@ -1603,7 +1605,7 @@ func TestRemoteHTTPMCPStateless(t *testing.T) {
 	}
 
 	status, list := call(headers(v, "tools/list", ""), body(v, "tools/list", ""))
-	if status != http.StatusOK || list.Result.ResultType != "complete" || list.Result.TTLMs == nil || *list.Result.TTLMs != 7_200_000 || list.Result.CacheScope != "public" || len(list.Result.Tools) != 23 {
+	if status != http.StatusOK || list.Result.ResultType != "complete" || list.Result.TTLMs == nil || *list.Result.TTLMs != 7_200_000 || list.Result.CacheScope != "public" || len(list.Result.Tools) != len(mcp.Tools()) {
 		t.Fatalf("tools/list: status=%d result=%+v", status, list.Result)
 	}
 
@@ -1642,7 +1644,7 @@ func TestRemoteHTTPMCPStateless(t *testing.T) {
 	}
 
 	// Handshake-era clients send only the version header after initialize.
-	if status, res := call(map[string]string{"MCP-Protocol-Version": "2025-06-18"}, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); status != http.StatusOK || len(res.Result.Tools) != 23 || res.Result.TTLMs != nil {
+	if status, res := call(map[string]string{"MCP-Protocol-Version": "2025-06-18"}, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`); status != http.StatusOK || len(res.Result.Tools) != len(mcp.Tools()) || res.Result.TTLMs != nil {
 		t.Errorf("handshake-era tools/list: status=%d reply=%+v", status, res)
 	}
 }

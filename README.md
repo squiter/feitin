@@ -151,7 +151,7 @@ Feitin ships a zero-dependency Go binary (`feitin-cli`) for terminal usage and A
    feitin-cli tasks --view today
    feitin-cli add "Pay electricity bill" --due 2027-01-10 --priority 1 --label bills
    ```
-4. Or connect via **remote HTTP MCP** (`POST /api/v1/mcp`) or **stdio MCP** (`feitin-cli mcp`) — both expose the same **23 tools** covering projects, sections, tasks (including recurrence, deadlines, priorities, labels, descriptions), comments, and reminders. See [docs/cli-mcp.md](docs/cli-mcp.md) for setup snippets.
+4. Or connect via **remote HTTP MCP** (`POST /api/v1/mcp`) or **stdio MCP** (`feitin-cli mcp`) — both expose the same **24 tools** covering projects, sections, tasks (including recurrence, deadlines, priorities, labels, descriptions), comments, reminders, and user activity for admins. See [docs/cli-mcp.md](docs/cli-mcp.md) for setup snippets.
 
 ## Raycast Extension (macOS)
 

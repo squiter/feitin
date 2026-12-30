@@ -46,7 +46,9 @@ public func mergePullIntoState(_ state: LocalState, delta: SyncPullResponse) -> 
     if let revoked = delta.revokedProjectIDs, !revoked.isEmpty {
         let revokedSet = Set(revoked)
         // Cached and incoming tasks: a task may be tombstoned by this very delta.
+        // A task that this delta moved to a list the user still has keeps its comments.
         let revokedTaskIDs = Set((state.tasks + delta.tasks).filter { revokedSet.contains($0.projectID) }.map(\.id))
+            .filter { id in tasksByID[id].map { revokedSet.contains($0.projectID) } ?? true }
         next.comments?.removeAll { revokedTaskIDs.contains($0.taskID) }
         for id in revokedSet {
             projectsByID.removeValue(forKey: id)

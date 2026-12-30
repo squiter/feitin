@@ -13,6 +13,15 @@ type UserRow struct {
 	UpdatedAt    string
 }
 
+// UserActivityRow summarizes when a user last used the instance.
+type UserActivityRow struct {
+	User                UserRow
+	MaybeLastSeenAt     *string
+	MaybeLastTokenUseAt *string
+	MaybeLastEditAt     *string
+	ActiveDays          int
+}
+
 // SessionRow represents a persisted record in the sessions table.
 type SessionRow struct {
 	ID         string

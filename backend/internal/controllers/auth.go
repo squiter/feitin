@@ -11,6 +11,7 @@ import (
 
 	"github.com/squiter/feitin/backend/internal/adapters"
 	authdb "github.com/squiter/feitin/backend/internal/db/auth"
+	tasksdb "github.com/squiter/feitin/backend/internal/db/tasks"
 	domainerrors "github.com/squiter/feitin/backend/internal/errors"
 	"github.com/squiter/feitin/backend/internal/logic"
 	"github.com/squiter/feitin/backend/internal/models"
@@ -282,32 +283,71 @@ func CreateInvite(ctx context.Context, actor models.User, rawScope string, deps 
 	}, nil
 }
 
-// ListUsers returns all accounts on the instance for an authenticated admin.
-func ListUsers(ctx context.Context, actor models.User, deps AuthDeps) ([]models.User, error) {
+// ListUsers returns all accounts on the instance and their activity for an authenticated admin.
+func ListUsers(ctx context.Context, actor models.User, deps AuthDeps) ([]models.UserActivity, error) {
 	if err := logic.CanManageUsers(actor); err != nil {
 		return nil, err
 	}
-	rows, err := deps.Store.ListUsers(ctx)
+	rows, err := deps.Store.ListUserActivity(ctx, logic.ActivityWindowStart(deps.now()))
 	if err != nil {
 		return nil, err
 	}
-	out := make([]models.User, 0, len(rows))
+	out := make([]models.UserActivity, 0, len(rows))
 	for _, row := range rows {
-		u, err := adapters.UserRowToModel(row)
+		u, err := adapters.UserRowToModel(row.User)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, u)
+		out = append(out, models.UserActivity{
+			User:                u,
+			MaybeLastSeenAt:     row.MaybeLastSeenAt,
+			MaybeLastTokenUseAt: row.MaybeLastTokenUseAt,
+			MaybeLastEditAt:     row.MaybeLastEditAt,
+			ActiveDays30:        row.ActiveDays,
+		})
 	}
 	return out, nil
 }
 
-// DeleteUser deletes a non-self account on behalf of an admin.
-func DeleteUser(ctx context.Context, actor models.User, targetUserID string, deps AuthDeps) error {
+// DeleteUser deletes a non-self account and its lists on behalf of an admin. Each collaborator
+// keeps the tasks they created there in a new personal list with the same name.
+func DeleteUser(ctx context.Context, actor models.User, targetUserID string, deps TaskDeps) error {
 	if err := logic.CanDeleteUser(actor, targetUserID); err != nil {
 		return err
 	}
-	return deps.Store.DeleteUserByID(ctx, targetUserID)
+	unlock := deps.lockWrite()
+	defer unlock()
+
+	lists, err := deps.Store.ListCollaboratorLists(ctx, targetUserID)
+	if err != nil {
+		return err
+	}
+	now := deps.now().Format(time.RFC3339)
+	splits := make([]tasksdb.ProjectSplitRow, 0, len(lists))
+	for _, list := range lists {
+		splits = append(splits, tasksdb.ProjectSplitRow{
+			SourceProjectID: list.ProjectID,
+			CodePrefixBase:  logic.TaskCodePrefix(list.Name),
+			NewProject: tasksdb.ProjectRow{
+				ID:          deps.newID(),
+				OwnerUserID: list.CollaboratorUserID,
+				Name:        list.Name,
+				Visibility:  string(models.ProjectVisibilityPersonal),
+				Color:       list.Color,
+				SortOrder:   list.SortOrder,
+				CreatedAt:   now,
+				UpdatedAt:   now,
+			},
+		})
+	}
+	affectedUserIDs, err := deps.Store.DeleteUser(ctx, targetUserID, logic.DeletedUserName, splits)
+	if err != nil {
+		return err
+	}
+	for _, userID := range affectedUserIDs {
+		deps.notifySync(ctx, models.ProjectVisibilityPersonal, userID)
+	}
+	return nil
 }
 
 // CreatePasswordReset issues a single-use 24h password reset link token for targetUserID.

@@ -23,8 +23,7 @@ type Store interface {
 	CreateInvite(ctx context.Context, invite InviteRow) error
 	CountInvitesByUser(ctx context.Context, userID string) (int, error)
 	MaybeGetInviteByTokenHash(ctx context.Context, tokenHash string) (*InviteRow, error)
-	ListUsers(ctx context.Context) ([]UserRow, error)
-	DeleteUserByID(ctx context.Context, userID string) error
+	ListUserActivity(ctx context.Context, activeSinceDate string) ([]UserActivityRow, error)
 	CreatePasswordReset(ctx context.Context, reset PasswordResetRow) error
 	RedeemPasswordResetAndCreateSession(
 		ctx context.Context,

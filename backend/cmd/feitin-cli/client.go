@@ -27,6 +27,15 @@ type User struct {
 	Scope       string `json:"scope"`
 }
 
+type UserActivity struct {
+	User
+	CreatedAt      string  `json:"created_at"`
+	LastSeenAt     *string `json:"last_seen_at"`
+	LastTokenUseAt *string `json:"last_token_use_at"`
+	LastEditAt     *string `json:"last_edit_at"`
+	ActiveDays30   int     `json:"active_days_30d"`
+}
+
 type Project struct {
 	ID          string `json:"id"`
 	OwnerUserID string `json:"owner_user_id,omitempty"`
@@ -229,6 +238,16 @@ func (c *Client) Me(ctx context.Context) (User, error) {
 		return User{}, err
 	}
 	return resp.User, nil
+}
+
+func (c *Client) ListUserActivity(ctx context.Context) ([]UserActivity, error) {
+	var resp struct {
+		Users []UserActivity `json:"users"`
+	}
+	if err := c.doJSON(ctx, http.MethodGet, "/api/v1/admin/users", nil, &resp); err != nil {
+		return nil, err
+	}
+	return resp.Users, nil
 }
 
 func (c *Client) ListProjects(ctx context.Context) ([]Project, error) {

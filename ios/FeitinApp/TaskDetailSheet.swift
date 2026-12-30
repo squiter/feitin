@@ -35,6 +35,11 @@ struct TaskDetailSheet: View {
         viewModel.tasks.first { $0.id == task.id }?.code ?? task.code
     }
 
+    /// A sync can move the task to another list while the sheet is open.
+    private var syncedProjectID: String {
+        viewModel.tasks.first { $0.id == task.id }?.projectID ?? task.projectID
+    }
+
     init(task: FeitinTask) {
         self.task = task
         _title = State(initialValue: task.title)
@@ -51,6 +56,13 @@ struct TaskDetailSheet: View {
     }
 
     var body: some View {
+        form.onChange(of: syncedProjectID) { _, newProjectID in
+            projectID = newProjectID
+            sectionID = nil
+        }
+    }
+
+    private var form: some View {
         NavigationStack {
             Form {
                 Section {

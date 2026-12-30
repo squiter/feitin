@@ -129,6 +129,13 @@ func (s *Server) executeServerMCPTool(ctx context.Context, actor models.User, na
 		}
 		return out, nil
 
+	case "list_user_activity":
+		users, err := controllers.ListUsers(ctx, actor, s.opts.AuthDeps)
+		if err != nil {
+			return nil, err
+		}
+		return userActivityToWire(users), nil
+
 	case "create_project":
 		var args createProjectRequestWire
 		if err := json.Unmarshal(rawArgs, &args); err != nil {

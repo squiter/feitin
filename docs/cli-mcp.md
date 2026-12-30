@@ -86,12 +86,13 @@ Every Feitin server exposes a **Streamable HTTP MCP** endpoint directly at `POST
 
 ## 6. Local Stdio MCP Server (`feitin-cli mcp`)
 
-Both `POST /api/v1/mcp` and `feitin-cli mcp` (newline-delimited JSON-RPC 2.0 over stdio) expose 23 tools:
+Both `POST /api/v1/mcp` and `feitin-cli mcp` (newline-delimited JSON-RPC 2.0 over stdio) expose 24 tools:
 - Projects: `list_projects`, `create_project` (`name`, `visibility`, `color`, `sort_order`), `update_project` (`project_id`, `name`, `visibility`, `color`, `sort_order`), `delete_project` (`project_id`)
 - Sections: `list_sections` (`project_id`), `create_section` (`project_id`, `name`, `sort_order`), `update_section` (`section_id`, `name`, `sort_order`), `delete_section` (`section_id`)
 - Tasks: `list_tasks` (`view`, `project_id`, `include_completed`), `get_task` (`task_id`), `search_tasks` (`query`, `include_completed`), `create_task` (`title`, `description`, `project_id`, `section_id`, `due_date`, `due_time`, `deadline_date`, `recurrence`, `priority`, `labels`, `sort_order`), `update_task` (`task_id`, `title`, `description`, `project_id`, `section_id`, `clear_section`, `due_date`, `due_time`, `clear_due`, `deadline_date`, `clear_deadline`, `recurrence`, `clear_recurrence`, `priority`, `labels`, `sort_order`), `complete_task` (`task_id`), `reopen_task` (`task_id`), `delete_task` (`task_id`)
 - Comments: `list_task_comments` (`task_id`), `create_task_comment` (`task_id`, `body`), `update_comment` (`comment_id`, `body`), `delete_comment` (`comment_id`). Comments belong to the token's user, who can only change their own
 - Reminders: `list_task_reminders` (`task_id`), `create_task_reminder` (`task_id`, `remind_at`), `delete_reminder` (`reminder_id`)
+- Admin: `list_user_activity`, only for an admin's token. For each user: `last_seen_at` (opened an app), `last_token_use_at` (CLI or MCP), `last_edit_at` and `active_days_30d` (edits synced from an app). Logging out clears `last_seen_at`, so `null` means no data
 
 ### Protocol versions and tool updates
 

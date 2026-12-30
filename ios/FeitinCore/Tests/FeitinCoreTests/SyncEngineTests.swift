@@ -478,6 +478,21 @@ struct SyncEngineTests {
         #expect(merged.comments?.map(\.id) == ["kept"])
     }
 
+    @Test func aTaskMovedOutOfARevokedProjectKeepsItsComments() {
+        let stamp = "2026-01-01T00:00:00Z"
+        let task = { (project: String) in
+            FeitinTask(id: "t1", projectID: project, createdByUserID: "u1", title: "T", createdAt: stamp, updatedAt: stamp)
+        }
+        let state = LocalState(userID: "u1", tasks: [task("erased")], comments: [comment("kept", task: "t1")])
+
+        let merged = mergePullIntoState(state, delta: SyncPullResponse(
+            cursor: 2, tasks: [task("copy")], revokedProjectIDs: ["erased"], comments: []
+        ))
+
+        #expect(merged.tasks.map(\.projectID) == ["copy"])
+        #expect(merged.comments?.map(\.id) == ["kept"])
+    }
+
     @Test func offlineCommentChangesShowAndSurviveRelaunch() async throws {
         let store = temporaryStore()
         try await store.save(LocalState(userID: "u1", comments: [comment("old")]))

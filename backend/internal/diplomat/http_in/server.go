@@ -240,6 +240,14 @@ type userWire struct {
 	CreatedAt   string `json:"created_at"`
 }
 
+type adminUserWire struct {
+	userWire
+	LastSeenAt     *string `json:"last_seen_at"`
+	LastTokenUseAt *string `json:"last_token_use_at"`
+	LastEditAt     *string `json:"last_edit_at"`
+	ActiveDays30   int     `json:"active_days_30d"`
+}
+
 type authResponseWire struct {
 	User         userWire `json:"user"`
 	SessionToken string   `json:"session_token,omitempty"`
@@ -517,11 +525,7 @@ func (s *Server) handleAdminListUsers(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err, s.opts.Logger)
 		return
 	}
-	out := make([]userWire, 0, len(users))
-	for _, u := range users {
-		out = append(out, userModelToWire(u))
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"users": out})
+	writeJSON(w, http.StatusOK, map[string]any{"users": userActivityToWire(users)})
 }
 
 func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
@@ -531,7 +535,7 @@ func (s *Server) handleAdminDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targetID := strings.TrimSpace(r.PathValue("id"))
-	if err := controllers.DeleteUser(r.Context(), actor, targetID, s.opts.AuthDeps); err != nil {
+	if err := controllers.DeleteUser(r.Context(), actor, targetID, s.opts.TaskDeps); err != nil {
 		writeError(w, err, s.opts.Logger)
 		return
 	}
@@ -1074,6 +1078,20 @@ func userModelToWire(user models.User) userWire {
 		Scope:       string(scope),
 		CreatedAt:   user.CreatedAt.UTC().Format(time.RFC3339),
 	}
+}
+
+func userActivityToWire(users []models.UserActivity) []adminUserWire {
+	out := make([]adminUserWire, 0, len(users))
+	for _, u := range users {
+		out = append(out, adminUserWire{
+			userWire:       userModelToWire(u.User),
+			LastSeenAt:     u.MaybeLastSeenAt,
+			LastTokenUseAt: u.MaybeLastTokenUseAt,
+			LastEditAt:     u.MaybeLastEditAt,
+			ActiveDays30:   u.ActiveDays30,
+		})
+	}
+	return out
 }
 
 func decodeJSONBody(r *http.Request, dst any) error {

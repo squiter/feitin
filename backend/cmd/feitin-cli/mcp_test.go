@@ -130,13 +130,13 @@ func TestServeMCPStateless(t *testing.T) {
 		t.Errorf("server/discover supportedVersions = %v", got)
 	}
 	list := replies[2].Result
-	if list.ResultType != "complete" || list.TTLMs == nil || *list.TTLMs != 7_200_000 || list.CacheScope != "public" || len(list.Tools) != 23 {
+	if list.ResultType != "complete" || list.TTLMs == nil || *list.TTLMs != 7_200_000 || list.CacheScope != "public" || len(list.Tools) != len(mcp.Tools()) {
 		t.Errorf("stateless tools/list = %+v", list)
 	}
 	if replies[3].Error == nil || replies[3].Error.Code != -32602 {
 		t.Errorf("unknown tool error = %+v, want -32602", replies[3].Error)
 	}
-	if legacy := replies[4].Result; legacy.TTLMs != nil || len(legacy.Tools) != 23 {
+	if legacy := replies[4].Result; legacy.TTLMs != nil || len(legacy.Tools) != len(mcp.Tools()) {
 		t.Errorf("handshake-era tools/list = %+v", legacy)
 	}
 }
@@ -277,8 +277,8 @@ func TestServeMCPInitializeListAndCallTools(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[1]), &listResp); err != nil {
 		t.Fatalf("unmarshal tools/list: %v", err)
 	}
-	if len(listResp.Result.Tools) != 23 {
-		t.Fatalf("expected 23 MCP tools, got %d", len(listResp.Result.Tools))
+	if len(listResp.Result.Tools) != len(mcp.Tools()) {
+		t.Fatalf("expected %d MCP tools, got %d", len(mcp.Tools()), len(listResp.Result.Tools))
 	}
 
 	if gotCreateProject.Name != "Work" || gotCreateProject.Color != "#b362ff" {

@@ -106,6 +106,7 @@ fun TasksScreen(
     store: Store,
     view: String,
     project: Project?,
+    onEditTask: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val currentDate = LocalDate.now()
@@ -120,7 +121,6 @@ fun TasksScreen(
 
     val commentCounts = remember(state.comments) { state.comments.groupingBy { it.taskId }.eachCount() }
 
-    var selectedTaskId by remember { mutableStateOf<String?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var searchOverrideProject by remember { mutableStateOf<Project?>(null) }
@@ -474,7 +474,7 @@ fun TasksScreen(
                                 onBoundsChanged = { bounds -> rowBoundsMap[task.id] = bounds },
                                 onToggle = { store.toggle(task) },
                                 onDelete = { store.delete(task) },
-                                onClick = { selectedTaskId = task.id },
+                                onClick = { onEditTask(task.id) },
                                 onLabelClick = { tag ->
                                     searchQuery = "@$tag"
                                     searchOpen = true
@@ -526,7 +526,7 @@ fun TasksScreen(
                                 onBoundsChanged = { bounds -> rowBoundsMap[task.id] = bounds },
                                 onToggle = { store.toggle(task) },
                                 onDelete = { store.delete(task) },
-                                onClick = { selectedTaskId = task.id },
+                                onClick = { onEditTask(task.id) },
                                 onLabelClick = { tag ->
                                     searchQuery = "@$tag"
                                     searchOpen = true
@@ -569,7 +569,7 @@ fun TasksScreen(
                                     onBoundsChanged = {},
                                     onToggle = { store.toggle(task) },
                                     onDelete = { store.delete(task) },
-                                    onClick = { selectedTaskId = task.id },
+                                    onClick = { onEditTask(task.id) },
                                     onLabelClick = { tag ->
                                         searchQuery = "@$tag"
                                         searchOpen = true
@@ -612,7 +612,7 @@ fun TasksScreen(
                                     onBoundsChanged = { bounds -> rowBoundsMap[task.id] = bounds },
                                     onToggle = { store.toggle(task) },
                                     onDelete = { store.delete(task) },
-                                    onClick = { selectedTaskId = task.id },
+                                    onClick = { onEditTask(task.id) },
                                     onLabelClick = { tag ->
                                         searchQuery = "@$tag"
                                         searchOpen = true
@@ -649,7 +649,7 @@ fun TasksScreen(
                             onBoundsChanged = { bounds -> rowBoundsMap[task.id] = bounds },
                             onToggle = { store.toggle(task) },
                             onDelete = { store.delete(task) },
-                            onClick = { selectedTaskId = task.id },
+                            onClick = { onEditTask(task.id) },
                             onLabelClick = { tag ->
                                 searchQuery = "@$tag"
                                 searchOpen = true
@@ -795,7 +795,7 @@ fun TasksScreen(
                                         onBoundsChanged = { bounds -> rowBoundsMap[task.id] = bounds },
                                         onToggle = { store.toggle(task) },
                                         onDelete = { store.delete(task) },
-                                        onClick = { selectedTaskId = task.id },
+                                        onClick = { onEditTask(task.id) },
                                         onLabelClick = { tag ->
                                             searchQuery = "@$tag"
                                             searchOpen = true
@@ -863,7 +863,7 @@ fun TasksScreen(
                                     onBoundsChanged = {},
                                     onToggle = { store.toggle(task) },
                                     onDelete = { store.delete(task) },
-                                    onClick = { selectedTaskId = task.id },
+                                    onClick = { onEditTask(task.id) },
                                     onLabelClick = { tag ->
                                         searchQuery = "@$tag"
                                         searchOpen = true
@@ -884,18 +884,6 @@ fun TasksScreen(
         }
     }
 
-    val editingTask = selectedTaskId?.let { id ->
-        state.tasks.firstOrNull { it.id == id && it.deletedAt == null }
-    }
-    if (editingTask != null) {
-        TaskEditor(
-            task = editingTask,
-            state = state,
-            store = store,
-            onDismiss = { selectedTaskId = null },
-        )
-    }
-
     if (searchOpen) {
         SearchSheetDialog(
             query = searchQuery,
@@ -910,7 +898,7 @@ fun TasksScreen(
                 if (proj != null && effectiveView != "project") {
                     searchOverrideProject = proj
                 }
-                selectedTaskId = task.id
+                onEditTask(task.id)
             },
             onDismiss = { searchOpen = false },
         )

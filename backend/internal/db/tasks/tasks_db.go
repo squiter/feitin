@@ -63,6 +63,10 @@ type Store interface {
 	RevokeProjectShareInvite(ctx context.Context, projectID string, inviteID string, nowRFC3339 string) error
 	RemoveProjectMember(ctx context.Context, projectID string, userID string, nowRFC3339 string) error
 
+	// Account deletion
+	ListCollaboratorLists(ctx context.Context, ownerUserID string) ([]CollaboratorListRow, error)
+	DeleteUser(ctx context.Context, userID string, commentAuthorName string, splits []ProjectSplitRow) (affectedUserIDs []string, err error)
+
 	// Account reset
 	ClearUserAccountData(ctx context.Context, ownerUserID string, deletedAtRFC3339 string) (deletedProjects int, deletedSections int, deletedTasks int, err error)
 }

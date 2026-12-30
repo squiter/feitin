@@ -41,6 +41,7 @@ struct TaskListView: View {
 
     @Environment(AppViewModel.self) private var viewModel
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dismiss) private var dismiss
 
     @State private var quickAddText: String = ""
     @State private var selectedTask: FeitinTask?
@@ -75,6 +76,13 @@ struct TaskListView: View {
             }
             return (lhs.priority ?? 4) < (rhs.priority ?? 4)
         }
+    }
+
+    /// Another device or user can remove the open list. New tasks there would be rejected by the server.
+    /// An open sheet stays, so its unsaved text is not lost.
+    private var shouldLeaveRemovedList: Bool {
+        guard case let .project(p) = filter, selectedTask == nil, !isShowingSearch else { return false }
+        return !viewModel.activeProjects.contains { $0.id == p.id }
     }
 
     private var parsedPreview: QuickAddResult {
@@ -338,6 +346,9 @@ struct TaskListView: View {
             .sheet(isPresented: $isShowingSearch) {
                 SearchSheet()
             }
+        }
+        .onChange(of: shouldLeaveRemovedList) { _, shouldLeave in
+            if shouldLeave { dismiss() }
         }
     }
 

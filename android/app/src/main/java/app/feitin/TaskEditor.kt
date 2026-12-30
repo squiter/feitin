@@ -90,8 +90,9 @@ fun TaskEditor(
     var priority by remember(liveTask.id) { mutableIntStateOf(liveTask.priority.coerceIn(1, 4)) }
     var labels by remember(liveTask.id) { mutableStateOf(liveTask.labels) }
     var newLabelInput by remember { mutableStateOf("") }
-    var projectId by remember(liveTask.id) { mutableStateOf(liveTask.projectId) }
-    var sectionId by remember(liveTask.id) { mutableStateOf(liveTask.sectionId) }
+    // A sync can move the task to another list while the editor is open.
+    var projectId by remember(liveTask.id, liveTask.projectId) { mutableStateOf(liveTask.projectId) }
+    var sectionId by remember(liveTask.id, liveTask.projectId) { mutableStateOf(liveTask.sectionId) }
     var dueDate by remember(liveTask.id) { mutableStateOf(liveTask.dueDate) }
     var dueTime by remember(liveTask.id) { mutableStateOf(liveTask.dueTime) }
     var deadlineDate by remember(liveTask.id) { mutableStateOf(liveTask.deadlineDate) }

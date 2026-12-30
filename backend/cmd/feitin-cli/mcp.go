@@ -57,6 +57,8 @@ func executeMCPTool(ctx context.Context, client *Client, name string, rawArgs js
 	switch name {
 	case "list_projects":
 		return client.ListProjects(ctx)
+	case "list_user_activity":
+		return client.ListUserActivity(ctx)
 	case "create_project":
 		var args CreateProjectParams
 		if err := json.Unmarshal(rawArgs, &args); err != nil {

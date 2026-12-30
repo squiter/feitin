@@ -339,52 +339,47 @@ func (s *SQLiteStore) MaybeGetInviteByTokenHash(ctx context.Context, tokenHash s
 	return &row, nil
 }
 
-func (s *SQLiteStore) ListUsers(ctx context.Context) ([]UserRow, error) {
+// ListUserActivity returns every user. ActiveDays counts days with synced edits since activeSinceDate (YYYY-MM-DD).
+func (s *SQLiteStore) ListUserActivity(ctx context.Context, activeSinceDate string) ([]UserActivityRow, error) {
 	rows, err := s.db.QueryContext(
 		ctx,
-		`SELECT id, email, display_name, password_hash, role, scope, invite_quota, created_at, updated_at
-		 FROM users
-		 ORDER BY created_at ASC`,
+		`SELECT u.id, u.email, u.display_name, u.password_hash, u.role, u.scope, u.invite_quota, u.created_at, u.updated_at,
+		        (SELECT max(last_seen_at) FROM sessions WHERE user_id = u.id),
+		        (SELECT max(last_used_at) FROM api_tokens WHERE user_id = u.id),
+		        (SELECT max(applied_at) FROM applied_mutations WHERE user_id = u.id),
+		        (SELECT count(DISTINCT date(applied_at)) FROM applied_mutations WHERE user_id = u.id AND applied_at >= ?)
+		 FROM users u
+		 ORDER BY u.created_at ASC`,
+		activeSinceDate,
 	)
 	if err != nil {
-		return nil, fmt.Errorf("list users: %w", err)
+		return nil, fmt.Errorf("list user activity: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	var out []UserRow
+	var out []UserActivityRow
 	for rows.Next() {
-		var row UserRow
+		var row UserActivityRow
 		if err := rows.Scan(
-			&row.ID,
-			&row.Email,
-			&row.DisplayName,
-			&row.PasswordHash,
-			&row.Role,
-			&row.Scope,
-			&row.InviteQuota,
-			&row.CreatedAt,
-			&row.UpdatedAt,
+			&row.User.ID,
+			&row.User.Email,
+			&row.User.DisplayName,
+			&row.User.PasswordHash,
+			&row.User.Role,
+			&row.User.Scope,
+			&row.User.InviteQuota,
+			&row.User.CreatedAt,
+			&row.User.UpdatedAt,
+			&row.MaybeLastSeenAt,
+			&row.MaybeLastTokenUseAt,
+			&row.MaybeLastEditAt,
+			&row.ActiveDays,
 		); err != nil {
-			return nil, fmt.Errorf("scan user: %w", err)
+			return nil, fmt.Errorf("scan user activity: %w", err)
 		}
 		out = append(out, row)
 	}
 	return out, rows.Err()
-}
-
-func (s *SQLiteStore) DeleteUserByID(ctx context.Context, userID string) error {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, userID)
-	if err != nil {
-		return fmt.Errorf("delete user: %w", err)
-	}
-	affected, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("delete user rows affected: %w", err)
-	}
-	if affected == 0 {
-		return domainerrors.Wrap(domainerrors.ErrNotFound, "user not found")
-	}
-	return nil
 }
 
 func (s *SQLiteStore) CreatePasswordReset(ctx context.Context, reset PasswordResetRow) error {

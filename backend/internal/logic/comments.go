@@ -9,6 +9,9 @@ import (
 	"github.com/squiter/feitin/backend/internal/models"
 )
 
+// DeletedUserName replaces the author name on comments of a deleted account.
+const DeletedUserName = "Usuário excluído"
+
 // MaxCommentLength is the longest comment body, in characters.
 const MaxCommentLength = 4000
 

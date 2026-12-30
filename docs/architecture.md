@@ -69,6 +69,7 @@ Additional packages:
 - `personal` projects (including each user's Inbox) are readable and writable **only** by `owner_user_id`.
 - `shared` projects are readable and writable by any authenticated member of the instance (in v0, the household shares one workspace).
 - Authorization is enforced inside controllers **before** any read payload is returned or any DB write occurs.
+- Deleting a user erases their lists, but not other people's tasks. Tasks they created in someone else's list stay under that list's owner. Each current collaborator gets a new personal list with the tasks they created in the erased list, without its sections. Comments the user left on remaining tasks stay, signed "Usuário excluído" and without a link to the account. `project_evictions` tells their devices to drop the erased list on the next pull.
 
 ## Offline-First Sync Protocol
 

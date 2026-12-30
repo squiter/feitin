@@ -14,6 +14,22 @@ type ProjectRow struct {
 	MaybeDeletedAt *string
 }
 
+// CollaboratorListRow is a list where a collaborator has tasks of their own.
+type CollaboratorListRow struct {
+	CollaboratorUserID string
+	ProjectID          string
+	Name               string
+	Color              string
+	SortOrder          int
+}
+
+// ProjectSplitRow moves the tasks NewProject's owner created in SourceProjectID to NewProject.
+type ProjectSplitRow struct {
+	SourceProjectID string
+	NewProject      ProjectRow
+	CodePrefixBase  string
+}
+
 // SectionRow represents a persisted record in the sections table.
 type SectionRow struct {
 	ID             string

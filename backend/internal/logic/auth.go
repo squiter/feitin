@@ -297,6 +297,11 @@ func CanManageUsers(actor models.User) error {
 	return nil
 }
 
+// ActivityWindowStart returns the first UTC date of the 30 calendar days ending at now.
+func ActivityWindowStart(now time.Time) string {
+	return now.UTC().AddDate(0, 0, -29).Format(time.DateOnly)
+}
+
 // CanDeleteUser enforces that only admins may delete accounts and cannot delete themselves.
 func CanDeleteUser(actor models.User, targetUserID string) error {
 	if err := CanManageUsers(actor); err != nil {

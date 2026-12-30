@@ -64,8 +64,9 @@ class MainActivity : ComponentActivity() {
                             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { active.observe() }
                         }
                         val state by active.state.collectAsStateWithLifecycle()
-                        WorkspaceScreen(active, state, preferences)
-                        state.tasks.firstOrNull { it.id == taskId }?.let {
+                        WorkspaceScreen(active, state, preferences) { taskId = it }
+                        // Outside the list screen, so unsaved text survives when a sync removes the open list.
+                        state.tasks.firstOrNull { it.id == taskId && it.deletedAt == null }?.let {
                             TaskEditor(it, state, active) { taskId = null }
                         }
                     }
@@ -76,7 +77,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun WorkspaceScreen(store: Store, state: Workspace, preferences: Preferences) {
+private fun WorkspaceScreen(store: Store, state: Workspace, preferences: Preferences, onEditTask: (String) -> Unit) {
     var tab by rememberSaveable { mutableStateOf("today") }
     var projectId by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = state.projects.firstOrNull { it.id == projectId }
@@ -111,9 +112,9 @@ private fun WorkspaceScreen(store: Store, state: Workspace, preferences: Prefere
             NotificationPrompt(state, store)
             when (tab) {
                 "projects" -> if (selected == null) ProjectsScreen(state, store) { projectId = it.id }
-                    else TasksScreen(state, store, "project", selected) { projectId = null }
+                    else TasksScreen(state, store, "project", selected, onEditTask) { projectId = null }
                 "settings" -> SettingsScreen(state, store, preferences)
-                else -> TasksScreen(state, store, tab, null) { tab = "today" }
+                else -> TasksScreen(state, store, tab, null, onEditTask) { tab = "today" }
             }
         }
     }

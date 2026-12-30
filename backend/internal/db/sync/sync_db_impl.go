@@ -106,6 +106,12 @@ func (s *SQLiteStore) PullVisibleChanges(ctx context.Context, userID string, inc
 		}
 	}
 
+	evictedIDs, err := queryEvictedProjectIDs(ctx, tx, userID, sinceSeq)
+	if err != nil {
+		return PullDelta{}, err
+	}
+	revokedIDs = append(revokedIDs, evictedIDs...)
+
 	return PullDelta{
 		Cursor:            cursor,
 		Projects:          projects,
@@ -146,6 +152,39 @@ func queryRevokedProjectIDs(ctx context.Context, tx *sql.Tx, userID string, sinc
 		var id string
 		if err := rows.Scan(&id); err != nil {
 			return nil, fmt.Errorf("scan revoked project id: %w", err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+func queryEvictedProjectIDs(ctx context.Context, tx *sql.Tx, userID string, sinceSeq int64) ([]string, error) {
+	rows, err := tx.QueryContext(
+		ctx,
+		`SELECT e.project_id
+		 FROM project_evictions e
+		 WHERE e.user_id = ? AND e.sync_seq > ?
+		   AND NOT EXISTS (
+			   SELECT 1 FROM projects p
+			   WHERE p.id = e.project_id AND (
+				   p.owner_user_id = e.user_id
+				   OR EXISTS (SELECT 1 FROM project_members pm WHERE pm.project_id = p.id AND pm.user_id = e.user_id)
+			   )
+		   )
+		 ORDER BY e.project_id ASC`,
+		userID,
+		sinceSeq,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("pull evicted project ids: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan evicted project id: %w", err)
 		}
 		out = append(out, id)
 	}

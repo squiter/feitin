@@ -682,6 +682,14 @@ export function App() {
   const personalProjects = useMemo(() => projects.filter((p) => !p.is_inbox && p.visibility === 'personal'), [projects]);
   const projectMap = useMemo(() => new Map<string, Project>(projects.map((p) => [p.id, p])), [projects]);
 
+  // Another device or user can remove the open list. New tasks there would be rejected by the server.
+  const openListIsGone = activeView.kind === 'project' && !projectMap.has(activeView.projectId);
+  useEffect(() => {
+    if (!openListIsGone) return;
+    setActiveView({ kind: 'today' });
+    showToast('Esta lista não está mais disponível.');
+  }, [openListIsGone, showToast]);
+
   const today = todayISO();
   const [, refreshDay] = useReducer((n: number) => n + 1, 0);
   // Re-render when the day changes. Timers pause while the device sleeps, so also check on return.
